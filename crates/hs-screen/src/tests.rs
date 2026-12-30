@@ -477,7 +477,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             Reason::Returned,
             Reason::Tool(12),
         ] {
-            for rests in [0.0, 100.0] {
+            for rests in [0.0, 100.0, hs_shop::AS_PRINTED] {
                 for loaded in [true, false] {
                     let mut stage = making(State::Waiting(reason));
                     stage.shop.stations[0].bed_rests = rests;

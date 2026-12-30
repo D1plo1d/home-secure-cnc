@@ -75,6 +75,9 @@ const ARC_ERROR: f32 = 0.005;
 /// The longest that a machine waits for somebody before it lets go of what it holds, in
 /// seconds: twenty days. See [`Profile::idle`].
 const IDLE: f32 = 20.0 * 86_400.0;
+/// How long a bed that stays warm under a print does so once the other heaters have gone off, in milliseconds: a day, so
+/// that whoever comes back the next day finds the print where it was. See [`Command::BedRests`].
+const BED_WAITS: u32 = 86_400_000;
 /// How long the motors rest before they are switched off by `M84`, and after, in
 /// milliseconds: Klipper's `DISABLE_STALL_TIME`.
 const LETS: u32 = 100;
@@ -426,9 +429,9 @@ pub enum Command {
     /// In a pause, pull the filament back again after some was pushed through, so that
     /// none comes out until the job goes on.
     PullBack,
-    /// How hot the bed stays, °C, when the heaters go off in a pause; never hotter than
-    /// the job had it. Zero, as after every pause, has it go off as well. With no job it
-    /// gets that hot now, and stays so until the next one or a zero.
+    /// How hot the bed stays, °C, when the heaters go off in a pause, for a day; never hotter
+    /// than the job had it. Zero, as after every pause, has it go off as well. With no job it
+    /// gets that hot now, and stays so until the next one or a zero, or for a day.
     BedRests(f32),
     /// There are lines to obey that are not of the job, if there is one: it asks for them
     /// ([`Controller::asks`], with a call that is empty). Between two lines of a job that runs,
@@ -802,6 +805,13 @@ pub struct Status {
 }
 
 impl Status {
+    /// Whether the bed has gone off under a job that waits, which may have come loose since.
+    pub fn bed_is_off(&self) -> bool {
+        matches!(self.state, State::Waiting(_))
+            && self.heat_target[BED] == 0.0
+            && self.heat_again[BED] > 0.0
+    }
+
     /// See [`Self::feed`].
     pub const NOBODY_KNOWS: u8 = u8::MAX;
 
@@ -2515,6 +2525,10 @@ impl<const N: usize> Controller<N> {
                 // It may be resting already, or be off.
                 let before = self.reheat[BED];
                 if before > 0.0 {
+                    if self.heaters[BED].is_some_and(|bed| bed.target() == 0.0) {
+                        // Somebody is there, and its day begins again.
+                        self.since = self.now;
+                    }
                     let _ = self.heat(BED, to.min(before));
                 }
                 Ok(())
@@ -10022,13 +10036,22 @@ impl<const N: usize> Controller<N> {
             true => self.modes.idle,
             false => self.profile.idle,
         };
-        let is_late = now.wrapping_sub(self.since) >= (idle.min(IDLE) * 1000.0) as u32;
+        let (waited, idle) = (
+            now.wrapping_sub(self.since),
+            (idle.min(IDLE) * 1000.0) as u32,
+        );
+        let is_late = waited >= idle;
+        let bed_rests = if waited >= idle + BED_WAITS {
+            0.0
+        } else {
+            self.bed_rests
+        };
         self.tired = is_late && self.state == State::Idle;
         if is_late {
             match self.state {
                 State::Idle => {
                     let bed = self.heaters[BED].map_or(0.0, |bed| bed.target());
-                    let rests = self.bed_rests.min(bed);
+                    let rests = bed_rests.min(bed);
                     if rests > 0.0 {
                         self.fan = 0.0;
                         for which in 0..HEATERS {
@@ -10040,7 +10063,10 @@ impl<const N: usize> Controller<N> {
                             }
                         }
                     } else {
+                        // Nobody has to say it again to have it stay off.
+                        let was = self.bed_rests;
                         self.all_off();
+                        self.bed_rests = was;
                     }
                     // Its motors have held for long enough. A nozzle that has gone out of the
                     // way of a print which is to go on stays there.
@@ -10055,12 +10081,13 @@ impl<const N: usize> Controller<N> {
                 State::Waiting(_) => {
                     let heaters = self.heaters.iter_mut().zip(&mut self.reheat);
                     for (i, (heater, reheat)) in heaters.enumerate() {
-                        let rest = if i == BED { self.bed_rests } else { 0.0 };
+                        let rest = if i == BED { bed_rests } else { 0.0 };
                         // What rests already is no hotter than that.
                         if let Some(heater) = heater
                             && heater.target() > rest
                         {
-                            *reheat = heater.target();
+                            // A bed that has rested was hotter before.
+                            *reheat = reheat.max(heater.target());
                             heater.set(rest);
                         }
                     }

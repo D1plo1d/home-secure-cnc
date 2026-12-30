@@ -358,7 +358,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// How hot the bed of a machine stays until somebody says whether a print goes on that
-    /// the power has cut short, °C: as while one waits for filament, if a person wants that
+    /// the power has cut short, °C: as in a pause, unless a person does not want that
     /// ([`Station::bed_rests`](crate::Station)), and never hotter than the print had it.
     pub fn bed_waits_at(&self, i: usize) -> Option<f32> {
         let station = self.stations.get(i).filter(|_| self.can_go_on(i))?;
@@ -378,8 +378,19 @@ impl<F: Files> Shop<F> {
             self.let_cool(i);
         }
         let to = self.bed_waits_at(i).unwrap_or(0.0);
-        if status.state == State::Idle && !status.job && status.bed_rests != to {
+        if status.state != State::Idle || status.job {
+            return;
+        }
+        // Whether it goes on by itself depends on how warm the bed still is, so nothing warms it before that is known.
+        let is_open = self.stations[i].trail.as_ref().is_some_and(|it| it.is_sure);
+        if is_open && self.can_go_on(i) {
+            return;
+        }
+        if status.bed_rests != to {
             let _ = drive.command(Command::BedRests(to));
+        } else if to > 0.0 && status.tired && status.heat_target[BED] == 0.0 {
+            // Nobody has come for a day. It does not get warm again after another restart either.
+            self.let_cool(i);
         }
     }
 

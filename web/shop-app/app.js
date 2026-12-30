@@ -152,7 +152,7 @@ const TAKES = {
   "printer.add": ["add-done"],
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "wish-each", "by-hand", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
-  "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
+  "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "rests-own", "parks", "parks-off", "roll-left", "roll-forget"],
   "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through", "sight"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
@@ -437,8 +437,11 @@ function doing(station) {
 // The laser's job that somebody has pressed Start for once.
 let beside = null;
 // What a machine needs of a person now, if anything: one thing at a time.
-// What becomes of the bed while a print waits for filament.
-const bedWaits = ({ rests }) => ` After 10 minutes the nozzle goes off, and the bed ${rests ? `rests at ${Math.round(rests)} °C` : "with it"}.`;
+// As warm as the print had it: hotter than any bed gets.
+const AS_PRINTED = 1000;
+// What becomes of the bed while a print waits.
+const bedWaits = ({ rests, heat, live, relay }) => (relay ? "" : live.cooled ? " The bed has gone off. See whether the print still sticks to it before it goes on."
+  : ` After 10 minutes the nozzle goes off${!heat?.[1] ? "." : rests >= AS_PRINTED ? ". The bed stays warm for 24 hours." : rests ? `, and the bed rests at ${Math.round(rests)} °C.` : ", and the bed with it."}`);
 // How thick a sheet of paper is, in mm; and whose prints somebody is about to give up.
 const SHEET = 0.1, givingUp = new Set(), keyOf = (station) => `${station.at.device || ""}/${station.at.no}`;
 /** What a mill's tools are called, in the order that a file wants them. */
@@ -489,7 +492,7 @@ function asks(station, i) {
       "nozzle fan": () => box("The nozzle's own fan does not turn", "Without it the filament melts above the nozzle and blocks it, so the nozzle is off. Look whether something holds the fan, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       crashed: () => box("The head runs into something", "Again and again. Take away what is in its way, such as a corner that has come up, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       returned: () => box("Ready to go on", `It knows where it was, and the nozzle is full again. ${live.in ? `${material(live.in)} has to come out of it.${spotsOf(station).length > 1 ? " If the changer was at work when the power went, bring it back first: Macros, under ⋯." : ""} ` : ""}Wipe it clean, then carry on.`, on(true) + act("material", "Change the filament", "", false) + act("cancel", "Give up", "", false)),
-      asked: () => box("Paused", station.relay ? esc(live.beyond?.says || "") : "", on(true) + act("cancel", "Give up", "", false)),
+      asked: () => box("Paused", station.relay ? esc(live.beyond?.says || "") : live.cooled ? bedWaits(station) : "", on(true) + act("cancel", "Give up", "", false)),
     }[live.why]?.() || "";
   }
   if (work.is === "unknown") return box(`Is the ${station.belt ? "belt" : bed} empty?`, "It has just been switched on. Take off anything that is on it.", act("clear", "It is empty", 'data-good="1"'));
@@ -1182,9 +1185,9 @@ function stationSheet(i) {
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div>
         <p class="muted small">${station.belt ? (station.hand ? "Each print stays on the belt until you have seen it, and the next one waits for you." : "Each print goes off the end of the belt, and the next one starts. It needs you for filament when a roll is empty, and if something goes wrong.") : station.hand ? "Every print waits for you." : "The next one starts as soon as you say that the bed is empty."}</p></div>
       ${station.belt && !station.hand ? "" : `<div class="row"><div class="grow"><p>Change rolls in a print</p><p class="muted small">Starts with what is on, and waits for the next roll when it is empty</p></div><button class="side" role="switch" aria-checked="${station.swaps}" aria-label="Change rolls in a print" data-act="swaps" data-i="${i}">${station.swaps ? "On" : "Off"}</button></div>`}
-      <div><p>Bed while a print waits</p><p class="muted small">${station.rests ? `Rests at ${Math.round(station.rests)} °C after 10 minutes, and heats up again before the print goes on. The same if the power goes in a print and comes back, until you say whether it goes on.` : "Goes off after 10 minutes, and stays off after a power cut until you say that the print goes on. A print can come loose from a cold bed. It can stay warm instead: cooler than for the print is safer, as nobody may be there."}</p>
-        <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="°C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div>
-        ${station.rests ? `<div class="actions"><button class="side" data-act="rests-off" data-i="${i}">Let it go off</button></div>` : ""}</div>
+      ${!station.heat?.[1] ? "" : `<div><p>Bed while a print waits</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Bed while a print waits">${[["rests-own", "Stays warm", station.rests >= AS_PRINTED], ["rests-off", "Goes off", !station.rests]].map(([act, words, on]) => `<button data-act="${act}" data-i="${i}" aria-pressed="${on}">${words}</button>`).join("")}</div>
+        <p class="muted small">${station.rests ? `${station.rests >= AS_PRINTED ? "As warm as for the print, so that it does not come loose," : `Rests at ${Math.round(station.rests)} °C after 10 minutes,`} for up to 24 hours. After a power cut it gets warm again by itself, until you say whether the print goes on.` : "Goes off after 10 minutes, and stays off after a power cut until you say that the print goes on. A print can come loose from a cold bed."}</p>
+        <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="Other, °C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div></div>`}
       ${station.belt || station.corner ? "" : `<div><p>Nozzle after a power cut</p><p class="muted small">${station.parks ? `If the power comes back in the middle of a print and the nozzle is at most ${Math.round(station.parks)} °C below the print's temperature, the printer takes it off the print and parks it, before it sticks. Nobody is asked first, so keep your hands away.` : "It stays where it is until you say that the print goes on, and may stick to it."}</p>
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="100" id="parks" placeholder="°C below" aria-label="Nozzle after a power cut, °C below the print's"></div><button class="side" data-act="parks" data-i="${i}">Park it</button></div>
         ${station.parks ? `<div class="actions"><button class="side" data-act="parks-off" data-i="${i}">Leave it where it is</button></div>` : ""}</div>`}
@@ -2434,6 +2437,7 @@ const ACTS = {
   rolls: () => { rolls = []; getRolls().catch(() => {}); open(rollsSheet); }, roll: (d) => { forgettingRoll = false; open(() => rollSheet(d)); },
   "roll-left": async (d) => { const roll = findRoll(d), grams = typedGrams("roll-grams"); if (grams === null) return; await askRoll(roll, "rollLeft", { left: grams / roll.weight * 1000 }); toast("It is counted from there"); await getRolls(); open(rollsSheet); },
   "roll-forget": async (d) => { if (!forgettingRoll) { forgettingRoll = true; sheet?.(); return; } forgettingRoll = false; await askRoll(findRoll(d), "forgetRoll"); await getRolls(); open(rollsSheet); },
+  "rests-own": (d) => filament(d.i, { bedRests: AS_PRINTED }),
   rests: (d) => { const field = $("rests"), to = Number(field.value || 0); if (!(to > 0)) return; field.blur(); return filament(d.i, { bedRests: to }).then(() => { field.value = ""; }); },
   "rests-off": (d) => filament(d.i, { bedRests: 0 }),
   parks: (d) => { const field = $("parks"), within = Number(field.value || 0); if (!(within > 0)) return; field.blur(); return filament(d.i, { parks: within }).then(() => { field.value = ""; }); },
