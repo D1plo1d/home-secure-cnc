@@ -118,6 +118,8 @@ pub struct Macros {
     /// Which of its buttons are pressed, as bits, and what was asked of its switches last:
     /// whether they were.
     presses: u8,
+    /// Since when each of them is another than that.
+    presses_since: [Option<u32>; 8],
     asked: Vec<(String, bool)>,
     /// Of which job it was said how many layers it has, and which one it is at.
     layers: (u32, [Option<u32>; 2]),
@@ -545,7 +547,10 @@ impl Macros {
         };
         match &*name {
             "M117" => self.says.show(rest()),
-            "M118" => self.says.say(rest()),
+            "M118" => {
+                let text = self.prefixed(rest(), None);
+                self.says.say(&text);
+            }
             "SET_DISPLAY_TEXT" => {
                 let text = told(line, "MSG").unwrap_or_default();
                 self.says.show(&text);
@@ -554,7 +559,14 @@ impl Macros {
                 let text = told(line, "MSG").unwrap_or_default();
                 let kind = told(line, "TYPE").map_or("echo".into(), |kind| kind.to_lowercase());
                 match &*kind {
-                    "echo" | "echo_no_space" | "command" => self.says.say(&text),
+                    "echo" | "echo_no_space" | "command" => {
+                        let own = told(line, "PREFIX").ok();
+                        let text = match told(line, "TYPE") {
+                            Ok(_) if own.is_none() => text,
+                            _ => self.prefixed(&text, own.as_deref()),
+                        };
+                        self.says.say(&text);
+                    }
                     "error" => self.says.say(&format!("!! {text}")),
                     _ => return fail(format!("RESPOND TYPE '{kind}' is invalid")),
                 }
@@ -679,8 +691,8 @@ impl Macros {
                     self.then(format!("M400\n{line}"));
                 }
             }
-            "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "GET_RETRACTION" | "HELP"
-            | "STATUS" => {
+            "M105" | "M114" | "M115" | "GET_POSITION" | "GET_GCODE_OFFSET" | "GET_RETRACTION"
+            | "HELP" | "STATUS" => {
                 self.answer(&name, stands);
             }
             // By how much somebody wants it to be off is kept, as with Sovol's own.
@@ -746,6 +758,23 @@ impl Macros {
             },
         }
         Ok(())
+    }
+
+    /// What is said with what comes before it: what a line says, or `[respond]`. What a console shows to
+    /// tell such lines from others is left out.
+    fn prefixed(&self, text: &str, own: Option<&str>) -> String {
+        let section = self
+            .sections
+            .iter()
+            .find(|section| section.name == "respond");
+        let usual = section.and_then(|section| {
+            let error = section.get("default_type").map(str::trim) == Some("error");
+            section.get("default_prefix").or(error.then_some("!!"))
+        });
+        match own.or(usual).map(str::trim) {
+            None | Some("" | "echo:" | "//") => text.into(),
+            Some(prefix) => format!("{prefix} {text}"),
+        }
     }
 
     /// These lines come next.

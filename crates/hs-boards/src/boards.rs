@@ -416,7 +416,7 @@ impl Boards {
             wanted.nozzle_fan = 0.0;
         }
         if self.takes.probe_pin {
-            wanted.probe_out = None;
+            wanted.pin_says = None;
         }
     }
 

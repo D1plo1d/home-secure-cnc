@@ -115,7 +115,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 27] = [
+        let own: [(bool, &[&str]); 28] = [
             // What people are to see.
             (
                 true,
@@ -160,6 +160,7 @@ impl Names {
             (true, &["QUERY_ADC"]),
             (has("tmc"), &["DUMP_TMC"]),
             (has("mcp4018 "), &["SET_DIGIPOT"]),
+            (has("bltouch]"), &["BLTOUCH_DEBUG", "BLTOUCH_STORE"]),
             (
                 has("smart_effector]"),
                 &["SET_SMART_EFFECTOR", "RESET_SMART_EFFECTOR"],

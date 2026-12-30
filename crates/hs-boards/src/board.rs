@@ -106,9 +106,6 @@ const LOOKS: f32 = 0.000_25;
 const SURE: (u32, f32) = (4, 0.000_015);
 /// How often it is said again whether a switch has changed, in case that got lost.
 const REPEATS: f32 = 0.1;
-/// How long the pulses are that tell a BLTouch to take its pin in, and to put it out, as a share
-/// of those that come fifty times a second: Klipper's.
-const PROBE_PIN: [f32; 2] = [1475.0 / 20_000.0, 650.0 / 20_000.0];
 /// Steps have to be said this long before their time, in microseconds.
 const EARLY: u64 = 1_000;
 /// How long it is put off at most to wait for a switch again, in microseconds.
@@ -126,9 +123,10 @@ fn share_of(does: Does, wanted: &Outputs) -> f32 {
         Does::Heats(which) => wanted.heat[usize::from(which)],
         Does::Fan => wanted.fan,
         Does::NozzleFan => wanted.nozzle_fan,
+        // They come fifty times a second.
         Does::ProbePin => wanted
-            .probe_out
-            .map_or(0.0, |out| PROBE_PIN[usize::from(out)]),
+            .pin_says
+            .map_or(0.0, |says| f32::from(says.pulse()) / 20_000.0),
         Does::Slot { at, .. } => wanted.slots[usize::from(at)].share,
         _ => 0.0,
     }
@@ -734,7 +732,7 @@ impl Board {
                 }
                 return;
             }
-            sensor.reads = notes.line();
+            sensor.reads = notes.line().known(sensor.known);
         }
         sensor.begun = true;
         let is_chip = matches!(sensor.reads, Reads::Chip(..));
@@ -2623,6 +2621,20 @@ impl Sensor {
 }
 
 impl Reads {
+    /// What it says if somebody has measured what it does at one temperature, or at two, °C.
+    pub(crate) fn known(self, known: [Option<(f32, f32)>; 2]) -> Self {
+        match (self, known) {
+            (Self::Line(..), [Some((temp, share)), Some((hot, more))]) if more != share => {
+                let slope = (hot - temp) / (more - share);
+                Self::Line(temp - share * slope, slope)
+            }
+            (Self::Line(_, slope), [Some((temp, share)), _]) => {
+                Self::Line(temp - share * slope, slope)
+            }
+            (reads, _) => reads,
+        }
+    }
+
     fn at(&self, share: f32) -> f32 {
         match self {
             Self::Curve(sensor) | Self::Chip(sensor, _) => sensor.read(share),

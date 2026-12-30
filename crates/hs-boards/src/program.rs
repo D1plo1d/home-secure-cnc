@@ -111,6 +111,8 @@ pub(crate) struct Sensor {
     pub talk: Option<Talk>,
     /// What that says besides how warm it is.
     pub air: Weather,
+    /// What a chip's own is known to say: how warm it was, °C, and what share of its supply that was.
+    pub known: [Option<(f32, f32)>; 2],
 }
 
 /// What is known of a switch.
@@ -994,6 +996,7 @@ impl Program {
             anew: false,
             talk: None,
             air: Weather::default(),
+            known: [None; 2],
         });
         Some(at)
     }
@@ -1021,6 +1024,7 @@ impl Program {
                 anew: false,
                 talk: Some(Talk::new(*kind, *how)),
                 air: Weather::default(),
+                known: job.known,
             });
             return Some(());
         }
@@ -1044,6 +1048,7 @@ impl Program {
                 anew: false,
                 talk: Some(Talk::measures(converter.how)),
                 air: Weather::default(),
+                known: job.known,
             });
             return Some(());
         }
@@ -1215,15 +1220,19 @@ impl Program {
                     anew: true,
                     talk: None,
                     air: Weather::default(),
+                    known: job.known,
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
-                let (reads, notes) = match job.does {
-                    Does::Warms(..) => {
+                let (reads, notes) = match (job.does, job.known) {
+                    // Nothing has to be known of the chip then.
+                    (Does::Warms(..), [Some(_), Some(_)]) => (Reads::Line(0.0, 0.0), None),
+                    (Does::Warms(..), _) => {
                         chip(&maker.words.chip).or_else(|| maker.words.lacks("temperature_mcu"))?
                     }
                     _ => (Reads::Curve(job.sensor), None),
                 };
+                let reads = reads.known(job.known);
                 if notes.is_some() {
                     maker.words.can(Say::Look).then_some(())?;
                     maker.words.tells(Hear::Looked).then_some(())?;
@@ -1254,6 +1263,7 @@ impl Program {
                     anew: false,
                     talk: None,
                     air: Weather::default(),
+                    known: job.known,
                 });
             }
             Does::Chain(which, count, order) => {
@@ -1278,9 +1288,7 @@ impl Program {
             does => {
                 let (longest, stays) = match does {
                     Does::Heats(_) | Does::Slot { heats: true, .. } => (HEATS, false),
-                    // If the board stops by itself the nozzle's own fan goes on: it may be hot.
-                    Does::NozzleFan | Does::Slot { stays: true, .. } => (0.0, true),
-                    _ => (0.0, false),
+                    _ => (0.0, job.stays),
                 };
                 let ticks = maker.ticks(job.cycle);
                 let (oid, cycle) = if job.hard {

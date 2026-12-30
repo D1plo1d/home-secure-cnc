@@ -220,6 +220,10 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
             "The door was opened".into(),
             "Everything is off, as something moved. Shut it, and start again.",
         ),
+        Fault::Pin => (
+            "The probe's pin does not move".into(),
+            "Everything is off. Look whether something is in its way, and at its cable.",
+        ),
         Fault::Crashed => (
             "The head ran into something".into(),
             "Everything is off. Take away what is in its way, and start the print again.",
@@ -248,6 +252,9 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::TooHot => "the file wants more heat than allowed",
         Trouble::CannotDo => "the file asks for something this machine cannot do",
         Trouble::NoTouch => "the probe touched nothing",
+        Trouble::Pressed => "something pushed the probe before it went down",
+        Trouble::Pin => "the probe's pin does not move",
+        Trouble::TooMuch => "it pushes more filament at once than the settings allow",
         Trouble::Unsteady => "the probe is not steady",
         Trouble::Uneven => "the bed's screws need a turn",
         Trouble::Askew => "the motors that lift it could not put it straight",

@@ -11,7 +11,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use hs_cnc::{Config, Got, Shook, Stands, Thermistor, Told, Want};
+use hs_cnc::{Config, Got, PinSays, Shook, Stands, Thermistor, Told, Want};
 
 use crate::ask::Asks;
 use crate::printer::Printer;
@@ -180,6 +180,47 @@ impl Macros {
                 let said = format!("New value for DIGIPOT = {digipot}, wiper = {wiper:.2}");
                 self.asks(Want::Pot(which as u8, to), Asks::Does(said));
             }
+            "BLTOUCH_DEBUG" | "BLTOUCH_STORE" if self.has("bltouch") => {
+                let names = PinSays::ALL.map(|(name, _)| name);
+                let lines = |all: &[&str]| -> String {
+                    let at = |name: &&str| names.iter().position(|is| is == name).unwrap_or(0);
+                    let all = all.iter().map(|name| format!("TELL_PIN SAYS={}", at(name)));
+                    all.collect::<Vec<_>>().join("\n")
+                };
+                if name == "BLTOUCH_DEBUG" {
+                    let what = told(line, "COMMAND").unwrap_or_default();
+                    if !names.contains(&&*what) {
+                        let mut all = names;
+                        all.sort_unstable();
+                        let said = format!("BLTouch commands: {}", all.join(", "));
+                        self.says.say(&said);
+                        return Ok(true);
+                    }
+                    let said = format!("Sending BLTOUCH_DEBUG COMMAND={what}");
+                    self.says.say(&said);
+                    self.then(lines(&[&what]));
+                } else {
+                    let mode = told(line, "MODE").unwrap_or_default();
+                    let mode_set = match &*mode {
+                        "5V" => "set_5V_output_mode",
+                        "OD" => "set_OD_output_mode",
+                        _ => {
+                            self.says.say("BLTouch output modes: 5V, OD");
+                            return Ok(true);
+                        }
+                    };
+                    let said = format!("Storing BLTouch output mode: {mode}");
+                    self.says.say(&said);
+                    let all = [
+                        "pin_down",
+                        mode_set,
+                        "output_mode_store",
+                        mode_set,
+                        "pin_up",
+                    ];
+                    self.then(lines(&all));
+                }
+            }
             "SET_SMART_EFFECTOR" | "RESET_SMART_EFFECTOR" if self.has("smart_effector") => {
                 self.sets_effector(name, line)?;
             }
@@ -345,7 +386,7 @@ impl Macros {
             stands,
             said: Default::default(),
         };
-        let is = sees.warmth(&name);
+        let is = sees.number(&name, "temperature");
         let share = is.map(|warm| f64::from(sensor.share_at(warm as f32)));
         self.has_read(&name, share.unwrap_or(0.0), ohms);
         Ok(())
@@ -534,15 +575,15 @@ impl Macros {
 }
 
 impl Printer<'_> {
-    /// How warm something is, °C.
-    fn warmth(&self, name: &str) -> Option<f64> {
+    /// A number of something that it is made of.
+    pub(crate) fn number(&self, name: &str, of: &str) -> Option<f64> {
         let Value::Dict(pairs) = self.object(name)? else {
             return None;
         };
-        let warm = crate::value::find(&pairs.borrow(), &Value::text("temperature")).cloned()?;
-        match warm {
-            Value::Float(warm) => Some(warm),
-            Value::Int(warm) => Some(warm as f64),
+        let is = crate::value::find(&pairs.borrow(), &Value::text(of)).cloned()?;
+        match is {
+            Value::Float(is) => Some(is),
+            Value::Int(is) => Some(is as f64),
             _ => None,
         }
     }

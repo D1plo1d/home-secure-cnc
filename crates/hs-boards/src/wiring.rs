@@ -138,6 +138,11 @@ pub struct Job {
     pub converter: Option<Converter>,
     /// The button that this is on a wire that several share.
     pub ohms: Option<Ohms>,
+    /// Whether it is on if the board stops by itself: a fan that cools what may be hot.
+    pub stays: bool,
+    /// What a chip's own sensor is known to say: how warm it was, °C, and what share of its supply
+    /// that was.
+    pub known: [Option<(f32, f32)>; 2],
 }
 
 /// An accelerometer, which says how the head shakes, or the bed.
@@ -716,6 +721,7 @@ impl Wiring {
         wiring.add_converters(&config)?;
         wiring.check_chips(&config)?;
         wiring.add_scales(&config)?;
+        wiring.add_known(&config)?;
         wiring.add_behind(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
@@ -843,7 +849,16 @@ impl Wiring {
                 }
                 return;
             }
+            let stopped = |fan: &hs_cnc::FanConfig, usual| fan.stopped.map_or(usual, |to| to > 0.5);
+            let stays = match does {
+                Does::Fan => stopped(&settings.profile.fan, false),
+                Does::NozzleFan => stopped(&settings.profile.nozzle_fan.fan, true),
+                Does::Slot { stays, .. } => stays,
+                _ => false,
+            };
             board.jobs.push(Job {
+                stays,
+                known: [None; 2],
                 range: range.filter(|_| matches!(does, Does::Feels(_))),
                 select: None,
                 does,
@@ -859,6 +874,41 @@ impl Wiring {
                 ohms,
             });
         }
+    }
+
+    /// What somebody has measured of the sensors in the boards' own chips: `sensor_temperature1`.
+    fn add_known(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const KIND: &str = "temperature_sensor";
+        let is_it = |section: &&str| config.get(section, "sensor_type") == Some("temperature_mcu");
+        for section in config.sections().filter(is_it) {
+            let mut known = [None; 2];
+            let keys = [
+                ("sensor_temperature1", "sensor_adc1"),
+                ("sensor_temperature2", "sensor_adc2"),
+            ];
+            for (to, (warm, share)) in known.iter_mut().zip(keys) {
+                if config.get(section, warm).is_none() {
+                    break;
+                }
+                if config.get(section, share).is_none() {
+                    return Err(wrong(KIND, share, Why::Missing));
+                }
+                *to = Some((
+                    config.number_in(section, KIND, warm, 0.0, -300.0..=1000.0)?,
+                    config.number_in(section, KIND, share, 0.0, 0.0..=1.0)?,
+                ));
+            }
+            let Ok(at) = hs_cnc::sensor_of(config, section, KIND) else {
+                continue;
+            };
+            let mut jobs = self.boards.iter_mut().flat_map(|board| &mut board.jobs);
+            let is_it =
+                |job: &&mut Job| matches!(job.does, Does::Warms(is, _) if usize::from(is) == at);
+            if let Some(job) = jobs.find(is_it) {
+                job.known = known;
+            }
+        }
+        Ok(())
     }
 
     /// Finds the sensors that go by what two other pins read: `[adc_scaled]`.

@@ -4,6 +4,7 @@ mod crash;
 mod eddy;
 mod feel;
 mod motors;
+mod pin;
 
 use self::motors::{Adjust, GcodeAxis, Manual, Riders, Rides, Train};
 use crate::air::{self, Climate, Turning as Fans};
@@ -37,6 +38,7 @@ pub use crash::{CRASHES, TAPS, TOUCHES};
 pub use eddy::{Heeds, Tapped};
 use eddy::{How, Way};
 pub use feel::Thickness;
+pub use pin::{PinHow, PinSays};
 
 use shake::Shaky;
 
@@ -101,9 +103,6 @@ const BURN: f64 = 5_000.0;
 const FUMES: u32 = 60_000;
 /// How fast the head goes round the edge of a job, for a person to look, in mm/s.
 const FRAME: f32 = 100.0;
-/// How long a probe's pin takes to go out or in, in milliseconds: Klipper's
-/// `pin_move_time`.
-const PIN_MOVES: u32 = 700;
 /// The most that drivers of motors are told at once.
 const DRIVES: usize = 12;
 /// How far below the bed the nozzle may go to find it, in millimetres.
@@ -235,6 +234,8 @@ pub enum Fault {
     Board(u8, BoardFault),
     /// Somebody opened its door while it moved without a job.
     Door,
+    /// The pin of its probe does not do what it is told.
+    Pin,
 }
 
 /// What is wrong with a job.
@@ -248,12 +249,19 @@ pub enum Trouble {
     NotHomed,
     /// It pushes filament through a cold nozzle.
     Cold,
+    /// It pushes more of it than the settings allow: `max_extrude_only_distance`,
+    /// `max_extrude_cross_section`.
+    TooMuch,
     /// It wants something hotter than the machine may be.
     TooHot,
     /// It wants something the machine does not have or do.
     CannotDo,
     /// The probe touched nothing.
     NoTouch,
+    /// Its pin does not do what it is told.
+    Pin,
+    /// It said that it touched something before it went anywhere.
+    Pressed,
     /// It felt the same place at heights that are too far apart.
     Unsteady,
     /// The bed's screws are further apart in height than the job allows.
@@ -597,8 +605,8 @@ pub struct Outputs {
     pub spindle: f32,
     /// The coolant.
     pub coolant: bool,
-    /// Where the probe's pin should be, if there is one to move: out, or in.
-    pub probe_out: Option<bool>,
+    /// What a probe is told that has a pin to move, if anything.
+    pub pin_says: Option<PinSays>,
     /// Whether there is a job.
     pub busy: bool,
 }
@@ -868,6 +876,8 @@ enum Then {
     Tapped,
     /// Has a board find out something.
     Asks(Want),
+    /// The probe is told something.
+    Pin(PinSays),
     /// Feels the bed for something.
     Feel(Purpose, How),
     /// Until all of the bed is as warm as its sensor says.
@@ -965,6 +975,8 @@ enum Hold {
     Tune(usize),
     /// A board finds out something, since then.
     Asks(Want, u32),
+    /// The probe is told something.
+    Pin,
 }
 
 /// A move of the job that waits for what comes before it.
@@ -1113,6 +1125,8 @@ struct Homing {
     riders: u8,
     /// Whether a job asked for it.
     job: bool,
+    /// Where X and Y were before it went to where Z homes, if it is to go back there.
+    back: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1202,13 +1216,15 @@ impl Leveling {
 
 #[derive(Clone, Copy, Debug)]
 struct Arc {
+    /// The two axes that it goes round along, and the one that it goes along meanwhile.
+    axes: [usize; 3],
     centre: [f32; 2],
     radius: f32,
     from: f32,
     sweep: f32,
     pieces: u32,
     done: u32,
-    start_z: f32,
+    start: f32,
     end: [f32; 3],
     extrude: f32,
     speed: f32,
@@ -1290,6 +1306,8 @@ struct Modes {
     feed: f32,
     /// The motion command that a line without one repeats.
     motion: u8,
+    /// Which way it goes round then: `G17`, `G18` or `G19`.
+    plane: u8,
     /// The extruder, as the job counts it. In double precision, because it
     /// counts up over a whole job.
     e: f64,
@@ -1327,6 +1345,7 @@ const FRESH: Modes = Modes {
     inches: false,
     feed: 25.0,
     motion: 0,
+    plane: 17,
     e: 0.0,
     flow: 1.0,
     smooth: 0.0,
@@ -1608,7 +1627,8 @@ macro_rules! switched_on {
         connected: 0.0,
         mesh: None,
         apart: false,
-        pin: None,
+        pin_fails: false,
+        pin: $profile.pin().map(pin::Pin::new),
         seek: None,
         rise: weigh::Rise::new($rooms.at, $rooms.felt),
         listen: eddy::Listen::new($rooms.heard),
@@ -1860,7 +1880,9 @@ pub struct Controller<const N: usize> {
     /// Whether the motors stand for themselves: a delta that has not homed.
     apart: bool,
     /// Where the probe's pin was last told to be, and when.
-    pin: Option<(bool, u32)>,
+    pin: Option<pin::Pin>,
+    /// It does not do what it is told.
+    pin_fails: bool,
     seek: Option<Seek>,
     /// The nozzle goes up again from where it was pushed.
     rise: weigh::Rise,
@@ -3125,6 +3147,7 @@ impl<const N: usize> Controller<N> {
         self.engine.halt();
         self.join();
         self.all_off();
+        self.fan = self.profile.fan.stopped.unwrap_or(0.0);
         self.homed = self.profile.known();
         self.engine.set_dark(true);
         self.homing = None;
@@ -3138,7 +3161,7 @@ impl<const N: usize> Controller<N> {
         self.turning = None;
         self.touch_off = None;
         // In, whatever it was at.
-        self.pin = self.pin.map(|_| (false, self.now));
+        self.pin_goes_in();
         self.aside = None;
         if self.job {
             self.job = false;
@@ -3187,7 +3210,7 @@ impl<const N: usize> Controller<N> {
         self.leveling = None;
         self.within = None;
         self.shaking = None;
-        self.pin = self.pin.map(|_| (false, self.now));
+        self.pin_goes_in();
         self.seek = None;
         self.rise.end();
         self.listen.begin();
@@ -4123,6 +4146,12 @@ impl<const N: usize> Controller<N> {
                 }
                 self.hold = None;
             }
+            Some(Hold::Pin) => {
+                if self.pin.is_some_and(|pin| !pin.is_told()) {
+                    return false;
+                }
+                self.hold = None;
+            }
             Some(Hold::Asks(want, since)) => {
                 let got = self.got.take();
                 if got.is_none() && self.now.wrapping_sub(since) < want.takes() {
@@ -4317,6 +4346,12 @@ impl<const N: usize> Controller<N> {
                         self.bend.moved();
                     }
                     None => self.fail(Trouble::Uneven),
+                }
+            }
+            Then::Pin(says) => {
+                if let Some(pin) = &mut self.pin {
+                    pin.tell(self.now, says);
+                    self.hold = Some(Hold::Pin);
                 }
             }
             Then::Prepared => {
@@ -5260,6 +5295,12 @@ impl<const N: usize> Controller<N> {
                 self.nozzle_of(extruder.into()).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Activate(extruder));
             }
+            b"TELL_PIN" => {
+                sound()?;
+                let which = within("SAYS", 0.0..=7.0)?.ok_or(Trouble::CannotDo)? as usize;
+                self.pin.ok_or(Trouble::CannotDo)?;
+                self.after(Then::Pin(PinSays::ALL[which].1));
+            }
             // How hard the head comes down on the bed to feel it, and how long it stands still before
             // that: `SET_SMART_EFFECTOR`.
             b"SET_PROBE_REST" => {
@@ -5861,8 +5902,9 @@ impl<const N: usize> Controller<N> {
                     }
                     return Ok(());
                 }
-                // Planes other than the bed's, and cutter compensation.
-                (b'G', 180 | 190 | 410 | 420) => return Err(Trouble::CannotDo),
+                (b'G', plane @ (170 | 180 | 190)) => self.modes.plane = (plane / 10) as u8,
+                // Cutter compensation.
+                (b'G', 410 | 420) => return Err(Trouble::CannotDo),
                 // Canned drilling cycles.
                 (b'G', 730 | 810..=890) => return Err(Trouble::CannotDo),
                 (b'M', 0 | 10 | 250 | 6010) => {
@@ -6245,8 +6287,23 @@ impl<const N: usize> Controller<N> {
             return Err(Trouble::Cold);
         }
         let from = self.said_end();
+        let [ratio, little, longest] = self.profile.more.pushes;
+        if extrude != 0.0 && self.tool == Kind::Printer {
+            let by = [0, 1, 2].map(|i| to[i] - from[i]);
+            let far = libm::sqrt(by.iter().map(|by| by * by).sum::<f64>()) as f32;
+            let is_alone = extrude < 0.0 || straight && by[..2] == [0.0; 2];
+            let is_too_much = match is_alone {
+                true => fabsf(extrude) > longest,
+                // An arc is longer than what is straight to its end.
+                false => straight && extrude > ratio * far && extrude > little,
+            };
+            if is_too_much {
+                return Err(Trouble::TooMuch);
+            }
+        }
         // As with Klipper only what moves has to know where it is. A delta's three do together.
-        let moves = [0, 1, 2].map(|i| to[i] != from[i] || !straight && i < 2);
+        let round = self.round();
+        let moves = [0, 1, 2].map(|i| to[i] != from[i] || !straight && round[..2].contains(&i));
         if self.is_delta() && moves.contains(&true) || (0..3).any(|i| moves[i] && !self.homed[i]) {
             self.check_homed()?;
         }
@@ -6419,6 +6476,17 @@ impl<const N: usize> Controller<N> {
 
     // ---- Arcs ----
 
+    /// The axes of [`Arc::axes`], as the job has it now. Which way round is clockwise in the plane of X and
+    /// Z Klipper has the other way round than every mill.
+    fn round(&self) -> [usize; 3] {
+        match (self.modes.plane, self.tool) {
+            (18, Kind::Printer) => [0, 2, 1],
+            (18, _) => [2, 0, 1],
+            (19, _) => [1, 2, 0],
+            _ => [0, 1, 2],
+        }
+    }
+
     fn go_round(
         &mut self,
         line: &Line,
@@ -6429,10 +6497,12 @@ impl<const N: usize> Controller<N> {
         speed: f32,
     ) -> Result<(), Trouble> {
         use core::f32::consts::TAU;
+        let axes = self.round();
+        let [a, b, along] = axes;
         let at = self.said_end().map(|at| at as f32);
         let offset = |letter| line.number(letter).map(|v| (v * scale) as f32);
         let centre = if let Some(radius) = offset(b'R') {
-            let (dx, dy) = (end[0] - at[0], end[1] - at[1]);
+            let (dx, dy) = (end[a] - at[a], end[b] - at[b]);
             let apart = sqrtf(dx * dx + dy * dy);
             if apart == 0.0 || fabsf(radius) < 0.5 * apart - 0.01 {
                 return Err(Trouble::CannotDo);
@@ -6445,17 +6515,17 @@ impl<const N: usize> Controller<N> {
                 height
             };
             [
-                at[0] + 0.5 * dx - side * dy / apart,
-                at[1] + 0.5 * dy + side * dx / apart,
+                at[a] + 0.5 * dx - side * dy / apart,
+                at[b] + 0.5 * dy + side * dx / apart,
             ]
         } else {
             [
-                at[0] + offset(b'I').unwrap_or(0.0),
-                at[1] + offset(b'J').unwrap_or(0.0),
+                at[a] + offset(b'I' + a as u8).unwrap_or(0.0),
+                at[b] + offset(b'I' + b as u8).unwrap_or(0.0),
             ]
         };
-        let from = [at[0] - centre[0], at[1] - centre[1]];
-        let to = [end[0] - centre[0], end[1] - centre[1]];
+        let from = [at[a] - centre[0], at[b] - centre[1]];
+        let to = [end[a] - centre[0], end[b] - centre[1]];
         let radius = sqrtf(from[0] * from[0] + from[1] * from[1]);
         let end_radius = sqrtf(to[0] * to[0] + to[1] * to[1]);
         if radius < 0.001 || fabsf(radius - end_radius) > 0.1 + 0.001 * radius {
@@ -6475,24 +6545,24 @@ impl<const N: usize> Controller<N> {
         if self.is_reading() {
             // Halfway round first, as it does not come to where it was in one go.
             let (sin, cos) = sincosf(angle + 0.5 * sweep);
-            let half = [
-                centre[0] + radius * cos,
-                centre[1] + radius * sin,
-                0.5 * (at[2] + end[2]),
-            ];
+            let mut half = [0.0; 3];
+            half[a] = centre[0] + radius * cos;
+            half[b] = centre[1] + radius * sin;
+            half[along] = 0.5 * (at[along] + end[along]);
             self.make_near(half, 0.5 * extrude, speed, Beam::Off)?;
             return self.make_near(end, 0.5 * extrude, speed, Beam::Off);
         }
         let piece = 2.0 * acosf((1.0 - ARC_ERROR / radius).clamp(-1.0, 1.0));
         let pieces = ceilf(fabsf(sweep) / piece).clamp(4.0, 10_000.0) as u32;
         self.arc = Some(Arc {
+            axes,
             centre,
             radius,
             from: angle,
             sweep,
             pieces,
             done: 0,
-            start_z: at[2],
+            start: at[along],
             end,
             extrude: extrude / pieces as f32,
             speed,
@@ -6514,11 +6584,12 @@ impl<const N: usize> Controller<N> {
             arc.end
         } else {
             let (sin, cos) = sincosf(arc.from + arc.sweep * share);
-            [
-                arc.centre[0] + arc.radius * cos,
-                arc.centre[1] + arc.radius * sin,
-                arc.start_z + (arc.end[2] - arc.start_z) * share,
-            ]
+            let [a, b, along] = arc.axes;
+            let mut to = [0.0; 3];
+            to[a] = arc.centre[0] + arc.radius * cos;
+            to[b] = arc.centre[1] + arc.radius * sin;
+            to[along] = arc.start + (arc.end[along] - arc.start) * share;
+            to
         };
         self.arc = (arc.done < arc.pieces).then_some(arc);
         if let Err(trouble) = self.make_near(to, arc.extrude, arc.speed, arc.beam) {
@@ -7361,6 +7432,7 @@ impl<const N: usize> Controller<N> {
             step,
             group: 0,
             riders: 0,
+            back: None,
             job,
         });
         self.state = State::Homing;
@@ -7514,12 +7586,28 @@ impl<const N: usize> Controller<N> {
         if !self.profile.probe.is_some_and(|probe| probe.pin) {
             return true;
         }
-        match self.pin {
-            Some((is, since)) if is == out => self.now.wrapping_sub(since) >= PIN_MOVES,
-            _ => {
-                self.pin = Some((out, self.now));
+        let (now, pressed) = (self.now, self.probe_says());
+        match self.pin.as_mut().map(|pin| pin.wants(now, out, pressed)) {
+            None | Some(pin::Is::There) => true,
+            Some(pin::Is::Coming) => false,
+            Some(pin::Is::Broken) => {
+                self.pin_fails = true;
                 false
             }
+        }
+    }
+
+    fn pin_goes_in(&mut self) {
+        if let Some(pin) = &mut self.pin {
+            pin.goes_in(self.now);
+        }
+    }
+
+    /// Whether the probe says that something pushes it.
+    fn probe_says(&self) -> bool {
+        match self.profile.probe {
+            Some(probe) if probe.homes => self.is_pressed(self.profile.up(), Feels::Switch),
+            _ => self.felt,
         }
     }
 
@@ -7866,6 +7954,9 @@ impl<const N: usize> Controller<N> {
             _ => true,
         };
         if !ready {
+            if core::mem::take(&mut self.pin_fails) {
+                self.stop(Fault::Pin);
+            }
             return false;
         }
         let mut config = self.profile.home[axis];
@@ -7909,6 +8000,10 @@ impl<const N: usize> Controller<N> {
                 to[up] = to[up].max(hop);
                 let speed = if up == 1 { over_speed } else { hop_speed };
                 let _ = self.push(to, 0.0, speed, Beam::Off);
+                if let Some(back) = homing.back.take() {
+                    to[..2].copy_from_slice(&back);
+                    let _ = self.push(to, 0.0, over_speed, Beam::Off);
+                }
                 self.engine.go();
                 (homing.z, homing.axis) = (false, 0);
                 HomeStep::Next
@@ -7960,7 +8055,8 @@ impl<const N: usize> Controller<N> {
                     if self.train.riders[0].rides != Rides::First {
                         let _ = self.ride(0, Rides::First);
                     }
-                    if homing.z && self.homed[up] && hop > 0.0 && !self.apart {
+                    let more = hop > 0.0 || homing.back.is_some();
+                    if homing.z && self.homed[up] && more && !self.apart {
                         homing.step = HomeStep::Stay;
                         self.homing = Some(homing);
                         return true;
@@ -8011,7 +8107,11 @@ impl<const N: usize> Controller<N> {
                 } else {
                     let [x, y] = self.profile.home_z_over.unwrap_or_default();
                     let end = self.engine.end();
-                    let _ = self.push([x, y, end[2]], 0.0, 100.0, Beam::Off);
+                    let speed = if over_speed > 0.0 { over_speed } else { 100.0 };
+                    let _ = self.push([x, y, end[2]], 0.0, speed, Beam::Off);
+                    if self.profile.more.goes_back {
+                        homing.back = Some([end[0], end[1]]);
+                    }
                     self.engine.go();
                     HomeStep::Free
                 }
@@ -8080,7 +8180,7 @@ impl<const N: usize> Controller<N> {
                             let from = config.at + if config.at_max { 0.0 } else { 50.0 };
                             self.engine.set_position([from + past, 0.0, z]);
                         }
-                        self.home_move(axis, -towards * config.back_off - past, config.fast);
+                        self.home_move(axis, -towards * config.back_off - past, config.back_speed);
                     }
                     None => fail = true,
                 }
@@ -8108,7 +8208,7 @@ impl<const N: usize> Controller<N> {
             HomeStep::Off if more => {
                 if let Some(Some(hit)) = hit {
                     let past = self.engine.end()[axis] - hit;
-                    self.home_move(axis, -towards * config.back_off - past, config.fast);
+                    self.home_move(axis, -towards * config.back_off - past, config.back_speed);
                 } else {
                     fail = true;
                 }
@@ -8137,7 +8237,7 @@ impl<const N: usize> Controller<N> {
                     }
                     let away = config.back_off + towards * (at[axis] - config.at);
                     if away != 0.0 {
-                        self.home_move(axis, -towards * away, config.fast);
+                        self.home_move(axis, -towards * away, config.back_speed);
                     }
                 } else {
                     fail = true;
@@ -8364,8 +8464,9 @@ impl<const N: usize> Controller<N> {
                     Purpose::Here(_) | Purpose::Heard(_) | Purpose::Accuracy(..)
                 );
                 if here || again || self.engine.reaches(to) {
-                    if !self.set_pin(false) {
-                        return false;
+                    let stays = again && self.profile.pin().is_some_and(|pin| !pin.stows);
+                    if !stays && !self.set_pin(false) {
+                        return self.pin_failed(now.job);
                     }
                     if again && probe.weighs && (probe.eddy.is_none() || taps.is_some()) {
                         // It is up already.
@@ -8402,7 +8503,10 @@ impl<const N: usize> Controller<N> {
                 let presses = self.profile.more.presses;
                 let presses = presses.filter(|_| now.presses());
                 if presses.is_none() && !self.set_pin(true) {
-                    return false;
+                    return self.pin_failed(now.job);
+                }
+                if presses.is_none() && !probe.weighs && self.probe_says() {
+                    return self.felt_wrong(now.job, Trouble::Pressed);
                 }
                 // The board has to know first that it is to stop the motors.
                 self.arms = match probe.weighs {
@@ -8571,12 +8675,21 @@ impl<const N: usize> Controller<N> {
         true
     }
 
+    /// The probe's pin is not yet where it should be, or will never be.
+    fn pin_failed(&mut self, job: bool) -> bool {
+        core::mem::take(&mut self.pin_fails) && self.felt_wrong(job, Trouble::Pin)
+    }
+
     /// Nothing was felt, but that is no reason to stop all of the machine.
     fn felt_nothing(&mut self, job: bool) -> bool {
+        self.felt_wrong(job, Trouble::NoTouch)
+    }
+
+    fn felt_wrong(&mut self, job: bool, trouble: Trouble) -> bool {
         self.leveling = None;
         self.follow_as_before();
         self.go_on(job);
-        self.fail(Trouble::NoTouch);
+        self.fail(trouble);
         true
     }
 
@@ -8937,9 +9050,14 @@ impl<const N: usize> Controller<N> {
                 }
             };
             if pressed {
-                // A probe's pin goes in by itself when it touches.
-                if seek.axis == 2 {
-                    self.pin = self.pin.map(|_| (false, self.now));
+                // A probe's pin goes in by itself when it touches. One that is to stay out does until the
+                // same place has been felt often enough.
+                let stays = self.profile.pin().is_some_and(|pin| !pin.stows)
+                    && self
+                        .leveling
+                        .is_some_and(|now| now.sample + 1 < now.how.samples.count);
+                if seek.axis == 2 && !stays {
+                    self.pin_goes_in();
                 }
                 // It may not go as fast as it was asked to.
                 let limits = &self.profile.engine.limits;
@@ -9192,6 +9310,11 @@ impl<const N: usize> Controller<N> {
             self.pause_soon(Reason::RanOut);
         }
         self.see_to_thickness();
+        let pressed = self.probe_says();
+        if let Some(pin) = &mut self.pin {
+            // Whoever wants it anywhere is told if it does not get there.
+            let _ = pin.goes_on(self.now, pressed);
+        }
         let looked = self.look_in == 0;
         if looked {
             self.look_in = LOOK_EVERY;
@@ -9276,7 +9399,13 @@ impl<const N: usize> Controller<N> {
         let nozzle = self.profile.nozzle_fan;
         let warm = self.heaters[NOZZLE].is_some_and(|h| h.target() > 0.0 || h.now() > nozzle.above);
         let fan = fan.step(wanted, TICK_MS);
-        let nozzle_fan = own.step(if warm { nozzle.speed } else { 0.0 }, TICK_MS);
+        let is_stopped = matches!(self.state, State::Stopped(_));
+        let cools = match nozzle.fan.stopped.filter(|_| is_stopped) {
+            Some(speed) => speed,
+            None if warm => nozzle.speed,
+            None => 0.0,
+        };
+        let nozzle_fan = own.step(cools, TICK_MS);
         let air = is_laser && self.coolant && !matches!(self.state, State::Waiting(_));
         let around = self.around(looked);
         self.see_to_air(&around);
@@ -9307,7 +9436,7 @@ impl<const N: usize> Controller<N> {
             exhaust: self.burnt.is_some(),
             spindle: self.spindle,
             coolant: self.coolant,
-            probe_out: self.pin.map(|(out, _)| out),
+            pin_says: self.pin.and_then(|pin| pin.says()),
             busy: self.job,
         }
     }

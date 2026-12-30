@@ -383,6 +383,7 @@ fn at_the_top(
         back_off: config
             .number_or(speeds, "homing_retract_dist", 5.0, 0.0..=20.0)?
             .max(1.0),
+        back_speed: config.number_or(speeds, "homing_retract_speed", fast, 0.1..=500.0)?,
     };
     Ok((home, is_reversed(pin)))
 }
@@ -704,6 +705,7 @@ impl Settings {
             fast: 5.0,
             slow: 2.0,
             back_off: 4.0,
+            back_speed: 20.0,
         }; 3];
         if let Some((probe, on)) = probe(config)? {
             all.closes[3] = on;
@@ -825,5 +827,6 @@ fn homes_by(config: &Config<'_>, probe: &Probe) -> Result<HomeConfig, Wrong> {
         fast,
         slow: probe.speed.min(fast),
         back_off: 3.0,
+        back_speed: 20.0,
     })
 }

@@ -45,9 +45,9 @@ pub use config::{
     thermistor_of,
 };
 pub use controller::{
-    CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, Place, Reason, Refusal,
-    Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped, Thickness, Told, Trouble,
-    Weighed,
+    CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,
+    Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
+    Thickness, Told, Trouble, Weighed,
 };
 #[cfg(feature = "lent")]
 pub use controller::{NOTES, Notes, Space};

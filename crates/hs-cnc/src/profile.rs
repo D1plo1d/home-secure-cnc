@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::controller::PinHow;
 use crate::motor::Rows;
 use crate::{
     Air, BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FAN_NUMBERS, FEELERS,
@@ -92,6 +93,8 @@ pub struct HomeConfig {
     pub slow: f32,
     /// How far to back off in between, in millimetres.
     pub back_off: f32,
+    /// How fast that is, mm/s.
+    pub back_speed: f32,
 }
 
 /// Something at the nozzle's side that feels the bed, or the nozzle itself, which feels a belt.
@@ -255,6 +258,14 @@ pub struct More {
     /// How hard the head comes down to feel the bed, in mm/s², or zero for as usual, and for how many
     /// seconds it stands still before that: `[smart_effector]`.
     pub lands: [f32; 2],
+    /// Whether it goes back once Z has homed to where it was over the bed before that:
+    /// `move_to_previous`.
+    pub goes_back: bool,
+    /// How much filament a job may push for each millimetre that the head goes, what is little enough
+    /// at any rate, and the most without going anywhere, in millimetres.
+    pub pushes: [f32; 3],
+    /// How a probe's pin is treated, if it has one: [`Profile::pin`].
+    pub pin: PinHow,
 }
 
 impl More {
@@ -290,6 +301,9 @@ impl More {
         combined: [None; COMBINED],
         gauge: None,
         lands: [0.0; 2],
+        goes_back: false,
+        pushes: [f32::MAX; 3],
+        pin: PinHow::USUAL,
     };
 }
 
@@ -583,6 +597,11 @@ impl Profile {
         // What weighs says so as a switch of Z's own does.
         let homes = |probe: Probe| probe.homes && !probe.weighs;
         self.belt.is_none() && self.probe.is_some_and(homes)
+    }
+
+    /// How the probe's pin is treated, if it has one.
+    pub fn pin(&self) -> Option<PinHow> {
+        self.probe.filter(|probe| probe.pin).map(|_| self.more.pin)
     }
 
     /// The axis that the head goes up along, away from what is made: over a belt that is Y.

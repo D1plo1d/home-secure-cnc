@@ -168,11 +168,11 @@ impl Macros {
                 let [nozzle, bed] = stands.heat.map(|h| h.map(heat));
                 let bed = bed.map(|bed| format!("B:{bed}"));
                 let nozzle = nozzle.map(|nozzle| format!("T0:{nozzle}"));
-                [bed, nozzle]
-                    .into_iter()
-                    .flatten()
-                    .collect::<alloc::vec::Vec<_>>()
-                    .join(" ")
+                let mut all: alloc::vec::Vec<String> =
+                    [bed, nozzle].into_iter().flatten().collect();
+                all.extend(self.called(stands));
+                all.sort();
+                all.join(" ")
             }
             "M114" => {
                 let [x, y, z, e] = stands.said;
@@ -196,6 +196,7 @@ impl Macros {
                 None => return,
             },
             "STATUS" => "Printer is ready".into(),
+            "M115" => "FIRMWARE_VERSION:1 FIRMWARE_NAME:PrintSpool".into(),
             _ => "All that there is: docs/machine.md, G-code".into(),
         };
         self.says.say(&text);
@@ -284,6 +285,22 @@ impl Macros {
             .enumerate()
     }
 
+    /// What `M105` says of everything that has a `gcode_id`.
+    fn called(&self, stands: &Stands) -> alloc::vec::Vec<String> {
+        let sees = crate::printer::Printer {
+            macros: self,
+            stands,
+            said: Default::default(),
+        };
+        let all = self.sections.iter().filter_map(|section| {
+            let id = section.get("gcode_id")?.trim();
+            let now = sees.number(&section.name, "temperature")?;
+            let to = sees.number(&section.name, "target").unwrap_or(0.0);
+            Some(format!("{id}:{now:.1} /{to:.1}"))
+        });
+        all.collect()
+    }
+
     /// Whether the button of this name is pressed, if there is one.
     pub(crate) fn is_down(&self, name: &str) -> Option<bool> {
         let mut all = self.buttons();
@@ -299,6 +316,26 @@ impl Macros {
     /// Has it run what buttons are for: which of them are pressed now, as bits
     /// (`hs_cnc::Status::buttons`).
     pub fn press(&mut self, now: u8) {
+        // One that is to stay as it is for a while before it counts has not changed until then.
+        let differs = now ^ self.presses;
+        if differs == 0 {
+            self.presses_since = [None; 8];
+            return;
+        }
+        let mut now = now;
+        let mut since = self.presses_since;
+        for (at, section) in self.buttons() {
+            let bit = 1u8 << (at & 7);
+            let long = section
+                .get("debounce_delay")
+                .and_then(|is| is.trim().parse().ok());
+            let long = milliseconds(long.unwrap_or(0.0));
+            since[at & 7] = (differs & bit != 0).then(|| since[at & 7].unwrap_or(self.now));
+            if since[at & 7].is_some_and(|since| self.now.wrapping_sub(since) < long) {
+                now ^= bit;
+            }
+        }
+        self.presses_since = since;
         let changed = core::mem::replace(&mut self.presses, now) ^ now;
         if changed == 0 {
             return;
