@@ -308,6 +308,30 @@ fn a_hotend_for_400_degrees() {
 }
 
 #[test]
+fn the_other_hotend_is_noticed() {
+    let is_it = |it: &hs_macro::Prompt| it.is_shown && it.title.contains("nozzle");
+    let asks = |m: &Machine| m.macros.says().asks.clone().filter(is_it);
+    for text in [ONE, L] {
+        let Some(mut m) = printer(text) else { return };
+        // A cold nozzle is nothing to ask about.
+        m.run(12_000);
+        assert!(asks(&m).is_none());
+        // What a PT1000 at 22 °C is taken for: 1086 ohms, as a 104NT-4 has at 200 °C and some.
+        let mut m = printer(text).unwrap();
+        m.blocks[0].set(205.0);
+        assert!(m.until(12, |m| asks(m).is_some()));
+        let asked = asks(&m).unwrap();
+        assert!(asked.texts[0].contains("400 °C"), "{asked:?}");
+        assert!(m.macros.tell(&asked.buttons[1].does));
+        m.controller.command(Command::Errand).unwrap();
+        assert!(m.until(5, |m| matches!(
+            m.controller.status().state,
+            State::Stopped(_)
+        )));
+    }
+}
+
+#[test]
 fn the_nozzle_is_rubbed_over_the_cleaner() {
     for (text, [x, y], off) in [(ONE, [206.5, -15.0], -1.5), (L, [299.5, -7.5], 0.0)] {
         let Some(mut m) = printer(text) else { return };

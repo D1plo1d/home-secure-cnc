@@ -572,7 +572,7 @@ function liveLine(station) {
     if (live.open) parts.push(`<span class="hot">the lid is open</span>`);
     if (live.uncooled) parts.push(`<span class="hot">it is not cooled</span>`);
   }
-  if (live.doorOpen) parts.push(`<span class="hot">the door is open</span>`);
+  if (live.doorOpen) parts.push(`<span class="hot">the door is open${(live.nozzle || live.heat)[0] >= 290 ? ": do not reach in, the nozzle burns badly" : ""}</span>`);
   if (live.chamberHot) parts.push(`<span class="hot">${live.chamberHot > 1 ? "the chamber is far too hot: everything that heats is off" : "the chamber is too hot: its fans go as fast as they can"}</span>`);
   if (live.still) parts.push(`<span class="hot">${live.still.map((name) => esc(name === "fan" ? "the fan for the print" : name === "nozzle fan" ? "the nozzle's own fan" : name.replace(/^\S+ /, "").replace(/_/g, " "))).join(", ")} ${live.still.length > 1 ? "do" : "does"} not turn</span>`);
   if (live.spin) parts.push(`${Math.round(Math.abs(live.spin))} turns/min`);
