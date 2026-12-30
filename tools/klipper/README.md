@@ -92,6 +92,12 @@ simulated as Print Secure's are, where `reference.py` runs it without.
 the nozzle goes up or down at places anywhere with what Klipper's `bed_mesh.py` does. It needs
 `cargo build --release -p hs-macro --example mesh`.
 
+## A Palette 2
+
+`palettes.py 1 1000` makes up prints for a Palette 2 and what that says meanwhile, and compares what it is told, and what the printer does, with
+Klipper's `palette2.py`. A quarter of them asks for more than a file has, and Klipper goes down with those. It needs
+`cargo build --release -p hs-macro --example palette`.
+
 ## Where a motor is when its switch closes
 
 `phases.py 1 2000` makes up `[endstop_phase]` sections and where the motor was each time, and compares by how much the axis is

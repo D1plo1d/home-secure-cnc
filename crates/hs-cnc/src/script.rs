@@ -51,6 +51,8 @@ fn is_letter_at(line: &[u8], at: usize) -> bool {
 pub struct Names {
     marks: [u32; NAMES],
     len: usize,
+    /// Those of a Palette 2 as well: `O0` to `O32`.
+    omega: bool,
 }
 
 impl Names {
@@ -58,6 +60,7 @@ impl Names {
     pub const NONE: Self = Self {
         marks: [0; NAMES],
         len: 0,
+        omega: false,
     };
 
     fn mark(name: &[u8]) -> u32 {
@@ -80,7 +83,15 @@ impl Names {
 
     /// Whether this is one of them, in capitals or not.
     pub fn has(&self, name: &[u8]) -> bool {
+        let is_omega = || match name {
+            [b'O' | b'o', number @ ..] if (1..=2).contains(&number.len()) => {
+                number.iter().all(u8::is_ascii_digit) && number <= b"32"
+                    || matches!(number, [b'0'..=b'9'])
+            }
+            _ => false,
+        };
         self.len > 0 && self.marks[..self.len].contains(&Self::mark(name))
+            || self.omega && is_omega()
     }
 
     /// Those of a `printer.cfg`. `None` if there are too many.
@@ -115,7 +126,8 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 30] = [
+        names.omega = has("palette2]");
+        let own: [(bool, &[&str]); 31] = [
             // What people are to see.
             (
                 true,
@@ -156,6 +168,17 @@ impl Names {
                 &["FSENSOR_READ", "FSENSOR_CALIBRATE"],
             ),
             (has("firmware_retraction]"), &["GET_RETRACTION"]),
+            (
+                has("palette2]"),
+                &[
+                    "PALETTE_CONNECT",
+                    "PALETTE_DISCONNECT",
+                    "PALETTE_CLEAR",
+                    "PALETTE_CUT",
+                    "PALETTE_SMART_LOAD",
+                    "PALETTE_WAIT",
+                ],
+            ),
             // What its carriages are called.
             (has("carriage "), &["SET_STEPPER_CARRIAGES"]),
             // The other core counts how often it was where. It has to see all of them.

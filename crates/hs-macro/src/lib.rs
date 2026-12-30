@@ -27,6 +27,7 @@ mod hand;
 mod look;
 mod mesh;
 mod number;
+mod palette;
 mod parse;
 mod phase;
 mod printer;
@@ -49,6 +50,7 @@ use errand::{Errand, Later};
 pub use feel::While;
 use filters::Given;
 use hand::Guide;
+pub use palette::PaletteWants;
 pub use phase::middle;
 use printer::Printer;
 pub use save::{Finding, edited};
@@ -160,6 +162,8 @@ pub struct Macros {
     meshes: mesh::Meshes,
     /// Where in a round of their magnets its motors are when their switches close.
     phases: Option<phase::Phases>,
+    /// What splices its filaments.
+    palette: Option<palette::Palette>,
     /// What the carriages of axes with several are called, as Klipper has them.
     carriages: Vec<String>,
     effector: [Option<f64>; 2],
@@ -167,8 +171,10 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 44] = [
+    const LOOK: [&str; 46] = [
         "ENDSTOP_PHASE_CALIBRATE",
+        "PALETTE_WAIT",
+        "O1",
         "BED_MESH_PROFILE",
         "BED_MESH_OUTPUT",
         "BED_MESH_MAP",
@@ -316,6 +322,7 @@ impl Macros {
         new.carriages = names.into_iter().flatten().map(String::from).collect();
         new.later = errand::laters(&sections)?;
         show::check(&sections)?;
+        new.palette = palette::Palette::of(&sections)?;
         new.sections = sections;
         // What they look like themselves is in `all`.
         for section in &mut new.sections {
@@ -623,6 +630,13 @@ impl Macros {
             | "TEMPERATURE_PROBE_CALIBRATE"
             | "TEMPERATURE_PROBE_NEXT"
             | "TEMPERATURE_PROBE_COMPLETE" => self.see_to_coil(&name, line.trim(), stands)?,
+            _ if self.palette.is_some()
+                && (name.starts_with("PALETTE_") || palette::is_omega(&name)) =>
+            {
+                if let Some(line) = self.palette_does(&name, line.trim())? {
+                    give(line)?;
+                }
+            }
             "SET_STEPPER_CARRIAGES" => give(&self.regears(line.trim())?)?,
             "ENDSTOP_PHASE_CALIBRATE" => self.calibrates_phase(line.trim())?,
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
