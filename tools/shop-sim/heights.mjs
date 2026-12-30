@@ -122,7 +122,7 @@ try {
   step("a print waits where the file says and where somebody wants it, and says what for");
   }
 
-  // Cura's, without it, and on another side.
+  // Cura's, and without it.
   await open(cura());
   await only("Ada");
   await slice();
@@ -134,6 +134,20 @@ try {
   const without = await print();
   check(!/^PAUSE$/m.test(without), "and can be taken out");
   step("Cura's pauses are read, and can be taken out");
+
+  // On another side its heights are not those of the file any more.
+  await open(magnet());
+  await only("Ada");
+  const seen = await slicer.locator("#prep-view").boundingBox();
+  await page.mouse.click(seen.x + seen.width / 2, seen.y + seen.height * 0.21);
+  await prep.locator("#tools").getByRole("button", { name: "Turn" }).click();
+  await prep.locator("#tool-panel").getByRole("button", { name: /^Turn around/ }).first().click();
+  await settle();
+  await slice();
+  await body.getByText("Magnet lies on another side than in its file, so the layers and pauses that it has there are left out.").waitFor();
+  await picture("turned");
+  check(!/^PAUSE$/m.test(await print()), "a pause that no longer fits is left out");
+  step("a model on another side has none of its file's heights, and the app says so");
 
   // Layers as PrusaSlicer has them, with a pause at one of those, and beside something else.
   const profile = [0, 0.2, 0.2, 0.2, 2, 0.2, 3, 0.1, 4, 0.1, 6, 0.3, 8, 0.3], layered = (name) => prusa(name, box([0, 0, 0], [15, 15, 8]), { files: { "Metadata/Slic3r_PE_layer_heights_profile.txt": `slic3r_layer_heights_profile=1\nobject_id=1|${profile.join(";")}\n` } });
