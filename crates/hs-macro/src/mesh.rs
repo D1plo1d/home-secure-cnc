@@ -477,10 +477,7 @@ impl Macros {
         });
         let mut text =
             String::from("bed_mesh: generated points\nIndex |  Tool Adjusted  |   Probe\n");
-        for (i, (_, [x, y])) in hs_cnc::bed_spots(&area.stepped(), faults)
-            .into_iter()
-            .enumerate()
-        {
+        for (i, (_, [x, y])) in hs_cnc::bed_spots(&area.stepped(), faults).enumerate() {
             let [x, y] = [x, y].map(f64::from);
             let tool = format!("({:.1}, {:.1})", x - dx, y - dy);
             text += &format!("  {i:<4}| {tool:<16}| ({x:.1}, {y:.1})\n");

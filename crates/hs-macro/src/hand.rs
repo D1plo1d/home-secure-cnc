@@ -629,7 +629,7 @@ impl Macros {
         let Some(area) = hs_cnc::bed_part(area, line) else {
             return fail(format!("BED_MESH_CALIBRATE: that makes no sense: {line}"));
         };
-        let spots = hs_cnc::bed_spots(&area, &faults);
+        let spots: Vec<_> = hs_cnc::bed_spots(&area, &faults).collect();
         let places = spots.iter().map(|(_, at)| at.map(f64::from)).collect();
         let at = spots.iter().map(|(cell, _)| *cell).collect();
         let round = self.round(line, SECTION, places, None, Some((at, area)));

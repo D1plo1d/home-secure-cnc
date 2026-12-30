@@ -22,7 +22,7 @@ fn main() {
             continue;
         };
         let area = area.stepped();
-        let spots = bed_spots(&area, &faults);
+        let spots: Vec<_> = bed_spots(&area, &faults).collect();
         let places: Vec<String> = spots
             .iter()
             .map(|(_, [x, y])| format!("{x:.4},{y:.4}"))

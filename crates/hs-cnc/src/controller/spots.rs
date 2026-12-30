@@ -142,23 +142,20 @@ impl Grid<'_> {
 }
 
 /// Where a bed is felt, one place after the other, and for which of a grid each is: by Y, and then by X.
-pub fn bed_spots(
-    bed: &BedArea,
-    faults: &[Option<[[f32; 2]; 2]>; FAULTS],
-) -> alloc::vec::Vec<(usize, [f32; 2])> {
+pub fn bed_spots<'a>(
+    bed: &'a BedArea,
+    faults: &'a [Option<[[f32; 2]; 2]>; FAULTS],
+) -> impl Iterator<Item = (usize, [f32; 2])> + use<'a> {
     let grid = Grid { bed, faults };
-    let mut out = alloc::vec::Vec::new();
     let mut spot = Spot::default();
-    while let Some((at, place)) = grid.from(spot)
-        && at.cell < grid.cells()
-    {
-        out.push((grid.index(at.cell), place));
+    core::iter::from_fn(move || {
+        let (at, place) = grid.from(spot)?;
         spot = Spot {
             which: at.which + 1,
             ..at
         };
-    }
-    out
+        (at.cell < grid.cells()).then(|| (grid.index(at.cell), place))
+    })
 }
 
 impl Leveling {
