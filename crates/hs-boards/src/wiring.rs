@@ -287,8 +287,9 @@ pub struct Board {
     pub clocks: Vec<(Pin, f32)>,
     /// What hangs behind it.
     pub behind: Option<Behinds>,
-    /// The head of an INDX, on the same wire: the pin that holds it in reset.
-    pub head: Option<Pin>,
+    /// The head of an INDX, on the same wire: the pin that holds it in reset. How much filament a step is, in
+    /// millimetres, and whether that goes forwards while its pin is low.
+    pub head: Option<(Pin, (f32, bool))>,
 }
 
 /// All boards that a printer has of its own.
@@ -1607,7 +1608,9 @@ impl Wiring {
         }
         if let Some(name) = config.behind(head) {
             const KEY: &str = "reset_pin";
-            let pin = config.get(head, KEY).ok_or(wrong(head, KEY, Why::Missing))?;
+            let pin = config
+                .get(head, KEY)
+                .ok_or(wrong(head, KEY, Why::Missing))?;
             let pin = config.pin(pin).filter(|pin| pin.board == name);
             let pin = pin.ok_or(wrong(head, KEY, Why::Unsupported))?;
             let mut boards = self.boards.iter_mut();
@@ -1617,7 +1620,11 @@ impl Wiring {
             if !board.behind.as_ref().is_some_and(|it| it.set.power) {
                 return Err(wrong(first, "head_power", Why::Unsupported));
             }
-            board.head = Some(pin.into());
+            const MOTOR: &str = "extruder";
+            let steps = hs_cnc::steps_per_mm(config, MOTOR, MOTOR)?;
+            let is_low = config.pin(config.get(MOTOR, "dir_pin").unwrap_or(""));
+            let is_low = is_low.is_some_and(|pin| pin.inverted);
+            board.head = Some((pin.into(), ((1.0 / steps) as f32, is_low)));
         }
         for job in self.boards.iter().flat_map(|board| &board.jobs) {
             let name = &job.pin.name;

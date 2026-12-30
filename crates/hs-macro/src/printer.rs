@@ -23,7 +23,7 @@ pub(crate) struct Printer<'a> {
 }
 
 /// Those that are always there.
-const ALWAYS: [&str; 17] = [
+const ALWAYS: [&str; 18] = [
     "manual_probe",
     "query_endstops",
     "configfile",
@@ -38,6 +38,7 @@ const ALWAYS: [&str; 17] = [
     "system_stats",
     "toolhead",
     "virtual_sdcard",
+    "home_secure",
     "webhooks",
     "heater_bed",
     "firmware_retraction",
@@ -269,6 +270,8 @@ impl Printer<'_> {
                 let all = all.map(|(name, is)| (Value::text(&**name), Value::Int((*is).into())));
                 Value::named([("last_query", Value::dict(all.collect()))])
             }
+            // Whether the job is only read again, after the power went or the head was held up.
+            "home_secure" => Value::named([("reads_again", Value::Bool(now.reads))]),
             "webhooks" => Value::named([
                 ("state", Value::text("ready")),
                 ("state_message", Value::text("Printer is ready")),

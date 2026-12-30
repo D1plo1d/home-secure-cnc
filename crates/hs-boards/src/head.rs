@@ -16,8 +16,9 @@
 
 use crate::behind::{Place, Says, crc};
 use crate::cell::Pace;
+use crate::nozzle::Nozzle;
 use alloc::vec::Vec;
-use hs_cnc::{Does, HEAD_FAULT, HEAD_LOST, UNKNOWN};
+use hs_cnc::{Does, HEAD_BLIND, HEAD_FAULT, HEAD_LOST, UNKNOWN};
 
 /// Where it is on the wire: until it knows better, as it waits to be started, and then.
 const NOBODY: u8 = 0x00;
@@ -69,6 +70,9 @@ const OUTS: [&str; 5] = [
     "indx_head:led_green",
     "indx_head:led_blue",
 ];
+/// Which of its registers is how much is to be taken off from how hot it looks, and how often that may change.
+const OFFSET: usize = 7;
+const APART: u64 = 95_000;
 const HEATER: usize = 0;
 const FAN: usize = 1;
 const LED: usize = 2;
@@ -181,8 +185,17 @@ pub(crate) struct Head {
     /// Its faults that it is to forget, and those that it had when it was started.
     clears: u16,
     had: u16,
-    /// By how much its nozzle is not as hot as it looks, in hundredths of a degree.
-    pub offset: i16,
+    /// Those of [`HOT`] that somebody has been told of.
+    told_of: u16,
+    /// By how much its nozzle is not as hot as it looks, in hundredths of a degree, and how that is made out.
+    offset: i16,
+    nozzle: Nozzle,
+    is_seen: bool,
+    /// How much filament a step is, in millimetres, and whether it goes forwards while the pin is low. The last word.
+    each: (f32, bool),
+    before: bool,
+    /// How warm the chamber is, °C, if that is known.
+    pub air: Option<f32>,
     pub shakes: bool,
     /// It is to look anew whether it has a nozzle: a number that it says again then. And since when.
     token: u16,
@@ -196,7 +209,7 @@ pub(crate) struct Head {
 }
 
 impl Head {
-    pub fn new(oid: u32, speed: f32) -> Self {
+    pub fn new(oid: u32, speed: f32, each: (f32, bool)) -> Self {
         Self {
             oid,
             jobs: Vec::new(),
@@ -212,7 +225,13 @@ impl Head {
             sequence: 0,
             clears: 0,
             had: 0,
+            told_of: 0,
             offset: 0,
+            nozzle: Nozzle::default(),
+            is_seen: false,
+            each,
+            before: false,
+            air: None,
             shakes: false,
             token: 0,
             asks: 0,
@@ -227,11 +246,23 @@ impl Head {
     /// The board that it hangs on knows nothing any more.
     pub fn forget(&mut self) {
         let jobs = core::mem::take(&mut self.jobs);
-        let (oid, speed) = (self.oid, self.pace.speed);
         *self = Self {
             jobs,
-            ..Self::new(oid, speed)
+            told_of: self.told_of,
+            ..Self::new(self.oid, self.pace.speed, self.each)
         };
+    }
+
+    /// These pulses are made, a word each: which bits are the filament's step, and its direction.
+    pub fn feeds(&mut self, words: &[u16], [step, dir]: [u16; 2]) {
+        for word in words {
+            let is = word & step != 0;
+            if is && !core::mem::replace(&mut self.before, is) {
+                let forwards = (word & dir != 0) != self.each.1;
+                self.nozzle.fed += if forwards { self.each.0 } else { -self.each.0 };
+            }
+            self.before = is;
+        }
     }
 
     /// The board is the only one to speak on the wire.
@@ -307,6 +338,22 @@ impl Head {
         })
     }
 
+    /// What there is to tell of how hot its tip is, each time that it has said something new.
+    fn see_to_nozzle(&mut self, now: u64) {
+        if !core::mem::take(&mut self.is_seen) {
+            return;
+        }
+        let Some(heat) = self.heat(now).filter(|_| self.holds(now) == Some(true)) else {
+            (self.offset, self.nozzle) = (0, Nozzle::default());
+            return;
+        };
+        let (offset, is_wrong) = self.nozzle.looks(&heat, self.air);
+        self.offset = offset;
+        if is_wrong {
+            self.fault = Some(HEAD_BLIND);
+        }
+    }
+
     /// What is known of how hot it gets: how hot it looks, °C, how fast that changes, °C/s, how much its fan gets, how
     /// warm its board is, and what it has used, in millionths of a joule. `None` without a nozzle.
     pub fn heat(&self, now: u64) -> Option<Heat> {
@@ -324,12 +371,6 @@ impl Head {
             power: f32::from(self.is(now, At::Power)?) / 255.0,
             energy: energy | u32::from(all[At::Energy as usize + 1]) << 16,
         })
-    }
-
-    /// Has it look anew whether it has a nozzle.
-    pub fn looks(&mut self, now: u64) {
-        self.token = self.token.wrapping_add(1).max(1);
-        self.asks = now;
     }
 
     /// What it is to do: a share of all, or °C.
@@ -436,10 +477,14 @@ impl Head {
             self.asks = now;
         }
         // It has forgotten its faults: that is not said twice.
+        self.see_to_nozzle(now);
         let (told, at) = self.told?;
         let config = self.config(now);
         let since = now.saturating_sub(at);
-        let is_new = told != config;
+        // How hot it looks does not matter as soon as all else.
+        let mut same = config;
+        same[OFFSET] = told[OFFSET];
+        let is_new = told != same || told != config && since > APART;
         (is_new || config[0] > 0 && since > REFRESH)
             .then(|| self.tells(now, config[0] > 0))
             .flatten()
@@ -509,8 +554,11 @@ impl Head {
                 return None;
             };
             (*end == crc(&bytes[..5]).to_le_bytes()).then_some(())?;
-            // The machine has stopped for those already, until somebody has seen it.
             self.had = u16::from_be_bytes([*high, *low]);
+            // Somebody has to know what it has switched itself off for before it is forgotten.
+            if self.had & HOT & !core::mem::replace(&mut self.told_of, self.had) != 0 {
+                self.fault = Some(HEAD_FAULT + (self.had & HOT).trailing_zeros() as u8);
+            }
             self.clears = self.had;
             self.goes_on(now, Step::Polls, 0);
             return Some(());
@@ -576,7 +624,7 @@ impl Head {
         let time = At::Time as usize;
         let micros = u32::from(all[time]) | u32::from(all[time + 1]) << 16;
         self.pace.hear(clock, micros);
-        self.status = Some((all, now));
+        (self.status, self.is_seen) = (Some((all, now)), true);
         let faults = all[At::Faults as usize];
         self.had &= faults;
         let new = faults & !self.had;

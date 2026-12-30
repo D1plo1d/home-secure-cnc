@@ -937,7 +937,9 @@ impl Own {
                 Chip::Ads131(Wires::Spi { cs, .. }, _, _, [_, inputs]) => (3, cs, *inputs),
                 _ => continue,
             };
-            let Some(data) = cell.chip.data() else { continue };
+            let Some(data) = cell.chip.data() else {
+                continue;
+            };
             let [data, clock] = [data, clock].map(|pin| number(&pin.name));
             let hertz = cell.hertz as u32;
             arguments.push(format!("cell={kind},{data},{clock},{hertz},{inputs}"));
@@ -987,14 +989,14 @@ impl Own {
                 add(enable, On::Enable(i));
             }
         }
-        if let Some(reset) = &board.head {
+        if let Some((reset, _)) = &board.head {
             add(reset, On::Head);
         }
         // A chip on two wires has no pin of its own.
         let jobs = board.jobs.iter().enumerate();
-        for (i, job) in
-            jobs.filter(|(_, job)| !matches!(&*job.pin.name, "" | "indx_head") && !job.pin.name.contains(':'))
-        {
+        for (i, job) in jobs.filter(|(_, job)| {
+            !matches!(&*job.pin.name, "" | "indx_head") && !job.pin.name.contains(':')
+        }) {
             if let (Does::Turns(fan, _), Some(select)) = (job.does, &job.select) {
                 add(select, On::Select(usize::from(fan)));
             }

@@ -1647,6 +1647,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::Macro => "macro",
         Trouble::NoShake => "no shake",
         Trouble::Itself => "itself",
+        Trouble::Nozzle => "nozzle",
     }
 }
 
@@ -1697,6 +1698,7 @@ fn write_live(
                     Reason::Uneven => "uneven",
                     Reason::Ceiling => "ceiling",
                     Reason::Power => "power",
+                    Reason::Nozzle => "nozzle",
                     Reason::Still(0) => "part fan",
                     Reason::Still(_) => "nozzle fan",
                 },

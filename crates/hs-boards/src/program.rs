@@ -9,11 +9,11 @@
 //! and from what it says that it understands. The core with the motors only has to say it.
 
 use crate::behind::Behind;
-use crate::head::{self, Head};
 use crate::cell::{Cell, Is};
 use crate::driver::Driver;
 use crate::expander::Expander;
 use crate::fans::{Counter, Level};
+use crate::head::{self, Head};
 use crate::lights::{Lights, Shines};
 use crate::scale::Chip;
 use crate::shakes::Shakes;
@@ -175,7 +175,7 @@ impl Ladder {
 pub struct Program {
     pub(crate) says: [Option<Form>; Say::ALL.len()],
     pub(crate) hears: [Option<Form>; Hear::ALL.len()],
-    pub(crate) whys: [[Option<u32>; 4]; 2],
+    pub(crate) whys: [[Option<u32>; 4]; 3],
     pub(crate) speed: f32,
     pub(crate) analog: u32,
     pub(crate) window: u32,
@@ -450,7 +450,12 @@ pub(crate) const CELLS: [[Say; 4]; 5] = [
     [Say::ConfigCell2, Say::JoinCell2, Say::Weigh2, Say::AskCell2],
     [Say::ConfigCell3, Say::JoinCell3, Say::Weigh3, Say::AskCell3],
     // There is nothing to ask that one.
-    [Say::ConfigHead, Say::JoinHead, Say::WeighHead, Say::WeighHead],
+    [
+        Say::ConfigHead,
+        Say::JoinHead,
+        Say::WeighHead,
+        Say::WeighHead,
+    ],
 ];
 
 impl Program {
@@ -570,7 +575,7 @@ impl Program {
             words.tells(Hear::Behind).then_some(())?;
             out.behind = Some(Behind::new(behind.set));
         }
-        if let Some(reset) = &board.head {
+        if let Some((reset, step)) = &board.head {
             for say in [
                 Say::ResetHead,
                 Say::PollHead,
@@ -596,7 +601,7 @@ impl Program {
                 (P::Asserted, (!reset.inverted).into()),
             ];
             maker.tell(Say::HeadReset, &parts, &[])?;
-            out.head = Some(Head::new(oid, words.speed));
+            out.head = Some(Head::new(oid, words.speed, *step));
         }
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;

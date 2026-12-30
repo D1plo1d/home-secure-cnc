@@ -367,6 +367,8 @@ pub struct Stands {
     pub makes: bool,
     /// See [`Self::makes`].
     pub ended: Option<Ended>,
+    /// The job is only read again, to know where it was: nothing of it is done.
+    pub reads: bool,
     /// See [`Self::makes`].
     pub tired: bool,
     /// Motors that are axes of G-code besides: their letters, the marks of their sections as
@@ -436,6 +438,7 @@ impl Stands {
             skew: [0.0; 3],
             makes: false,
             ended: None,
+            reads: false,
             tired: false,
         }
     }

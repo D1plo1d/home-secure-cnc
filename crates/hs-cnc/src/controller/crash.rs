@@ -7,7 +7,7 @@
 //! print as it does after a power cut ([`Controller::put_aside`]), X and Y home up there, the
 //! job is read again up to a little before the place where it happened, and it goes on.
 
-use super::{Back, Controller, Fault, Kind, MOMENTS, Place, Returning, State};
+use super::{Back, Controller, Fault, Kind, MOMENTS, Place, Returning, State, Trouble};
 use crate::EXTRUDERS;
 
 /// What [`Controller::arms`] says while a print runs that is to notice this. No axis has that number.
@@ -27,6 +27,8 @@ const NOTED: usize = 24;
 /// It goes back by so much more than it has to, in seconds: a motor is not felt to be held up
 /// before it is.
 const MORE: f32 = 0.05;
+/// The same for a nozzle that has come off.
+const SURE: f32 = 0.3;
 
 /// How often the head was held up in this job, and what was being made of late.
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +41,19 @@ pub(super) struct Crashes {
     pub goes_on: bool,
     marks: [u32; NOTED],
     at: u32,
+    /// What the job says of it: `CRASH_DETECTION`.
+    pub minds: Minds,
+}
+
+/// What is to happen if the head is held up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Minds {
+    /// It goes on by itself.
+    GoesOn,
+    /// Everything stops: it is where nobody could go on from by reading the job again, as in the dock of a nozzle.
+    Stops,
+    /// Nothing: it stands at the end of an axis.
+    Nothing,
 }
 
 impl Crashes {
@@ -49,6 +64,7 @@ impl Crashes {
         goes_on: false,
         marks: [0; NOTED],
         at: 0,
+        minds: Minds::GoesOn,
     };
 
     /// It is making this line at the moment.
@@ -78,6 +94,7 @@ impl<const N: usize> Controller<N> {
             && self.job
             && self.tool == Kind::Printer
             && self.homed == [true; 3]
+            && self.crashes.minds != Minds::Nothing
             && self.seek.is_none();
         if wants && self.arms.is_none() {
             self.arms = Some(CRASHES);
@@ -95,24 +112,35 @@ impl<const N: usize> Controller<N> {
         let ahead = self.is_ahead() as f32 / 1000.0;
         let ago = late + self.engine.lag() + self.delay + ahead + MORE;
         let at = self.crashes.before(ago);
-        let Some(place) = self.place().filter(|_| at > 0) else {
+        let goes_on = at > 0 && self.crashes.minds == Minds::GoesOn;
+        let Some(place) = self.place().filter(|_| goes_on) else {
             // Nothing is on the bed yet that would be a pity.
             return self.stop(Fault::Crashed);
+        };
+        let place = Place {
+            at: at.min(place.at),
+            ..place
         };
         let soon = self.crashes.all > 0 && self.now.wrapping_sub(self.crashes.last) < SOON;
         self.crashes.count = if soon { self.crashes.count + 1 } else { 1 };
         self.crashes.all = self.crashes.all.saturating_add(1);
         self.crashes.last = self.now;
         self.halted = true;
+        self.goes_back(place, false);
+    }
+
+    /// Stops in the middle of it all, to go on from there later.
+    fn goes_back(&mut self, place: Place, bare: bool) {
         // Those of the others go on for a moment, and so nobody loses count of them.
         self.engine.brake(self.profile.engine.limits.accel);
         self.forget();
         self.returning = Some(Returning {
-            place: Place { at, ..place },
+            place,
             step: Back::Crash,
             parks: true,
             put: None,
             crashed: true,
+            bare,
             end: [0.0; 3],
             laid: None,
             fed: 0.0,
@@ -121,6 +149,40 @@ impl<const N: usize> Controller<N> {
             riders: self.riders(),
         });
         self.state = State::Returning;
+    }
+
+    /// A nozzle that can be changed may come off while it prints. Then the head stops at once, gets out of the way, and a
+    /// person has a look: as Prusa's does it, like after a crash.
+    pub(super) fn look_for_nozzle(&mut self) {
+        let prints = self.state == State::Running && self.job && self.tool == Kind::Printer;
+        if self.profile.more.nozzle.is_none() || !prints || self.halted {
+            return;
+        }
+        if self.crashes.minds != Minds::GoesOn {
+            // It is just being changed, or stands at the end of an axis.
+            self.holds &= self.crashes.minds != Minds::Stops;
+            return;
+        }
+        if !self.is_bare() {
+            self.holds = true;
+            return;
+        }
+        if !core::mem::take(&mut self.holds) {
+            return;
+        }
+        // The head takes a moment to be sure of it.
+        let at = self.crashes.before(self.engine.lag() + self.delay + SURE);
+        let place = self.place().filter(|_| at > 0 && self.homed == [true; 3]);
+        if let Some(nozzle) = self.nozzle_of(self.train.extruder.into()) {
+            let _ = self.heat(nozzle, 0.0);
+        }
+        match place {
+            Some(place) => {
+                let at = at.min(place.at);
+                self.goes_back(Place { at, ..place }, true);
+            }
+            None => self.fail(Trouble::Nozzle),
+        }
     }
 
     /// How high the head is, once nothing moves any more and the motors of X and Y do again what
@@ -139,7 +201,7 @@ impl<const N: usize> Controller<N> {
     }
 
     /// Goes back to where it was held up, as after a power cut. The job is still the same one.
-    pub(super) fn reads_again(&mut self, place: &Place) -> bool {
+    pub(super) fn reads_again(&mut self, place: &Place, bare: bool) -> bool {
         let (crashes, jobs, began) = (self.crashes, self.jobs, self.began);
         self.job = false;
         if self.return_to(place).is_err() {
@@ -149,6 +211,7 @@ impl<const N: usize> Controller<N> {
         (self.crashes, self.jobs, self.began) = (crashes, jobs, began);
         if let Some(returning) = &mut self.returning {
             returning.crashed = true;
+            returning.bare = bare;
         }
         true
     }

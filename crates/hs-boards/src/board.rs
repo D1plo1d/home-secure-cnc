@@ -3,10 +3,10 @@
 //! One board: finding it, telling it what it is, and everything after that.
 
 use crate::cell::{self, Is, Tells as Asks};
-use crate::head::{self, Head, Tells};
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
 use crate::fans::{self, Counter};
+use crate::head::{self, Head, Tells};
 use crate::lights::Tell;
 use crate::line::Line;
 use crate::program::{CELLS, Program, Reads, SAMPLE, SAMPLES, Sensor, Switch, text};
@@ -18,8 +18,8 @@ use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BEHIND_LOST, BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Got, HEAD_LOST, Heeds, Outputs, SWITCHES, TAPS,
-    TOUCHES, Want, Weather, Weighed, Weight,
+    BEHIND_LOST, BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Got, HEAD_LOST, Heeds,
+    Outputs, SWITCHES, TAPS, TOUCHES, Want, Weather, Weighed, Weight,
 };
 
 /// How a board is reached, as far as that matters for when to say something.
@@ -1026,6 +1026,7 @@ impl Board {
             .behind()
             .is_some_and(|it| it.is_ready(now) && it.is_told());
         let is_free = self.behind().is_some_and(|it| !it.is_asked());
+        let air = self.behind().and_then(|it| it.reads(now, 0));
         let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) else {
             return false;
         };
@@ -1033,6 +1034,7 @@ impl Board {
             self.fails(now, BoardFault::Behind(fault));
             return true;
         }
+        head.air = air;
         let (oid, was_polled) = (head.oid, head.is_polled());
         // It is only started once the others are there, and they have their turn while it is.
         let may = was_polled || is_there && is_free;
@@ -1914,6 +1916,9 @@ impl Board {
         if words.iter().any(|word| word & STEPS != 0) {
             self.moves_until = end;
         }
+        if !lights && let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) {
+            head.feeds(words, [1 << 6, 2 << 6]);
+        }
         let pulls = self.arms.map_or(0, |arms| self.pulled(arms));
         for i in 0..self.groups.len() {
             let Some(program) = &self.program else {
@@ -2191,6 +2196,7 @@ impl Board {
                     () if matches!(self.step, Step::SetUp(_) | Step::Check) => BoardFault::Program,
                     () if is(0) => BoardFault::Sensor,
                     () if is(1) => BoardFault::Late,
+                    () if is(2) => BoardFault::Behind(HEAD_LOST),
                     () => BoardFault::Stopped,
                 };
                 self.fails(now, fault);

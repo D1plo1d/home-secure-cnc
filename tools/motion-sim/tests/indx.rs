@@ -5,7 +5,7 @@
 //! coreone-indx-klipper has: with any other board there is nothing to see here.
 
 use hs_boards::Wiring;
-use hs_cnc::{BoardFault, Boards, Ended, Fault, HEAD_FAULT, HEAD_LOST, State};
+use hs_cnc::{BoardFault, Boards, Ended, Fault, HEAD_BLIND, HEAD_FAULT, HEAD_LOST, State};
 use motion_sim::board::{Sim, built};
 use motion_sim::indx::Indx;
 use motion_sim::machine::Machine;
@@ -58,7 +58,10 @@ fn it_is_started_and_heats() {
     assert_eq!(m.controller.status().ended, Some(Ended::Done));
     assert!((212.0..220.0).contains(&hottest), "{hottest}");
     let it = head(&mut m);
-    assert_eq!((it.starts, it.config[0], it.config[1], it.faults), (1, 0, 0, 0));
+    assert_eq!(
+        (it.starts, it.config[0], it.config[1], it.faults),
+        (1, 0, 0, 0)
+    );
 }
 
 #[test]
@@ -79,8 +82,27 @@ fn it_is_noticed_if_it_is_gone() {
     assert!(head(&mut m).heats());
     head(&mut m).starts_anew(1 << 3);
     assert!(m.until(3, stopped));
-    println!("{:?}", m.controller.status().state);
-    let _ = HEAD_FAULT;
+    let why = |what| State::Stopped(Fault::Board(0, BoardFault::Behind(what)));
+    assert_eq!(m.controller.status().state, why(HEAD_LOST));
+    // It says why itself once it is there again, also if this chip was off meanwhile. And then that is forgotten.
+    let latched = |boards: &mut Sim| {
+        boards.prusa().unwrap().head.as_mut().unwrap().faults |= 1 << 3;
+    };
+    let mut m = off(ONE, latched).unwrap();
+    assert!(m.until(12, stopped));
+    assert_eq!(m.controller.status().state, why(HEAD_FAULT + 3));
+    assert!(m.until(12, is_ready));
+    m.run(500);
+    assert_eq!(head(&mut m).faults, 0);
+    // It does not see how hot its nozzle gets.
+    let mut m = off(ONE, |_| {}).unwrap();
+    assert!(m.until(12, is_ready));
+    head(&mut m).shows = 0.6;
+    m.start("M104 S290\nG4 P600000\n");
+    assert!(m.until(60, stopped));
+    println!("noticed at {} C", head(&mut m).temp);
+    assert_eq!(m.controller.status().state, why(HEAD_BLIND));
+    assert!(head(&mut m).temp < 420.0);
 }
 
 #[test]

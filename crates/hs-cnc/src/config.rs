@@ -483,6 +483,11 @@ impl Settings {
         if home[2].at_max {
             profile.home_order = [2, 0, 1];
         }
+        if config.is_yes("home_secure", "y_homes_first") {
+            profile
+                .home_order
+                .swap(usize::from(home[2].at_max), 1 + usize::from(home[2].at_max));
+        }
         profile.home_z_over = match home_z_over(config, min, max)? {
             // A probe has to be over the bed.
             None if belt.is_some() => None,
@@ -1444,16 +1449,29 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
             .has(STUCK)
             .then(|| config.is_not_no(STUCK, "default_enabled")),
         cut: config.has("power_panic"),
-        sheet: match config.get("home_secure", "sheet_point") {
+        nozzle: config
+            .sections()
+            .filter(|section| section.starts_with("gcode_button "))
+            .position(|section| {
+                let pin = config.get(section, "pin").map(str::trim);
+                pin.is_some_and(|pin| pin == "indx_head:nozzle_present")
+            })
+            .map(|at| at as u8),
+        free: match config.get("home_secure", "free_area") {
             None => None,
             Some(_) => {
-                let mut both = config.list("home_secure", "sheet_point");
-                match (both.next().flatten(), both.next().flatten(), both.next()) {
-                    (Some(x), Some(y), None) => Some([x, y]),
-                    _ => return Err(wrong("home_secure", "sheet_point", Why::Number)),
+                let mut all = config.list("home_secure", "free_area");
+                let all: [Option<f32>; 5] = core::array::from_fn(|_| all.next().flatten());
+                match all {
+                    [Some(a), Some(b), Some(c), Some(d), None] if a < c && b < d => {
+                        Some([[a, b], [c, d]])
+                    }
+                    _ => return Err(wrong("home_secure", "free_area", Why::Number)),
                 }
             }
         },
+        sheet: config.pair("home_secure", "sheet_point", false)?,
+        sheet_from: config.pair("home_secure", "sheet_from", false)?,
         uneven: config.maybe("uneven_bed", 0.1..=20.0)?,
         ceiling: config.maybe("ceiling_clearance", 1.0..=1000.0)?,
         prusa: config.is_yes("home_secure", "prusa_gcode"),

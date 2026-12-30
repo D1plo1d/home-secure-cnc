@@ -7,7 +7,8 @@ use crate::scene::Colour;
 use alloc::format;
 use alloc::string::String;
 use hs_cnc::{
-    BED, BEHIND_LOST, BEHIND_UNKNOWN, BoardFault, CHIP, Fault, HeatFault, NOZZLE, Status, Trouble,
+    BED, BEHIND_LOST, BEHIND_UNKNOWN, BoardFault, CHIP, Fault, HEAD_BLIND, HEAD_FAULT, HEAD_LOST,
+    HeatFault, NOZZLE, Status, Trouble,
 };
 use hs_shop::{Material, Roll, Shape, StationConfig};
 
@@ -206,6 +207,18 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
                     "The chamber's board does not answer".into(),
                     "Everything is off. Switch the printer off at the wall and check the cable to that board.",
                 ),
+                BoardFault::Behind(HEAD_LOST) => (
+                    "The print head does not answer".into(),
+                    "Everything is off. Switch the printer off at the wall and check the cable to the head.",
+                ),
+                BoardFault::Behind(HEAD_BLIND) => (
+                    "The head does not see how hot the nozzle is".into(),
+                    "Everything is off. Let it cool down. Look whether the nozzle sits right and its sensor is clean.",
+                ),
+                BoardFault::Behind(HEAD_FAULT..=79) => (
+                    "The print head says that something is wrong".into(),
+                    "Everything is off. The app says what it is.",
+                ),
                 BoardFault::Behind(_) => (
                     "The bed's own board says that something is wrong".into(),
                     "Everything is off. Switch the printer off at the wall. The app says what it is.",
@@ -254,6 +267,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::Macro => "a macro went wrong",
         Trouble::NoShake => "the accelerometer says nothing",
         Trouble::Itself => "the printer gave it up",
+        Trouble::Nozzle => "the nozzle came off",
     }
 }
 

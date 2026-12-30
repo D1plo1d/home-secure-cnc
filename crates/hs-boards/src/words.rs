@@ -138,7 +138,7 @@ pub(crate) struct Form {
 }
 
 /// Why a board has stopped by itself, as far as anybody wants to know.
-const WHYS: [&[&str]; 2] = [
+const WHYS: [&[&str]; 3] = [
     &["ADC out of range", "Thermocouple reader fault"],
     &[
         "Timer too close",
@@ -146,6 +146,7 @@ const WHYS: [&[&str]; 2] = [
         "Missed scheduling of next digital out event",
         "Stepper too far in past",
     ],
+    &["INDX head communication lost"],
 ];
 
 /// What one board understands, and what it calls everything on it.
@@ -172,7 +173,7 @@ pub struct Words {
     /// Bytes that it has room for.
     pub(crate) window: u32,
     /// The sensor read what it never should; something came too late.
-    pub(crate) whys: [[Option<u32>; 4]; 2],
+    pub(crate) whys: [[Option<u32>; 4]; 3],
     /// What it was asked for last that it has not got.
     lacks: RefCell<String>,
 }
@@ -364,7 +365,7 @@ impl Words {
             analog: 4095,
             pwm: 255,
             window: 64,
-            whys: [[None; 4]; 2],
+            whys: [[None; 4]; 3],
             lacks: RefCell::default(),
         };
         let mut json = Json {
@@ -511,7 +512,7 @@ impl Words {
             analog: 4095,
             pwm: 255,
             window: 192,
-            whys: [[None; 4]; 2],
+            whys: [[None; 4]; 3],
             lacks: RefCell::default(),
         };
         for (id, text) in says.iter().enumerate() {

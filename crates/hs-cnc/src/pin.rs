@@ -41,6 +41,8 @@ pub const BEHIND_LOST: u8 = 255;
 pub const BEHIND_UNKNOWN: u8 = 254;
 /// The head of an INDX does not start, or does not answer.
 pub const HEAD_LOST: u8 = 253;
+/// It has put far more into its nozzle than that shows: it does not see how hot that is.
+pub const HEAD_BLIND: u8 = 252;
 /// It has switched itself off: this, and which of its faults it says, by Prusa's numbers.
 pub const HEAD_FAULT: u8 = 64;
 

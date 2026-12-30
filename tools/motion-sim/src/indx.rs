@@ -2,7 +2,7 @@
 
 //! The head of Prusa's INDX, made up out of what Prusa's code for it does with what it is told
 //! (Prusa-Firmware-Buddy 9.2.0, `src/puppy/indx_head`, `src/module/indx_head`), and, for how a nozzle gets hot, out of
-//! hyiger's (https://github.com/hyiger/coreone-indx-klipper, `coreone/test/indx/head_sim.py`).
+//! hyiger's (<https://github.com/hyiger/coreone-indx-klipper>, `coreone/test/indx/head_sim.py`).
 
 use crate::prusa::sealed;
 use std::collections::VecDeque;
@@ -41,6 +41,8 @@ pub struct Indx {
     pub temp: f64,
     /// How much of what is put in heats it.
     pub gain: f64,
+    /// How much of how much hotter it is than the room it sees.
+    pub shows: f64,
     /// How fast filament goes through, in mm/s.
     pub feeds: f64,
     /// What is wrong with it, by Prusa's numbers.
@@ -82,6 +84,7 @@ impl Default for Indx {
             nozzle: true,
             temp: ROOM,
             gain: 0.94,
+            shows: 1.0,
             feeds: 0.0,
             faults: POWER,
             stands: [false; 2],
@@ -112,6 +115,11 @@ impl Indx {
     /// Its firmware runs.
     pub fn runs(&self) -> bool {
         self.is == Is::Runs
+    }
+
+    /// How hot its nozzle looks, °C.
+    fn looks(&self) -> f64 {
+        ROOM + (self.temp - ROOM) * self.shows
     }
 
     /// Whether it heats.
@@ -165,7 +173,7 @@ impl Indx {
         self.offset += (want - self.offset) / 6000.0;
         let on = self.runs() && powered && !self.held && self.nozzle && target > 0.0;
         self.power = match on {
-            true => ((target - (self.temp - self.offset)) * 100.0 / 255.0).clamp(0.0, 1.0),
+            true => ((target - (self.looks() - self.offset)) * 100.0 / 255.0).clamp(0.0, 1.0),
             false => 0.0,
         };
         self.energy += self.power * 60.0 * 1000.0;
@@ -173,8 +181,8 @@ impl Indx {
         let gets = self.power * 60.0 * self.gain - loses * (self.temp - ROOM);
         self.temp += gets / 1.68 * 0.001;
         if self.ms.is_multiple_of(100) {
-            self.rate = (self.temp - self.was) * 10.0;
-            self.was = self.temp;
+            self.rate = (self.looks() - self.was) * 10.0;
+            self.was = self.looks();
         }
         let [start, end] = [us - 1000.0, us].map(Self::clock);
         self.next = self.next.max(start);
@@ -286,8 +294,8 @@ impl Indx {
         let clock = (Self::clock(us) % 4_294_967_296.0) as u32;
         let energy = self.energy as u64 as u32;
         out[0] = self.faults;
-        out[1] = hundredths(self.temp);
-        out[2] = hundredths(self.temp - self.offset);
+        out[1] = hundredths(self.looks());
+        out[2] = hundredths(self.looks() - self.offset);
         out[3] = hundredths(self.rate.clamp(-300.0, 300.0));
         out[4] = (self.power * 255.0) as u16;
         (out[5], out[6]) = (energy as u16, (energy >> 16) as u16);

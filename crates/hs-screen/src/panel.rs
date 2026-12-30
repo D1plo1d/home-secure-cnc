@@ -1122,6 +1122,20 @@ impl<F: Files> On<'_, F> {
                 let text = "It could not get rid of what hangs on it. Wipe it with a brass brush. It is hot.";
                 self.say("The nozzle is not clean", text, false, &choices);
             }
+            Reason::Nozzle => {
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                let text =
+                    "Put it back into its dock. It may be hot. The head takes it again by itself.";
+                self.say(
+                    "There is no right nozzle in the head",
+                    text,
+                    false,
+                    &choices,
+                );
+            }
             Reason::Still(which) => {
                 let choices = [
                     (Look::Main, "Carry on", resume),

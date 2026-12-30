@@ -18,7 +18,7 @@ gcode:
 
 Paste the whole `printer.cfg` when setting the printer up, and behind it the files that it
 includes. A macro that makes no sense is refused then, with its line. What is only for people
-(`#`, `;`, `description`) is left out. The settings have to fit into 9000 bytes with their macros.
+(`#`, `;`, `description`) is left out. The settings have to fit into 40,000 bytes with their macros.
 
 ## What there is
 

@@ -65,8 +65,8 @@ pub use motor::{
     Role, Rows,
 };
 pub use pin::{
-    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, HEAD_FAULT, HEAD_LOST, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,
-    FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
+    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,
+    FIRST_SWITCHES, HEAD_BLIND, HEAD_FAULT, HEAD_LOST, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
     BedArea, Eddy, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More, Presses, Probe,

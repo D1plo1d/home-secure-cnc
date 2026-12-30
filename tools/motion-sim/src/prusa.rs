@@ -122,7 +122,9 @@ impl Prusa {
         let takes = match answer.len() {
             0 => 20_000.0,
             // The board waits only for what is of a certain length then.
-            back if self.head.as_ref().is_some_and(Indx::runs) => (bytes.len() + back) as f64 * 43.4 + 100.0,
+            back if self.head.as_ref().is_some_and(Indx::runs) => {
+                (bytes.len() + back) as f64 * 43.4 + 100.0
+            }
             back => (bytes.len() + back) as f64 * 43.4 + 2_300.0,
         };
         self.says = Some((us + takes, answer));
