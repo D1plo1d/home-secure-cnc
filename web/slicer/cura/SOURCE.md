@@ -1,7 +1,7 @@
 # The slicer
 
 Built from <https://github.com/D1plo1d/cura-wasm> at commit
-`4fbb64af462adcbad45c3dbb1fc5162cf8013f9d` with `web/slicer/update.sh`. Do not edit
+`a7be2ea7aa05da23e9f39f67d875bdde3d141d32` with `web/slicer/update.sh`. Do not edit
 these files here: change them there.
 
 It is a port of UltiMaker Cura 5.14.0 and keeps Cura's licences, which are in
