@@ -62,7 +62,10 @@ impl<T: Type, D: Direction> UsbPipe<T, D> for Pipe<T, D> {
             [0x80, 6, 3, 3] => &number,
             _ => return Err(PipeError::Stall),
         };
-        let len = says.len().min(buf.len()).min(setup[6].into());
+        let len = says
+            .len()
+            .min(buf.len())
+            .min(u16::from_le_bytes([setup[6], setup[7]]).into());
         buf[..len].copy_from_slice(&says[..len]);
         Ok(len)
     }
