@@ -1121,10 +1121,11 @@ pub fn scales<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a
 
 /// The setting of such a section that says on which pin its chip has something new.
 pub fn scale_pin(config: &Config<'_>, section: &str) -> &'static str {
-    let is = config.get(section, "sensor_type").unwrap_or("").trim();
-    match is.starts_with("ads") {
-        true => "data_ready_pin",
-        false => "dout_pin",
+    match config.get(section, "sensor_type").unwrap_or("").trim() {
+        is if is.starts_with("ads") => "data_ready_pin",
+        // It has no pin: it is on the board that this hangs on.
+        "indx_head" => "sensor_type",
+        _ => "dout_pin",
     }
 }
 
@@ -2213,8 +2214,15 @@ fn behind<'a>(config: &Config<'a>, section: &str) -> Option<Pin<'a>> {
     let kind = config.get(section, "sensor_type")?;
     let name = match (BEHIND.into_iter().position(|it| it == kind)?, section) {
         (0, _) => "stock_extension:temperature",
-        (_, "heater_bed") => "stock_ac_controller:bed",
-        _ => "stock_ac_controller:mcu",
+        (1, "heater_bed") => "stock_ac_controller:bed",
+        (1, _) => "stock_ac_controller:mcu",
+        (_, "extruder") => "indx_head:nozzle",
+        _ => match config.get(section, "indx_head_sensor") {
+            Some("board") => "indx_head:board",
+            Some("mcu") => "indx_head:mcu",
+            Some("ambient") => "indx_head:ambient",
+            _ => return None,
+        },
     };
     Some(Pin {
         board: config.behind(kind)?,
@@ -3309,7 +3317,10 @@ fn heater(
     let verify = verify(config, section)?;
     // What hangs behind a board of the machine's own is only told how hot to be.
     let pin = config.get(section, "heater_pin").unwrap_or("");
-    let is_told = section == "heater_bed" && pin == "stock_ac_controller:bed";
+    let is_told = matches!(
+        (section, pin),
+        ("heater_bed", "stock_ac_controller:bed") | ("extruder", "indx_head:heater")
+    );
     let ([kp, ki, kd], max_delta) = match config.get(section, "control") {
         None if is_told => ([0.0; 3], None),
         Some("pid") => {

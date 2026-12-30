@@ -9,6 +9,7 @@
 //! and from what it says that it understands. The core with the motors only has to say it.
 
 use crate::behind::Behind;
+use crate::head::{self, Head};
 use crate::cell::{Cell, Is};
 use crate::driver::Driver;
 use crate::expander::Expander;
@@ -203,6 +204,8 @@ pub struct Program {
     pub(crate) levels: Vec<Level>,
     /// What hangs behind it.
     pub(crate) behind: Option<Behind>,
+    /// The head of an INDX, on the same wire.
+    pub(crate) head: Option<Head>,
     /// [`Board::crash`].
     pub(crate) crash: bool,
 }
@@ -441,11 +444,13 @@ fn chip(name: &str) -> Option<(Reads, Option<Notes>)> {
 
 /// What a board calls each chip that reads a load cell: to know it, to have it stop something, to
 /// have it measure, and to ask how far it is.
-pub(crate) const CELLS: [[Say; 4]; 4] = [
+pub(crate) const CELLS: [[Say; 4]; 5] = [
     [Say::ConfigCell, Say::JoinCell, Say::Weigh, Say::AskCell],
     [Say::ConfigCell1, Say::JoinCell1, Say::Weigh1, Say::AskCell1],
     [Say::ConfigCell2, Say::JoinCell2, Say::Weigh2, Say::AskCell2],
     [Say::ConfigCell3, Say::JoinCell3, Say::Weigh3, Say::AskCell3],
+    // There is nothing to ask that one.
+    [Say::ConfigHead, Say::JoinHead, Say::WeighHead, Say::WeighHead],
 ];
 
 impl Program {
@@ -514,6 +519,7 @@ impl Program {
             counters: Vec::new(),
             levels: Vec::new(),
             behind: None,
+            head: None,
             crash: board.crash,
         };
         for (bus, pins) in &board.sercoms {
@@ -563,6 +569,34 @@ impl Program {
             words.can(Say::Behind).then_some(())?;
             words.tells(Hear::Behind).then_some(())?;
             out.behind = Some(Behind::new(behind.set));
+        }
+        if let Some(reset) = &board.head {
+            for say in [
+                Say::ResetHead,
+                Say::PollHead,
+                Say::TellHead,
+                Say::HearHead,
+                Say::AskBeside,
+            ] {
+                words.can(say).then_some(())?;
+            }
+            for hear in [Hear::HeadIs, Hear::HeadTold, Hear::Beside] {
+                words.tells(hear).then_some(())?;
+            }
+            let oid = maker.oid();
+            let parts = [
+                (P::Oid, oid),
+                (P::Address, head::HEAD.into()),
+                (P::Longest, maker.ticks(head::HEATS)),
+            ];
+            maker.tell(Say::ConfigHead, &parts, &[])?;
+            let parts = [
+                (P::Oid, oid),
+                (P::Pin, words.pin(&reset.name)?),
+                (P::Asserted, (!reset.inverted).into()),
+            ];
+            maker.tell(Say::HeadReset, &parts, &[])?;
+            out.head = Some(Head::new(oid, words.speed));
         }
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;
@@ -817,6 +851,8 @@ impl Program {
                 return Some(0);
             }
             Chip::Ads1220(four, ready, _) | Chip::Ads131(four, ready, ..) => (four, ready),
+            // That is there already.
+            Chip::Head => return Some(0),
         };
         let talks = words.can(Say::SpiSend) && words.can(Say::Spi) && words.tells(Hear::Spi);
         talks.then_some(())?;
@@ -882,7 +918,11 @@ impl Program {
         if is.second().is_some() {
             words.can(Say::Both).then_some(())?;
         }
-        let [reads, stops, filter, sync] = [(); 4].map(|()| maker.oid());
+        let [stops, filter, sync] = [(); 3].map(|()| maker.oid());
+        let reads = match is {
+            Is::Load(cell) if cell.chip == Chip::Head => self.head.as_ref()?.oid,
+            _ => maker.oid(),
+        };
         let wires;
         match is {
             Is::Load(cell) => {
@@ -1053,6 +1093,10 @@ impl Program {
                 clock: 0,
                 via: Some((which as u8, pin)),
             });
+            return Some(());
+        }
+        if let Some(place) = head::place(&job.does, &job.pin.name) {
+            self.head.as_mut()?.jobs.push((job.does, place, inverted));
             return Some(());
         }
         if let Some(place) = crate::behind::place(&job.does, &job.pin.name) {

@@ -79,6 +79,8 @@ enum On {
     Enable(usize),
     /// What says that a pin is to say how fast this fan turns.
     Select(usize),
+    /// What holds the head of an INDX in reset.
+    Head,
 }
 
 /// A pin that switches something.
@@ -665,8 +667,11 @@ impl Sim {
             }
         }
         self.took.clear();
-        if let Some(prusa) = self.prusa() {
-            prusa.run();
+        for own in &mut self.own {
+            let weighs = own.weighs[0];
+            if let Some(prusa) = &mut own.prusa {
+                prusa.run(f64::from(ms) * 1000.0, weighs);
+            }
         }
         let start = f64::from(ms) * 1000.0;
         let mut at = 0.0;
@@ -806,6 +811,13 @@ impl Sim {
                 On::Dir(motor) => {
                     self.dirs[usize::from(board.motors[motor].number)] = value;
                 }
+                On::Head => {
+                    let head = self.own[i].prusa.as_mut().and_then(|it| it.head.as_mut());
+                    if let Some(head) = head {
+                        head.hold(is_on);
+                    }
+                    return;
+                }
                 On::Job(_) if is_on => out.since = out.since.or(Some(when)),
                 On::Job(_) => {
                     if let Some(since) = out.since.take() {
@@ -925,7 +937,8 @@ impl Own {
                 Chip::Ads131(Wires::Spi { cs, .. }, _, _, [_, inputs]) => (3, cs, *inputs),
                 _ => continue,
             };
-            let [data, clock] = [cell.chip.data(), clock].map(|pin| number(&pin.name));
+            let Some(data) = cell.chip.data() else { continue };
+            let [data, clock] = [data, clock].map(|pin| number(&pin.name));
             let hertz = cell.hertz as u32;
             arguments.push(format!("cell={kind},{data},{clock},{hertz},{inputs}"));
         }
@@ -974,10 +987,13 @@ impl Own {
                 add(enable, On::Enable(i));
             }
         }
+        if let Some(reset) = &board.head {
+            add(reset, On::Head);
+        }
         // A chip on two wires has no pin of its own.
         let jobs = board.jobs.iter().enumerate();
         for (i, job) in
-            jobs.filter(|(_, job)| !job.pin.name.is_empty() && !job.pin.name.contains(':'))
+            jobs.filter(|(_, job)| !matches!(&*job.pin.name, "" | "indx_head") && !job.pin.name.contains(':'))
         {
             if let (Does::Turns(fan, _), Some(select)) = (job.does, &job.select) {
                 add(select, On::Select(usize::from(fan)));
@@ -1006,7 +1022,11 @@ impl Own {
             rounds: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
             weighs: [[RESTS; 2]; 4],
-            prusa: board.behind.as_ref().map(|it| Prusa::new(it.set.bed)),
+            prusa: board.behind.as_ref().map(|it| {
+                let mut prusa = Prusa::new(it.set.bed);
+                prusa.head = board.head.as_ref().map(|_| Default::default());
+                prusa
+            }),
             says: VecDeque::new(),
             busy: [0.0; 2],
             hears: VecDeque::new(),
@@ -1053,9 +1073,7 @@ impl Own {
             .for_each(|is| out.extend(is.to_le_bytes()));
         out.extend(second.to_le_bytes());
         out.push(comes.as_ref().map_or(255, |it| it.len() as u8));
-        let mut comes = comes.unwrap_or_default();
-        comes.resize(52, 0);
-        out.extend(comes);
+        out.extend(comes.unwrap_or_default());
         out.push(heard.len() as u8);
         for frame in heard {
             out.extend(frame.id.to_le_bytes());
@@ -1097,9 +1115,10 @@ impl Own {
         for (to, is) in self.rounds.iter_mut().zip(rounds.as_chunks().0) {
             *to = u16::from_le_bytes(*is);
         }
-        let mut says = [0; 53];
+        let mut count = [0; 1];
+        self.from.read_exact(&mut count).expect("what it says");
+        let mut says = vec![0; count[0].into()];
         self.from.read_exact(&mut says).expect("what it says");
-        let says = says[1..][..usize::from(says[0])].to_vec();
         let events = events.as_chunks::<10>().0.iter().map(|bytes| {
             let mut when = [0; 8];
             when.copy_from_slice(&bytes[..8]);

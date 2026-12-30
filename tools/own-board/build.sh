@@ -50,6 +50,10 @@ MAKE
     echo "src-y += generic/serial_irq.c" >> $chip/Makefile
   fi
   sed -i 's/default 20000000/default 64000000/' $chip/Kconfig
+  # Some have an INDX, or know what to do with one.
+  if grep -q HAVE_PUPPYBUS src/Kconfig; then
+    sed -i 's/select HAVE_GPIO_SPI/&\n    select HAVE_PUPPYBUS/' $chip/Kconfig
+  fi
   # Nor does it speak by two wires.
   sed -i 's/select HAVE_GPIO_SPI/&\n    select HAVE_GPIO_I2C/' $chip/Kconfig
   sed -i '$d' src/generic/gpio.h

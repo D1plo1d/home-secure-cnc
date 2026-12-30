@@ -29,6 +29,7 @@ mod driver;
 mod eddy;
 mod expander;
 mod fans;
+mod head;
 mod lights;
 mod line;
 mod program;

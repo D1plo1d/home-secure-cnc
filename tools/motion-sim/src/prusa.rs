@@ -5,6 +5,7 @@
 //! chamber, and the one that heats the bed of a CORE One L from the mains. What is inside of the second nobody
 //! outside of Prusa has seen: how it heats is made up, too.
 
+use crate::indx::Indx;
 use hs_cnc::Block;
 
 /// How warm the room is, °C.
@@ -39,6 +40,8 @@ pub struct Prusa {
     pub bed: Block,
     /// See [`Self::bed`].
     pub heats: bool,
+    /// The head of an INDX, which gets its power through the first.
+    pub head: Option<Indx>,
     /// Since when the first has not heard anything new, in milliseconds, and what that was.
     quiet: u32,
     activity: u16,
@@ -47,7 +50,7 @@ pub struct Prusa {
 }
 
 /// What everything on this wire ends with.
-fn sealed(mut bytes: Vec<u8>) -> Vec<u8> {
+pub(crate) fn sealed(mut bytes: Vec<u8>) -> Vec<u8> {
     let crc = bytes.iter().fold(0xffffu16, |crc, byte| {
         (0..8).fold(crc ^ u16::from(*byte), |crc, _| match crc & 1 {
             0 => crc >> 1,
@@ -76,6 +79,7 @@ impl Prusa {
             faults: 0,
             bed: Block::new(1.1, 0.006),
             heats: false,
+            head: None,
             quiet: 0,
             activity: 0,
             ms: 0,
@@ -83,9 +87,13 @@ impl Prusa {
         }
     }
 
-    /// Goes on by a millisecond.
-    pub(crate) fn run(&mut self) {
+    /// Goes on by a millisecond from so many microseconds on, in which a load cell says first this and then that.
+    pub(crate) fn run(&mut self, us: f64, weighs: [f64; 2]) {
         self.ms += 1;
+        let gives = self.there && self.runs && self.config[9] != 0;
+        if let Some(head) = &mut self.head {
+            head.run(us, gives, weighs);
+        }
         // Once a second it says whether it has heard anything new; and the second takes that seriously.
         if self.ms.is_multiple_of(1000) {
             self.quiet = match self.runs && self.config[12] != self.activity {
@@ -107,12 +115,14 @@ impl Prusa {
     /// Something has been said to them, at so many microseconds.
     pub(crate) fn hear(&mut self, us: f64, bytes: &[u8]) {
         let answer = match self.there {
-            true => self.answers(bytes),
+            true => self.answers(us, bytes),
             false => Vec::new(),
         };
         // There, back, and until nothing more comes; or as long as it is waited for.
         let takes = match answer.len() {
             0 => 20_000.0,
+            // The board waits only for what is of a certain length then.
+            back if self.head.as_ref().is_some_and(Indx::runs) => (bytes.len() + back) as f64 * 43.4 + 100.0,
             back => (bytes.len() + back) as f64 * 43.4 + 2_300.0,
         };
         self.says = Some((us + takes, answer));
@@ -123,12 +133,15 @@ impl Prusa {
         self.says.take_if(|(at, _)| *at <= us).map(|(_, says)| says)
     }
 
-    fn answers(&mut self, bytes: &[u8]) -> Vec<u8> {
+    fn answers(&mut self, us: f64, bytes: &[u8]) -> Vec<u8> {
         let Some((all, _)) = bytes.split_at_checked(bytes.len().saturating_sub(2)) else {
             return Vec::new();
         };
         if sealed(all.to_vec()) != bytes {
             return Vec::new();
+        }
+        if let Some(answer) = self.head.as_mut().and_then(|head| head.hears(us, all)) {
+            return answer;
         }
         let two = |i: usize| u16::from_be_bytes([all[i], all[i + 1]]);
         let registers = |all: &[u16]| {
@@ -144,7 +157,7 @@ impl Prusa {
         const PRINT: [u8; 32] = [0x5a; 32];
         match (all[0], all[1], self.runs) {
             (0x11, 0x00, false) => loader(&[3, 2]),
-            (0x11, 0x03, false) => loader(&[0, 44, 0, 37, 0, 0, 1, 0, 0, 1, 0x40, 0]),
+            (0x11, 0x03, false) => loader(&[44, 0, 37, 0, 3, 0, 3, 0, 1, 0x40, 0]),
             // It is busy with that.
             (0x11, 0x0f, false) => Vec::new(),
             (0x11, 0x0e, false) => loader(&PRINT),

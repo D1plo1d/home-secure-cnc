@@ -25,13 +25,13 @@
 // many samples an accelerometer takes now, or 255 if its wires are off (8 bits each), those samples
 // (three times 16 bits each), what each of four load cells reads, or the first an LDC1612, from when and until when that is
 // (32 bits each), what the first reads on its other channel (32 bits), what has come back on the wire for what hangs behind it (how
-// long that is, or 255 for not yet, and 52
+// long that is, or 255 for not yet, and so many
 // bytes), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
 // much each of eight drivers gives its motor, from 0 to 31 (8 bits each), where in a round of its magnets each has
 // its motor, from 0 to 1023 (16 bits each), and what it says to what hangs behind it (how
-// long that is, or 0, and 52 bytes). 255 frames
+// long that is, or 0, and so many bytes). 255 frames
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
 
@@ -97,8 +97,11 @@ static uint8_t outputs[128];
 #define BEHIND 52
 #define NONE 255
 static struct {
-    uint8_t is_there, says_len, says[BEHIND], heard_len, heard[BEHIND], waits;
+    uint8_t is_there, says_len, says[NONE], heard_len, heard[NONE], waits;
+    uint32_t said;
 } behind;
+// Somebody waits for all of it, or takes what is there
+enum { WHOLE = 1, PARTS };
 
 void
 command_config_puppybus_bus(uint32_t *args)
@@ -119,7 +122,7 @@ command_puppybus_txrx(uint32_t *args)
         shutdown("puppybus write too large");
     behind.says_len = args[0];
     memcpy(behind.says, command_decode_ptr(args[1]), args[0]);
-    behind.waits = 1;
+    behind.waits = WHOLE;
     behind.heard_len = NONE;
 }
 DECL_COMMAND(command_puppybus_txrx, "puppybus_txrx write=%*s read_timeout=%u gap=%u");
@@ -128,12 +131,54 @@ DECL_CONSTANT("PUPPYBUS_TXRX_MAX", BEHIND);
 void
 behind_task(void)
 {
-    if (!behind.waits || behind.heard_len == NONE)
+    if (behind.waits != WHOLE || behind.heard_len == NONE)
         return;
     behind.waits = 0;
+    if (behind.heard_len > BEHIND)
+        behind.heard_len = BEHIND;
     sendf("puppybus_response read=%*s", behind.heard_len, behind.heard);
 }
 DECL_TASK(behind_task);
+
+#if CONFIG_HAVE_PUPPYBUS
+// The same for what asks an INDX by itself (src/indx_head.c there), which does not wait
+#include "board/puppybus.h"
+
+int
+puppybus_xfer_start(const uint8_t *tx, uint_fast8_t len, struct task_wake *wake)
+{
+    if (!behind.is_there || len > PUPPYBUS_XFER_MAX)
+        return -1;
+    behind.says_len = len;
+    memcpy(behind.says, tx, len);
+    behind.waits = PARTS;
+    behind.heard_len = NONE;
+    // 230400 bits a second
+    behind.said = timer_read_time() + timer_from_us(len * 43);
+    return 0;
+}
+
+int
+puppybus_xfer_sent(uint32_t *end_time)
+{
+    *end_time = behind.said;
+    return behind.waits == PARTS && !timer_is_before(timer_read_time(), behind.said);
+}
+
+uint_fast8_t
+puppybus_xfer_read(const uint8_t **rx)
+{
+    *rx = behind.heard;
+    return behind.waits != PARTS || behind.heard_len == NONE ? 0 : behind.heard_len;
+}
+
+void
+puppybus_xfer_end(void)
+{
+    if (behind.waits == PARTS)
+        behind.waits = 0;
+}
+#endif
 
 static struct canbus_msg outgoing[3];
 static uint32_t outgoing_count;
@@ -1173,7 +1218,7 @@ exchange(void)
         for (int i = 0; i < 8; i++)
             put(&drivers[i].round, 2);
         put(&behind.says_len, 1);
-        put(behind.says, BEHIND);
+        put(behind.says, behind.says_len);
         behind.says_len = 0;
         for (size_t at = 0; at < answer_len;) {
             ssize_t ret = write(STDOUT_FILENO, &answer[at], answer_len - at);
@@ -1205,12 +1250,12 @@ exchange(void)
         cells[i].from = from;
     }
     get(&cells[0].second, sizeof(cells[0].second));
-    uint8_t heard, bytes[BEHIND];
+    uint8_t heard, bytes[NONE];
     get(&heard, 1);
-    get(bytes, BEHIND);
+    get(bytes, heard == NONE ? 0 : heard);
     if (heard != NONE && behind.waits) {
         behind.heard_len = heard;
-        memcpy(behind.heard, bytes, BEHIND);
+        memcpy(behind.heard, bytes, heard);
     }
     get(&count, 1);
     if (powered && !was) {
@@ -1256,7 +1301,7 @@ void
 command_reset(uint32_t *args)
 {
     // It is gone at once, and says no more. What it had switched on goes off.
-    uint8_t nothing[13 + 16 + 1 + BEHIND] = { 0xff };
+    uint8_t nothing[13 + 16 + 1] = { 0xff };
     if (write(STDOUT_FILENO, nothing, sizeof(nothing)) == sizeof(nothing))
         execv("/proc/self/exe", arguments);
     exit(1);

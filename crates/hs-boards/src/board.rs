@@ -2,7 +2,8 @@
 
 //! One board: finding it, telling it what it is, and everything after that.
 
-use crate::cell::{self, Is, Tells};
+use crate::cell::{self, Is, Tells as Asks};
+use crate::head::{self, Head, Tells};
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
 use crate::fans::{self, Counter};
@@ -17,7 +18,7 @@ use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Got, Heeds, Outputs, SWITCHES, TAPS,
+    BEHIND_LOST, BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Got, HEAD_LOST, Heeds, Outputs, SWITCHES, TAPS,
     TOUCHES, Want, Weather, Weighed, Weight,
 };
 
@@ -114,6 +115,10 @@ const EARLY: u64 = 1_000;
 const PUT_OFF: u64 = 50_000;
 /// Less room than this for what waits means that there is more to say than gets through.
 const MUCH: usize = 3500;
+/// The most bytes that a board takes for something else beside the head of an INDX: `AUX_REQ_MAX`. And how long it may
+/// take to answer, in microseconds: `AUX_TIMEOUT_US`.
+const BESIDE: usize = 35;
+const BESIDE_WAITS: u32 = 10_000;
 /// For how long it may hear nothing if something hangs behind it, in microseconds.
 const DEAF: u64 = 20_000;
 /// Bytes that are left for what cannot wait.
@@ -495,6 +500,9 @@ impl Board {
         if let Some(behind) = &mut program.behind {
             behind.forget();
         }
+        if let Some(head) = &mut program.head {
+            head.forget();
+        }
         program.counters.iter_mut().for_each(Counter::forget);
         for level in &mut program.levels {
             (level.begun, level.is) = (false, None);
@@ -657,7 +665,8 @@ impl Board {
         };
         let behind = program.behind.iter().flat_map(|behind| behind.turns(now));
         let counters = program.counters.iter().flat_map(|it| it.turns(now));
-        for (fan, turns) in counters.chain(behind) {
+        let head = program.head.iter().flat_map(|head| head.turns(now));
+        for (fan, turns) in counters.chain(behind).chain(head) {
             if let Some(to) = to.get_mut(fan) {
                 *to = turns;
             }
@@ -875,6 +884,7 @@ impl Board {
                 && program.switches.iter().all(known)
                 && program.levels.iter().all(|level| level.is.is_some())
                 && (program.behind.as_ref()).is_none_or(|behind| behind.is_ready(now))
+                && (program.head.as_ref()).is_none_or(|head| head.is_ready(now))
                 && program
                     .drivers
                     .iter()
@@ -926,6 +936,7 @@ impl Board {
                     match (is_driver, behind) {
                         (true, _) => BoardFault::Driver,
                         (false, Some(behind)) => BoardFault::Behind(behind.why()),
+                        (false, None) if self.head().is_some() => BoardFault::Behind(HEAD_LOST),
                         (false, None) => BoardFault::Lost,
                     },
                 );
@@ -986,10 +997,84 @@ impl Board {
         if let Some(fault) = behind.fault.take() {
             return self.fails(now, BoardFault::Behind(fault));
         }
-        if let Some(says) = behind.next(now, hurries, hushes) {
-            let parts = [(P::Patient, says.waits[0]), (P::Gap, says.waits[1])];
-            self.tell(Say::Behind, &parts, says.bytes());
+        if self.see_to_head(now) {
+            return;
         }
+        let head = self.head().map(|head| (head.oid, head.is_polled()));
+        let Some(behind) = self.behind_mut() else {
+            return;
+        };
+        let Some(says) = behind.next(now, hurries, hushes) else {
+            return;
+        };
+        if let Some((oid, true)) = head {
+            // Only the board speaks on that wire now, and it takes no more than this.
+            if says.bytes().len() > BESIDE {
+                return self.fails(now, BoardFault::Behind(BEHIND_LOST));
+            }
+            let within = self.ticks(says.waits[0].min(BESIDE_WAITS) as f32 * 1e-6);
+            let parts = [(P::Oid, oid), (P::Id, 0), (P::Within, within)];
+            return self.tell(Say::AskBeside, &parts, says.bytes());
+        }
+        let parts = [(P::Patient, says.waits[0]), (P::Gap, says.waits[1])];
+        self.tell(Say::Behind, &parts, says.bytes());
+    }
+
+    /// Sees to the head of an INDX, if there is one. Whether nobody else is to say anything on its wire now.
+    fn see_to_head(&mut self, now: u64) -> bool {
+        let is_there = self
+            .behind()
+            .is_some_and(|it| it.is_ready(now) && it.is_told());
+        let is_free = self.behind().is_some_and(|it| !it.is_asked());
+        let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) else {
+            return false;
+        };
+        if let Some(fault) = head.fault.take() {
+            self.fails(now, BoardFault::Behind(fault));
+            return true;
+        }
+        let (oid, was_polled) = (head.oid, head.is_polled());
+        // It is only started once the others are there, and they have their turn while it is.
+        let may = was_polled || is_there && is_free;
+        let tells = head.next(now, may);
+        let waits = head.is_asked();
+        let to = (P::Oid, oid);
+        match tells {
+            None => {}
+            Some(Tells::Reset(held)) => {
+                self.tell(Say::ResetHead, &[to, (P::Asserted, held.into())], &[]);
+            }
+            Some(Tells::Wire(says)) => {
+                let parts = [(P::Patient, says.waits[0]), (P::Gap, says.waits[1])];
+                self.tell(Say::Behind, &parts, says.bytes());
+            }
+            Some(Tells::Listens) => {
+                let ticks = self.ticks(head::LISTENS_FOR);
+                self.tell(Say::HearHead, &[to, (P::Every, ticks)], &[]);
+            }
+            Some(Tells::Poll) => {
+                let [tick, poll, status, within] = head::PACE.map(|it| self.ticks(it));
+                let parts = [
+                    to,
+                    (P::Tick, tick),
+                    (P::Poll, poll),
+                    (P::Status, status),
+                    (P::Within, within),
+                    (P::Errors, head::ERRORS),
+                ];
+                self.tell(Say::PollHead, &parts, &[]);
+            }
+            Some(Tells::Config(sequence, stays, bytes)) => {
+                let parts = [to, (P::Seq, sequence.into()), (P::Refresh, stays.into())];
+                self.tell(Say::TellHead, &parts, &bytes);
+            }
+        }
+        waits
+    }
+
+    /// The head of an INDX, if there is one.
+    pub(crate) fn head(&self) -> Option<&Head> {
+        self.program.as_ref()?.head.as_ref()
     }
 
     /// What hangs behind it, if anything does.
@@ -1089,6 +1174,10 @@ impl Board {
             return;
         }
         cell.warm = warm;
+        if cell.chip() == Some(4) {
+            let Some(head) = &program.head else { return };
+            cell.pace = Some(head.pace);
+        }
         let (oid, wires, hertz) = (cell.oids[0], cell.oids[3], cell.hertz());
         let (weigh, ask, looks) = match cell.chip() {
             Some(which) => {
@@ -1117,7 +1206,12 @@ impl Board {
             if !both && weigh == Say::Weigh {
                 self.tell(Say::Both, &parts(false), &[]);
             }
-            let parts_of = [(P::Oid, oid), (P::Rest, rest), (P::Gain, gain)];
+            let parts_of = [
+                (P::Oid, oid),
+                (P::Rest, rest),
+                (P::Gain, gain),
+                (P::Enable, on.into()),
+            ];
             self.tell(weigh, &parts_of, &[]);
             if both {
                 self.tell(Say::Both, &parts(true), &[]);
@@ -1126,12 +1220,12 @@ impl Board {
             && let Some(tells) = cell.tells(now)
         {
             match tells {
-                Tells::Set(set) => self.tell(Say::PairSend, &[(P::Oid, wires)], &set),
-                Tells::Ask(register) => {
+                Asks::Set(set) => self.tell(Say::PairSend, &[(P::Oid, wires)], &set),
+                Asks::Ask(register) => {
                     let parts = [(P::Oid, wires), (P::ReadLen, 2)];
                     self.tell(Say::PairSend, &parts, &[register]);
                 }
-                Tells::Say(says, answers) => {
+                Asks::Say(says, answers) => {
                     let say = if answers { Say::Spi } else { Say::SpiSend };
                     self.tell(say, &[(P::Oid, wires)], &says);
                 }
@@ -1682,6 +1776,23 @@ impl Board {
                 behind.set(at, value);
             }
         }
+        if let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) {
+            for i in 0..head.jobs.len() {
+                let (does, place, inverted) = head.jobs[i];
+                let crate::behind::Place::Out(at) = place else {
+                    continue;
+                };
+                let value = match (does, wanted) {
+                    (_, None) => 0.0,
+                    (Does::Heats(_), Some(wanted)) => wanted.nozzle,
+                    (does, Some(wanted)) => {
+                        let share = share_of(does, wanted);
+                        if inverted { 1.0 - share } else { share }
+                    }
+                };
+                head.set(now, at, value);
+            }
+        }
         let ahead = self.ahead();
         let count = self.program.as_ref().map_or(0, |p| p.outs.len());
         for i in 0..count {
@@ -1903,7 +2014,17 @@ impl Board {
                 .filter(|(_, at)| ready && now.saturating_sub(*at) < stale);
             (usize::from(sensor.at), reading.map(|(reading, _)| reading))
         });
-        sensors.chain(behind)
+        let head = self.program.iter().filter_map(|p| p.head.as_ref());
+        let head = head.flat_map(move |head| {
+            head.jobs.iter().filter_map(move |(does, place, _)| {
+                let (Does::Speaks(at, _), crate::behind::Place::Read(which)) = (does, place) else {
+                    return None;
+                };
+                let reading = head.reads(now, *which).filter(|_| ready);
+                Some((usize::from(*at), reading))
+            })
+        });
+        sensors.chain(behind).chain(head)
     }
 
     /// What those know of the air besides, by which of the machine's sensors they are.
@@ -1951,8 +2072,10 @@ impl Board {
                 });
             }
         }
-        for behind in self.program.iter().filter_map(|p| p.behind.as_ref()) {
-            for (at, pressed) in behind.switches(now) {
+        for program in self.program.iter() {
+            let behind = program.behind.iter().flat_map(|it| it.switches(now));
+            let head = program.head.iter().flat_map(|it| it.switches(now));
+            for (at, pressed) in behind.chain(head) {
                 out[at] = Some(Felt {
                     low: !pressed,
                     for_long: f32::MAX,
@@ -2313,6 +2436,30 @@ impl Board {
                     && let Some(oid) = select
                 {
                     self.tell(Say::Set, &[(P::Oid, oid), (P::Value, level.into())], &[]);
+                }
+            }
+            Hear::HeadIs => {
+                let low = part(P::Clock);
+                let clock = (low, self.clock.widen(low));
+                if let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) {
+                    head.is_like(now, clock, part(P::Offset) as usize, bytes);
+                }
+            }
+            Hear::HeadTold => {
+                if let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) {
+                    head.is_told(part(P::Seq) as u8);
+                }
+            }
+            Hear::Beside => {
+                // Nothing that makes sense is as nothing.
+                let bytes = if part(P::Result) == 0 { bytes } else { &[] };
+                if let Some(behind) = self.behind_mut() {
+                    behind.hear(now, bytes);
+                }
+            }
+            Hear::Behind if self.head().is_some_and(Head::is_asked) => {
+                if let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) {
+                    head.hear(now, bytes);
                 }
             }
             Hear::Behind => {

@@ -582,6 +582,8 @@ pub struct Outputs {
     pub heat: [f32; 2],
     /// How hot the bed is to be, °C, for what sees to that by itself: `HeaterConfig::is_told`. Zero is off.
     pub bed: f32,
+    /// The same of the nozzle.
+    pub nozzle: f32,
     /// What the board's spare pins do, for those that have something to do:
     /// [`Extras::slots`](crate::Extras).
     pub slots: [Level; SLOTS],
@@ -9262,11 +9264,14 @@ impl<const N: usize> Controller<N> {
             Some(_) => [0.0; 2],
             None => [fan, nozzle_fan],
         };
+        let told = |which: usize| {
+            let on = self.heaters[which].filter(|_| self.power[which] > 0.0);
+            on.map_or(0.0, |heater| heater.target())
+        };
         Outputs {
             heat: [self.power[NOZZLE], self.power[BED]],
-            bed: self.heaters[BED]
-                .filter(|_| self.power[BED] > 0.0)
-                .map_or(0.0, |bed| bed.target()),
+            bed: told(BED),
+            nozzle: told(NOZZLE),
             slots,
             fan,
             nozzle_fan,

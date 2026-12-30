@@ -27,6 +27,8 @@ pub enum Chip {
     Ads1220(Wires, Pin, Vec<Step>),
     /// An ADS131M02 or M04: the same, which of its inputs, and how many it has.
     Ads131(Wires, Pin, Vec<Step>, [u8; 2]),
+    /// Whatever is in the head of an INDX, which reads it by itself and says when.
+    Head,
 }
 
 /// Something that a chip is told, and what it has to say then, if that matters: which bits of it,
@@ -41,17 +43,18 @@ pub struct Step {
 
 impl Chip {
     /// The pin that something new shows on.
-    pub fn data(&self) -> &Pin {
+    pub fn data(&self) -> Option<&Pin> {
         match self {
-            Self::Hx(data, ..) | Self::Cs(data, ..) => data,
-            Self::Ads1220(_, ready, _) | Self::Ads131(_, ready, ..) => ready,
+            Self::Hx(data, ..) | Self::Cs(data, ..) => Some(data),
+            Self::Ads1220(_, ready, _) | Self::Ads131(_, ready, ..) => Some(ready),
+            Self::Head => None,
         }
     }
 
     /// What it is told before it measures.
     pub fn steps(&self) -> &[Step] {
         match self {
-            Self::Hx(..) | Self::Cs(..) => &[],
+            Self::Hx(..) | Self::Cs(..) | Self::Head => &[],
             Self::Ads1220(.., steps) | Self::Ads131(_, _, steps, _) => steps,
         }
     }
@@ -63,6 +66,7 @@ impl Chip {
             Self::Cs(..) => 1,
             Self::Ads1220(..) => 2,
             Self::Ads131(..) => 3,
+            Self::Head => 4,
         }
     }
 }
@@ -285,6 +289,8 @@ pub(crate) fn read(
             let chip = Chip::Ads131(wires, needs("data_ready_pin")?, steps, [channel, channels]);
             Ok((chip, best.1))
         }
+        // Prusa's: src/puppy/indx_head has its chip measure so often.
+        Some("indx_head") => Ok((Chip::Head, 366.0)),
         Some(_) => Err(wrong(kind, "sensor_type", Why::Unsupported)),
         None => Err(wrong(kind, "sensor_type", Why::Missing)),
     }

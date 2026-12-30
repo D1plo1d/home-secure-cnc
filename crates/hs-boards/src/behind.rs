@@ -28,7 +28,7 @@ const LOADER: u8 = 0x11;
 const FIRST: u8 = 0x21;
 const SECOND: u8 = 0xdb;
 /// What the first one's bootloader says that it is.
-const KIND: u16 = 44;
+const KIND: u8 = 44;
 /// How many registers there are of each kind that is read or written, all of which go at once.
 const STATUS: usize = 15;
 const CONFIG: usize = 13;
@@ -231,6 +231,17 @@ impl Says {
         }
     }
 
+    /// Two parts, and how long to wait for the first byte of what comes back, if that is not as usual.
+    pub fn of(first: &[u8], second: &[u8], waits: u32) -> Self {
+        let mut out = Self::new();
+        out.put(first);
+        out.put(second);
+        if waits > 0 {
+            out.waits[0] = waits;
+        }
+        out.done()
+    }
+
     fn done(mut self) -> Self {
         let crc = crc(self.bytes());
         self.put(&crc.to_le_bytes());
@@ -241,7 +252,7 @@ impl Says {
         &self.bytes[..usize::from(self.len)]
     }
 
-    fn reads(at: u8, from: u16, count: usize) -> Self {
+    pub fn reads(at: u8, from: u16, count: usize) -> Self {
         let mut out = Self::new();
         out.put(&[at, 4]);
         out.put(&from.to_be_bytes());
@@ -372,6 +383,16 @@ impl Behind {
             _ => true,
         };
         self.step == Step::Ready && self.jobs.iter().all(|(_, place, _)| reads(place))
+    }
+
+    /// The first has heard what it is to do.
+    pub fn is_told(&self) -> bool {
+        self.told.is_some()
+    }
+
+    /// It is waited for one of them.
+    pub fn is_asked(&self) -> bool {
+        self.asked.is_some()
     }
 
     /// What one of [`READS`] is, °C.
@@ -712,7 +733,7 @@ impl Behind {
         match boot {
             Boot::Version => self.goes_on(now, Boot::Kind, 0),
             Boot::Kind => {
-                let is_it = body.first_chunk() == Some(&KIND.to_be_bytes());
+                let is_it = body.first() == Some(&KIND);
                 // It has something to start, too.
                 let has = body.get(7..11)?.iter().any(|byte| *byte != 0);
                 (is_it && has).then_some(())?;
@@ -784,7 +805,7 @@ mod tests {
             match (bytes[0], bytes[1]) {
                 (LOADER, 0) if !self.runs => sealed(&[LOADER, 0, 2, 3, 2]),
                 (LOADER, 3) if !self.runs => {
-                    sealed(&[LOADER, 0, 11, 0, 44, 0, 1, 0, 0, 1, 0, 1, 2, 3])
+                    sealed(&[LOADER, 0, 11, 44, 0, 37, 0, 3, 0, 3, 0, 1, 0x40, 0])
                 }
                 (LOADER, 15) if !self.runs => Vec::new(),
                 (LOADER, 14) if !self.runs => {
