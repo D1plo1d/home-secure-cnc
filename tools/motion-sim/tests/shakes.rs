@@ -334,6 +334,12 @@ fn an_accelerometer_can_be_asked() {
         ("adxl345", "cs_pin: EBB:PB12", 3200.0),
         ("lis2dw", "i2c_mcu: EBB\ni2c_bus: i2c1", 1580.0),
     ] {
+        // Older Klippers do not know the second.
+        let Some(path) = built() else { return };
+        let knows = std::fs::read_to_string(path.join("klipper-can/out/klipper.dict")).unwrap();
+        if chip == "lis2dw" && !knows.contains("config_bmi160") {
+            continue;
+        }
         let more = format!("{wires}\naxes_map: -y, x, z");
         let Some(mut machine) = with(chip, "serial: usb", PLACES, &more) else {
             return;
