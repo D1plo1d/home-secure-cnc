@@ -40,8 +40,9 @@ pub use ahead::Ahead;
 pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, eddy, ends_of, feelers,
-    feels_itself, motors_of, scale_pin, scales, sensor_of, setting, steps_per_mm,
+    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, digipots, eddy, ends_of,
+    feelers, feels_itself, motors_of, scale_pin, scales, sensor_of, setting, steps_per_mm,
+    thermistor_of,
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, Place, Reason, Refusal,
@@ -74,9 +75,11 @@ pub use profile::{
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};
-pub use shake::{ACCELEROMETERS, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
+pub use shake::{
+    ACCELEROMETERS, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer, accelerometers,
+};
 pub use swell::{Swelling, Twist};
-pub use want::{Gathered, Got, SCALES, Want, Weight};
+pub use want::{Gathered, Got, SCALES, Shook, Want, Weight};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

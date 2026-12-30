@@ -1165,6 +1165,8 @@ struct Leveling {
     /// How many places have been seen to.
     place: usize,
     step: LevelStep,
+    /// Since when it stands still over that.
+    rests: Option<u32>,
     /// Where the head is to be when that is done.
     back: Option<[f32; 3]>,
     /// What is known so far; not a number where it could not be felt.
@@ -1592,6 +1594,7 @@ macro_rules! switched_on {
         is_bare: false,
         crashes: crash::Crashes::NONE,
         arms: None,
+        lands: $profile.more.lands,
         armed: None,
         halted: false,
         turning: None,
@@ -1839,6 +1842,9 @@ pub struct Controller<const N: usize> {
     is_bare: bool,
     /// How often the head was held up.
     crashes: crash::Crashes,
+    /// How hard the head comes down to feel the bed, in mm/s², or zero for as usual, and how long
+    /// it rests before that.
+    lands: [f32; 2],
     /// Which axis is to be stopped by what its motor feels: [`Self::arms`]. Whether it is by now.
     /// And whether it has, so that what is still to come is not made.
     arms: Option<u8>,
@@ -5193,6 +5199,13 @@ impl<const N: usize> Controller<N> {
                 self.nozzle_of(extruder.into()).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Activate(extruder));
             }
+            // How hard the head comes down on the bed to feel it, and how long it stands still before
+            // that: `SET_SMART_EFFECTOR`.
+            b"SET_PROBE_REST" => {
+                for (is, key) in self.lands.iter_mut().zip(["ACCEL", "TIME"]) {
+                    *is = within(key, 0.0..=1e6)?.unwrap_or(*is);
+                }
+            }
             b"PROBE_READY" => {
                 sound()?;
                 self.after(Then::Prepared);
@@ -5206,6 +5219,9 @@ impl<const N: usize> Controller<N> {
                 let mut all = [0.0; 4];
                 for (is, key) in all.iter_mut().zip(["KIND", "A", "B", "C"]) {
                     *is = number(key)?.unwrap_or(0.0);
+                }
+                if let Some(name) = words.value("STEPPER") {
+                    all[1] = self.motor_named(name).ok_or(Trouble::CannotDo)? as f32;
                 }
                 let want = Want::read(all).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Asks(want));
@@ -8094,6 +8110,7 @@ impl<const N: usize> Controller<N> {
             sample: 0,
             tries: 0,
             place: 0,
+            rests: None,
             step: LevelStep::Go,
             height: [[f32::NAN; MESH]; MESH],
             back: None,
@@ -8273,6 +8290,12 @@ impl<const N: usize> Controller<N> {
                 now.step = LevelStep::Note;
             }
             LevelStep::Feel => {
+                let [accel, rests] = self.lands;
+                let since = *now.rests.get_or_insert(self.now);
+                self.leveling = Some(now);
+                if self.now.wrapping_sub(since) < (rests * 1000.0) as u32 {
+                    return false;
+                }
                 let presses = self.profile.more.presses;
                 let presses = presses.filter(|_| now.presses());
                 if presses.is_none() && !self.set_pin(true) {
@@ -8306,8 +8329,14 @@ impl<const N: usize> Controller<N> {
                     from: self.engine.end()[up],
                     hit: None,
                 });
+                let pace = self.engine.pace();
+                if accel > 0.0 {
+                    let accel = accel.min(pace.accel);
+                    self.engine.set_pace(Pace { accel, ..pace });
+                }
                 self.move_up(to, speed);
-                now.step = LevelStep::Note;
+                self.engine.set_pace(pace);
+                (now.step, now.rests) = (LevelStep::Note, None);
             }
             LevelStep::Note => {
                 self.stopped_there(up);

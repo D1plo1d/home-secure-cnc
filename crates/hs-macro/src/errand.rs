@@ -19,6 +19,7 @@ const WAITING: usize = 8;
 /// The most messages that are kept, and the longest, in bytes.
 const SAID: usize = 8;
 const LONGEST: usize = 240;
+const LONGEST_TABLE: usize = 6000;
 
 /// Something to run.
 #[derive(Clone, Debug)]
@@ -53,7 +54,13 @@ pub struct Says {
 
 impl Says {
     pub(crate) fn say(&mut self, text: &str) {
-        let text = short(text);
+        self.say_all(short(text));
+    }
+
+    /// The same of what is long, as a table is.
+    pub(crate) fn say_all(&mut self, text: &str) {
+        let text = text.trim();
+        let text = &text[..text.floor_char_boundary(LONGEST_TABLE)];
         if text.is_empty() {
             return;
         }

@@ -24,6 +24,7 @@ mod eval;
 mod feel;
 mod filters;
 mod hand;
+mod look;
 mod number;
 mod parse;
 mod printer;
@@ -147,11 +148,17 @@ pub struct Macros {
     asks: Option<ask::Asks>,
     /// What feels filament.
     felt: feel::Felt,
+    /// What can be looked into, and how hard and how long after a rest a Smart Effector feels the bed, if that is
+    /// another than its settings have.
+    known: look::Known,
+    effector: [Option<f64>; 2],
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 38] = [
+    const LOOK: [&str; 40] = [
+        "DUMP_TMC",
+        "QUERY_ADC",
         "ASKED",
         "QUERY_FILAMENT_WIDTH",
         "QUERY_RAW_FILAMENT_WIDTH",
@@ -287,6 +294,7 @@ impl Macros {
             });
         }
         new.scales = scale::scales(text);
+        new.known = look::known(text)?;
         new.later = errand::laters(&sections)?;
         show::check(&sections)?;
         new.sections = sections;
@@ -516,6 +524,9 @@ impl Macros {
             return self.call(which, line, stands, out);
         }
         let name = String::from_utf8_lossy(command(line.as_bytes())).to_uppercase();
+        if self.looks_into(&name, line.trim(), stands)? {
+            return Ok(());
+        }
         let mut give = |line: &str| {
             let line = line.split(';').next().unwrap_or("").trim();
             if line.len() > LINES - 1 {

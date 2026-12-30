@@ -115,7 +115,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 21] = [
+        let own: [(bool, &[&str]); 27] = [
             // What people are to see.
             (
                 true,
@@ -156,6 +156,24 @@ impl Names {
                 &["FSENSOR_READ", "FSENSOR_CALIBRATE"],
             ),
             (has("firmware_retraction]"), &["GET_RETRACTION"]),
+            // What looks into it.
+            (true, &["QUERY_ADC"]),
+            (has("tmc"), &["DUMP_TMC"]),
+            (has("mcp4018 "), &["SET_DIGIPOT"]),
+            (
+                has("smart_effector]"),
+                &["SET_SMART_EFFECTOR", "RESET_SMART_EFFECTOR"],
+            ),
+            (has("probe_eddy_current "), &["LDC_CALIBRATE_DRIVE_CURRENT"]),
+            (
+                crate::shake::ACCELEROMETERS.into_iter().any(has),
+                &[
+                    "ACCELEROMETER_QUERY",
+                    "ACCELEROMETER_DEBUG_READ",
+                    "ACCELEROMETER_DEBUG_WRITE",
+                    "MEASURE_AXES_NOISE",
+                ],
+            ),
             // What somebody has a hand in.
             (
                 true,

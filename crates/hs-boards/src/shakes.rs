@@ -180,6 +180,8 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
 
 /// One of them.
 pub(crate) struct Shakes {
+    /// Which of [`hs_cnc::accelerometers`] it is.
+    pub which: u8,
     /// Which of [`hs_cnc::ACCELEROMETERS`] it is.
     pub kind: u8,
     /// Whether it is spoken to by two wires.
@@ -206,8 +208,9 @@ pub(crate) struct Shakes {
 }
 
 impl Shakes {
-    pub fn new((kind, is_pair): (u8, bool), oids: [u32; 2], axes: [bool; 2]) -> Self {
+    pub fn new([which, kind]: [u8; 2], is_pair: bool, oids: [u32; 2], axes: [bool; 2]) -> Self {
         Self {
+            which,
             kind,
             is_pair,
             oids,
@@ -417,7 +420,7 @@ mod tests {
 
     #[test]
     fn it_is_known_how_many_come_in_a_second() {
-        let mut shakes = Shakes::new((0, false), [0, 1], [true, true]);
+        let mut shakes = Shakes::new([0, 0], false, [0, 1], [true, true]);
         (shakes.wanted, shakes.is_on) = (true, true);
         let mut skips = 0;
         for i in 0..3000_u32 {
@@ -441,7 +444,7 @@ mod tests {
             (1, i16::to_le_bytes as fn(i16) -> [u8; 2]),
             (4, i16::to_be_bytes),
         ] {
-            let mut shakes = Shakes::new((kind, true), [0, 1], [true, true]);
+            let mut shakes = Shakes::new([0, kind], true, [0, 1], [true, true]);
             (shakes.wanted, shakes.is_on) = (true, true);
             let sample = [300, -2, -32768];
             shakes.hear(1, 0, &sample.map(bytes).concat().repeat(8));
@@ -457,7 +460,7 @@ mod tests {
     #[test]
     fn it_is_told_one_after_the_other() {
         for kind in 0..KINDS.len() as u8 {
-            let mut shakes = Shakes::new((kind, true), [0, 1], [true, true]);
+            let mut shakes = Shakes::new([0, kind], true, [0, 1], [true, true]);
             for wanted in [true, false] {
                 shakes.wanted = wanted;
                 let mut asks = 0;

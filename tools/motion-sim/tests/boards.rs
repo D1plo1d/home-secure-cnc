@@ -1346,6 +1346,81 @@ fn chips_have_lights_pins_and_sensors() {
     }
 }
 
+/// What is in drivers, on wires with buttons, and what else can be asked or told only once.
+#[test]
+fn boards_say_what_is_in_them() {
+    let more = "[gcode_button up]\npin: PA5\nanalog_range: 900, 1100\npress_gcode:\n  M117 a\n\
+        [mcp4018 pot]\ni2c_bus: i2c1\nscale: 2\nwiper: 1\n[heater_bed]";
+    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", more);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    machine.set_macros(&text).unwrap();
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.run(1000);
+    let mut says = |line: &str| {
+        let before = machine.macros.says().count;
+        machine.start(&format!("{line}\n"));
+        assert!(machine.finish(60), "{line}");
+        let says = machine.macros.says();
+        let new = (says.count - before) as usize;
+        let from = says.lines.len() - new;
+        let ended = machine.controller.status().ended;
+        let lines: Vec<String> = says.lines.iter().skip(from).cloned().collect();
+        (lines.join("\n"), ended)
+    };
+    let (all, ended) = says("DUMP_TMC STEPPER=stepper_x");
+    assert_eq!(ended, Some(Ended::Done), "{all}");
+    let has = |what: &str| {
+        assert!(
+            all.lines().any(|line| line.starts_with(what)),
+            "{what} {all}"
+        )
+    };
+    assert!(all.starts_with("========== Write-only registers =========="));
+    // What Klipper says of the same settings.
+    has("IHOLD_IRUN: 00081f1f ihold=31 irun=31 iholddelay=8");
+    has("GCONF:      000001c0 pdn_disable=1 mstep_reg_select=1 multistep_filt=1");
+    has("SG_RESULT:");
+    assert_eq!(all.lines().count(), 2 + 7 + 15, "{all}");
+    let (one, _) = says("DUMP_TMC STEPPER=stepper_z REGISTER=chopconf");
+    assert!(
+        one.starts_with("CHOPCONF:   ") && one.contains("mres=4(16usteps)"),
+        "{one}"
+    );
+    let (one, _) = says("DUMP_TMC STEPPER=extruder REGISTER=tpowerdown");
+    assert_eq!(one, "TPOWERDOWN: 00000014 tpowerdown=20");
+    let (_, ended) = says("DUMP_TMC STEPPER=extruder REGISTER=nothing");
+    assert!(matches!(ended, Some(Ended::Failed(..))));
+    // A field that has nothing to do with how it is set up.
+    let (one, _) = says(
+        "SET_TMC_FIELD STEPPER=stepper_x FIELD=test_mode VALUE=1\nM400\nG4 P500\n\
+         DUMP_TMC STEPPER=stepper_x REGISTER=GCONF",
+    );
+    assert!(one.contains("test_mode=1"), "{one}");
+    let (all, _) = says("QUERY_ADC");
+    assert_eq!(
+        all,
+        "Available ADC objects: \"adc_button:PA5\", \"extruder\", \"heater_bed\""
+    );
+    let (one, _) = says("QUERY_ADC NAME=adc_button:PA5 PULLUP=4700");
+    assert!(
+        one.starts_with("ADC object \"adc_button:PA5\" has value 1.000"),
+        "{one}"
+    );
+    let (one, _) = says("QUERY_ADC NAME=extruder PULLUP=4700");
+    let ohms = one.split("resistance ").nth(1).unwrap();
+    let ohms: f64 = ohms.split(' ').next().unwrap().parse().unwrap();
+    // A 104GT has 100 kilohms at 25 °C.
+    assert!((80_000.0..150_000.0).contains(&ohms), "{one}");
+    let (one, _) = says("SET_DIGIPOT DIGIPOT=pot WIPER=0.5");
+    assert_eq!(one, "New value for DIGIPOT = pot, wiper = 0.50");
+    machine.run(500);
+    let told = board(&mut machine).told(0);
+    let last = told.lines().rfind(|line| line.starts_with("47: "));
+    assert_eq!(last, Some("47: 32"), "{told}");
+}
+
 /// Several things feel filament, and one measures how thick it is.
 #[test]
 fn boards_feel_filament_in_many_places() {

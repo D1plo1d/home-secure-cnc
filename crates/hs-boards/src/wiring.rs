@@ -143,6 +143,8 @@ pub struct Job {
 /// An accelerometer, which says how the head shakes, or the bed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Accelerometer {
+    /// Which of [`hs_cnc::accelerometers`] it is.
+    pub which: u8,
     /// Whether it is asked about X, and about Y.
     pub axes: [bool; 2],
     /// Which of [`hs_cnc::ACCELEROMETERS`] it is.
@@ -191,6 +193,8 @@ pub struct Second {
 /// an AD5206, or one of Microchip's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pot {
+    /// Which of [`hs_cnc::digipots`] it is, if it can be told something else later.
+    pub which: Option<u8>,
     /// By four wires, or by two.
     pub wires: Result<Wires, Pair>,
     /// What it is told, one after the other.
@@ -245,8 +249,9 @@ pub struct Pair {
 }
 
 /// Klipper's names for them, the addresses that they can have, and the usual one.
-const POTS: [(&str, [f32; 2], f32); 4] = [
+const POTS: [(&str, [f32; 2], f32); 5] = [
     ("ad5206", [0.0, 0.0], 0.0),
+    ("dac084S085", [0.0, 0.0], 0.0),
     ("mcp4451", [44.0, 47.0], -1.0),
     ("mcp4728", [0.0, 127.0], 96.0),
     ("mcp4018", [0.0, 127.0], 47.0),
@@ -287,6 +292,8 @@ pub struct Board {
     pub clocks: Vec<(Pin, f32)>,
     /// What hangs behind it.
     pub behind: Option<Behinds>,
+    /// The pin by which a Smart Effector is told how easily it is to feel the bed.
+    pub effector: Option<Pin>,
 }
 
 /// All boards that a printer has of its own.
@@ -656,6 +663,7 @@ impl Wiring {
                 sercoms: Vec::new(),
                 clocks: Vec::new(),
                 behind: None,
+                effector: None,
             });
         }
         let mut wiring = Self {
@@ -694,6 +702,13 @@ impl Wiring {
         wiring.add_chips(&config)?;
         wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
+        let effector = config.get("smart_effector", "control_pin");
+        if let Some(pin) = effector.and_then(|pin| config.pin(pin)) {
+            let mut boards = wiring.boards.iter_mut();
+            if let Some(board) = boards.find(|board| board.name == pin.board) {
+                board.effector = Some(pin.into());
+            }
+        }
         wiring.add_lights(&config)?;
         wiring.add_expanders(&config)?;
         wiring.add_sercoms(&config)?;
@@ -983,7 +998,7 @@ impl Wiring {
             };
             let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
             let name = match kind {
-                "ad5206" => on("enable_pin").map(|pin| pin.board),
+                "ad5206" | "dac084S085" => on("enable_pin").map(|pin| pin.board),
                 _ => Some(config.get(section, "i2c_mcu").unwrap_or("mcu").trim()),
             };
             let mut boards = self.boards.iter_mut();
@@ -1026,6 +1041,15 @@ impl Wiring {
                         says.extend(to.map(|to| Vec::from([i as u8, to])));
                     }
                 }
+                "dac084S085" => {
+                    let keys = ["channel_A", "channel_B", "channel_C", "channel_D"];
+                    for (i, key) in keys.into_iter().enumerate() {
+                        if config.get(section, key).is_some() {
+                            let to = (or(key, 0.0, 0.0..=scale)? * 255.0 / scale) as u8;
+                            says.push(Vec::from([(i as u8) << 6 | 0x10 | to >> 4, to << 4]));
+                        }
+                    }
+                }
                 "mcp4451" => {
                     // All of its parts are connected.
                     says.extend([Vec::from([0x40, 0xff]), Vec::from([0xa0, 0xff])]);
@@ -1053,8 +1077,9 @@ impl Wiring {
                     says.push(Vec::from([to as u8]));
                 }
             }
-            let wires = if kind == "ad5206" {
-                Ok(four(config, (section, kind), &pin, (2e7, 0), [1, 1])?)
+            let wires = if ends == [0.0; 2] {
+                let how = if kind == "ad5206" { (2e7, 0) } else { (1e7, 1) };
+                Ok(four(config, (section, kind), &pin, how, [1, 1])?)
             } else {
                 let [least, most] = ends;
                 if usual < 0.0 && config.get(section, "i2c_address").is_none() {
@@ -1063,7 +1088,9 @@ impl Wiring {
                 or("i2c_address", usual.max(least), least..=most)?;
                 Err(two(config, (section, kind), &pin, (usual as u8, 1e5))?)
             };
-            board.pots.push(Pot { wires, says });
+            let which = hs_cnc::digipots(config).position(|it| it == section);
+            let which = which.map(|which| which as u8);
+            board.pots.push(Pot { which, wires, says });
         }
         Ok(())
     }
@@ -1369,14 +1396,11 @@ impl Wiring {
     /// Finds the accelerometers that somebody is going to ask.
     fn add_shakes(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
         let sections = [0, 1].map(|axis| hs_cnc::accelerometer(config, axis));
-        for (axis, section) in sections.into_iter().enumerate() {
-            let Some(section) = section.filter(|_| axis == 0 || sections[1] != sections[0]) else {
-                continue;
-            };
+        for (number, section) in hs_cnc::accelerometers(config).enumerate() {
             let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
             let named = section.split_ascii_whitespace().next();
             let mut kinds = hs_cnc::ACCELEROMETERS.into_iter().enumerate();
-            let Some((which, kind)) = kinds.find(|(_, kind)| Some(*kind) == named) else {
+            let Some((of, kind)) = kinds.find(|(_, kind)| Some(*kind) == named) else {
                 continue;
             };
             let four_wires = config.get(section, "cs_pin").is_some();
@@ -1396,7 +1420,8 @@ impl Wiring {
             };
             let new = Accelerometer {
                 axes: sections.map(|other| other == Some(section)),
-                kind: which as u8,
+                which: number as u8,
+                kind: of as u8,
                 wires: match four_wires {
                     true => {
                         let how = if kind == "bmi160" { (1e6, 0) } else { (5e6, 3) };

@@ -362,6 +362,7 @@ impl Boards {
     pub fn want(&mut self, wanted: Option<Want>) -> Option<Got> {
         if wanted != self.wanted {
             self.wanted = wanted;
+            self.boards.iter_mut().for_each(Board::rests);
             let want = wanted?;
             let mut any = false;
             for board in &mut self.boards {

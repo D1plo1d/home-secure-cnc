@@ -10,6 +10,21 @@ use std::io::Read;
 fn main() {
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text).unwrap();
+    // Lines with a kind of chip, one of its registers and what it holds: what `DUMP_TMC` says of those.
+    if std::env::args().any(|is| is == "says") {
+        for line in text.lines() {
+            let mut parts = line.split(' ');
+            let mut next = || parts.next().unwrap();
+            let mut all = hs_boards::shows(next());
+            let name = next();
+            let register = all.find(|it| {
+                it.name.split('@').next() == name.split('@').next()
+                    && (it.name == name || name == "IOIN")
+            });
+            println!("{}", register.unwrap().says(next().parse().unwrap()));
+        }
+        return;
+    }
     let config = hs_cnc::Config::new(&text);
     let number = |key| {
         config

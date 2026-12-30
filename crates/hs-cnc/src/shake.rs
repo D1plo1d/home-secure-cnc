@@ -95,19 +95,28 @@ pub fn accelerometer<'a>(config: &Config<'a>, axis: usize) -> Option<&'a str> {
     let name = config
         .get(section, key)
         .or_else(|| config.get(section, "accel_chip"))?;
-    let kind = name.split_ascii_whitespace().next()?;
-    if !ACCELEROMETERS.contains(&kind) || !config.has(name) {
-        return None;
+    accelerometers(config).find(|section| *section == name)
+}
+
+/// Every accelerometer that a board of the printer's own can ask, in the order of the settings:
+/// [`Want::Shakes`](crate::Want).
+pub fn accelerometers<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> {
+    config.sections().filter(|name| is_asked(config, name))
+}
+
+fn is_asked(config: &Config<'_>, name: &str) -> bool {
+    let kind = name.split_ascii_whitespace().next().unwrap_or("");
+    if !ACCELEROMETERS.contains(&kind) {
+        return false;
     }
-    let is_here = match config.get(name, "cs_pin") {
+    match config.get(name, "cs_pin") {
         Some(pin) => config.is_on_board(pin),
         // By two wires, which most of them can.
         None => {
             let board = config.get(name, "i2c_mcu").unwrap_or("mcu").trim();
             kind != "adxl345" && config.boards().any(|(it, _)| it == board)
         }
-    };
-    is_here.then_some(name)
+    }
 }
 
 /// Reads that. Nothing if there is no accelerometer that it knows how to ask: on a board of the

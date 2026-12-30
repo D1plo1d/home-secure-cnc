@@ -487,3 +487,26 @@ horizontal_move_z: 2
         assert!((off.abs() < 0.012) == allows, "{off}");
     }
 }
+
+/// How hard its coil is best driven, and that it measures as before once that is known.
+#[test]
+fn how_hard_its_coil_is_driven_is_found_out() {
+    let Some(mut machine) = machine("reg_drive_current: 15", PROBE) else {
+        return;
+    };
+    machine
+        .set_macros(&text("reg_drive_current: 15", PROBE))
+        .unwrap();
+    machine.start("LDC_CALIBRATE_DRIVE_CURRENT CHIP=btt_eddy\nSAVE_CONFIG\nM400\n");
+    assert!(machine.finish(60));
+    let says = &machine.macros.says().lines;
+    assert_eq!(
+        machine.controller.status().ended,
+        Some(Ended::Done),
+        "{says:?}"
+    );
+    assert!(says[0].contains("reg_drive_current: 17"), "{says:?}");
+    let found = machine.macros.take_findings(&[]).unwrap();
+    assert_eq!(found[0].1, "reg_drive_current");
+    assert!(homes(&mut machine));
+}

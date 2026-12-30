@@ -268,3 +268,43 @@ fn what_goes_wrong_is_said() {
         );
     }
 }
+
+/// What accelerometers say as nothing moves, and what is in their registers.
+#[test]
+fn an_accelerometer_can_be_asked() {
+    for (chip, wires, hertz) in [
+        ("adxl345", "cs_pin: EBB:PB12", 3200.0),
+        ("lis2dw", "i2c_mcu: EBB\ni2c_bus: i2c1", 1580.0),
+    ] {
+        let more = format!("{wires}\naxes_map: -y, x, z");
+        let Some(mut machine) = with(chip, "serial: usb", PLACES, &more) else {
+            return;
+        };
+        machine.rings.as_mut().unwrap().samples_a_second = hertz;
+        let text = format!(
+            "[{chip}]\n{}\n[mcu EBB]\nserial: usb\n[resonance_tester]\naccel_chip: {chip}\n",
+            more
+        );
+        machine.set_macros(&text).unwrap();
+        machine.start(
+            "ACCELEROMETER_QUERY\nMEASURE_AXES_NOISE MEAS_TIME=1\n\
+             ACCELEROMETER_DEBUG_WRITE REG=0x1f VAL=0x35\nACCELEROMETER_DEBUG_READ REG=0x1F\n\
+             ACCELEROMETER_DEBUG_READ REG=0\nG1 X30 F6000\n",
+        );
+        assert!(machine.finish(60));
+        let says = &machine.macros.says().lines;
+        assert_eq!(
+            machine.controller.status().ended,
+            Some(Ended::Done),
+            "{says:?}"
+        );
+        println!("{says:?}");
+        assert!(says[0].starts_with("accelerometer values (x, y, z): "));
+        assert!(says[1].starts_with("Axes noise for xy-axis accelerometer: "));
+        assert_eq!(says[2], "Accelerometer REG[0x1f] = 0x35");
+        assert_eq!(says.len(), 4);
+        // It still finds out how the head shakes.
+        let found = runs(&mut machine, "SHAPER_CALIBRATE AXIS=X\n");
+        suits(found[0], 52.0);
+    }
+}

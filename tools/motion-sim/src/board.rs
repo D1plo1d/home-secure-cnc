@@ -934,6 +934,8 @@ impl Own {
             .iter()
             .filter_map(|glow| glow.wires.as_ref().err());
         let pairs = glows.chain(board.expanders.iter().map(|chip| &chip.pair));
+        let pots = board.pots.iter().filter_map(|pot| pot.wires.as_ref().err());
+        let pairs = pairs.chain(pots);
         let told: Vec<String> = pairs
             .map(|pair| format!("notes={}", pair.address))
             .collect();

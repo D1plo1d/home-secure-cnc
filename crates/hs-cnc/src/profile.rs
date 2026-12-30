@@ -245,6 +245,9 @@ pub struct More {
     pub combined: [Option<Combined>; COMBINED],
     /// What measures how thick filament is.
     pub gauge: Option<Gauge>,
+    /// How hard the head comes down to feel the bed, in mm/s², or zero for as usual, and for how many
+    /// seconds it stands still before that: `[smart_effector]`.
+    pub lands: [f32; 2],
 }
 
 impl More {
@@ -276,6 +279,7 @@ impl More {
         hushes: None,
         combined: [None; COMBINED],
         gauge: None,
+        lands: [0.0; 2],
     };
 }
 

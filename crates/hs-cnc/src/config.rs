@@ -879,6 +879,13 @@ impl Settings {
         *rest = More {
             swelling: swelling(config, things)?,
             gauge: gauge(config)?,
+            lands: match feels_by_effector(config) {
+                false => [0.0; 2],
+                true => [
+                    config.number_or("smart_effector", "probe_accel", 0.0, 0.0..=1e6)?,
+                    config.number_or("smart_effector", "recovery_time", 0.4, 0.0..=60.0)?,
+                ],
+            },
             air: air(config, things)?,
             numbers: numbers(config, things)?,
             sure: sure(config),
@@ -1107,6 +1114,12 @@ pub fn scales<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a
     })
 }
 
+/// The sections of what says how much motors get, and may be told another amount later: `SET_DIGIPOT`.
+pub fn digipots<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a> {
+    let is_it = |name: &&str| name.split_ascii_whitespace().next() == Some("mcp4018");
+    config.sections().filter(is_it)
+}
+
 /// The setting of such a section that says on which pin its chip has something new.
 pub fn scale_pin(config: &Config<'_>, section: &str) -> &'static str {
     let is = config.get(section, "sensor_type").unwrap_or("").trim();
@@ -1229,6 +1242,10 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
         eddy: None,
     };
     Ok(Some((probe, is_reversed(config.get(section, key)))))
+}
+
+fn feels_by_effector(config: &Config<'_>) -> bool {
+    config.has("smart_effector") && !config.has("bltouch") && !config.has("probe")
 }
 
 /// How often the probe feels each place.
@@ -3311,6 +3328,11 @@ fn heater(
         verify,
     };
     Ok((Some(heater), sensor(config, section, known)?))
+}
+
+/// What reads how warm something is that has a pin of its own for that: `sensor_pin`.
+pub fn thermistor_of(config: &Config<'_>, section: &str) -> Option<Thermistor> {
+    sensor(config, section, "extruder").ok()
 }
 
 /// The thermistor of a section.

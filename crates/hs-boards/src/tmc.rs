@@ -97,8 +97,14 @@ impl Registers {
             Drives::Field(mark, value) => {
                 let all = TABLES[usize::from(self.kind)].fields.iter();
                 let mut all = all.filter(|field| Words::mark(field.0.as_bytes()) == mark);
-                if let Some((name, ..)) = all.next() {
-                    self.put(name, value as u32, &mut out);
+                match all.next() {
+                    Some((name, ..)) => self.put(name, value as u32, &mut out),
+                    None => {
+                        let known = crate::dump::field(KINDS[usize::from(self.kind)], mark);
+                        if let Some(field) = known {
+                            self.put_into("", field, value as u32, &mut out);
+                        }
+                    }
                 }
             }
             Drives::Speed(mark, speed) => {
@@ -197,9 +203,18 @@ impl Registers {
 
     /// Puts it into all that it is told, and what is another then into `out` as well.
     fn put(&mut self, name: &str, value: u32, out: &mut Vec<(u8, u32)>) {
-        let Some((register, mask)) = self.field(name) else {
-            return;
-        };
+        if let Some(field) = self.field(name) {
+            self.put_into(name, field, value, out);
+        }
+    }
+
+    fn put_into(
+        &mut self,
+        name: &str,
+        (register, mask): (u8, u32),
+        value: u32,
+        out: &mut Vec<(u8, u32)>,
+    ) {
         let value = value << mask.trailing_zeros() & mask;
         // While it feels its end, these are for that.
         if !FEELS.contains(&name) {
