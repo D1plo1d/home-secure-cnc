@@ -14,8 +14,10 @@
 //! samples at a time, and later: when each was taken is made out from how many there have been.
 
 use crate::eddy::{self, Eddy};
+use crate::scale::{Chip, Filter, Step};
 use crate::wiring;
 use alloc::vec::Vec;
+use hs_cnc::{Gathered, Weight};
 
 /// Why the board says that it has stopped if the cell says what it never should: this, and a
 /// little more for each of the reasons.
@@ -46,6 +48,8 @@ const ANSWER: u64 = 200_000;
 /// So many samples of a coil in a row may be no good. It is only that it is too far away from
 /// anything at times.
 const BLIND: u16 = 200;
+/// And so many of a load cell.
+const SILLY: u16 = 12;
 
 /// What it is.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +86,27 @@ pub(crate) enum Tells {
     Set([u8; 3]),
     /// What a register says.
     Ask(u8),
+    /// This, by four wires, and whether it is to answer.
+    Say(Vec<u8>, bool),
+}
+
+/// The most that a chip with 24 bits says.
+const FULL: i32 = 8_388_607;
+
+/// What somebody wants to know of a load cell.
+#[derive(Debug)]
+struct Gather {
+    /// So many samples, over so many seconds.
+    count: u32,
+    seconds: f32,
+    /// What it came to so far.
+    sum: f64,
+    is: Gathered,
+    /// Those that differ, in order.
+    differ: Vec<i32>,
+    /// Which was the first, and what was wrong before that.
+    first: Option<u64>,
+    errors: [u32; 2],
 }
 
 /// Which input the other channel is for the chip (B, eight times as strong), and that every so many-th sample is of
@@ -137,6 +162,13 @@ pub(crate) struct Cell {
     pub tare: f32,
     /// Which one it was, and what it said.
     samples: Vec<(u64, i32)>,
+    /// What it said in the last half of a second, and which of that is the oldest.
+    recent: Vec<i32>,
+    oldest: usize,
+    /// How often it was wrong, and how many may have got lost, all in all and since it began.
+    errors: [u32; 2],
+    late: u32,
+    gathers: Option<Gather>,
     /// It measures both channels in turn.
     both: bool,
     /// The last that the other has said, and whether there is filament.
@@ -158,8 +190,8 @@ pub(crate) struct Stops {
     pub rule: u32,
     /// What is at rest is made out from the first sample.
     pub anew: bool,
-    /// Whether what comes goes through [`eddy::FILTER`] first.
-    pub filters: bool,
+    /// What comes goes through this first.
+    pub filter: Filter,
 }
 
 impl Cell {
@@ -188,6 +220,11 @@ impl Cell {
             sum: (0.0, 0),
             tare: 0.0,
             samples: Vec::with_capacity(WAIT),
+            recent: Vec::new(),
+            oldest: 0,
+            errors: [0; 2],
+            late: 0,
+            gathers: None,
             both: false,
             hall: [None; 3],
             is_there: None,
@@ -196,11 +233,120 @@ impl Cell {
         }
     }
 
-    /// Which input the nozzle's is, and how much stronger the chip makes it.
+    /// Which input the nozzle's is, and how much stronger an HX717 makes it.
     pub fn gain(&self) -> u32 {
         match &self.is {
-            Is::Load(cell) => cell.gain.into(),
+            Is::Load(cell) => match cell.chip {
+                Chip::Hx(_, _, gain) => gain.into(),
+                _ => 0,
+            },
             Is::Coil(_) => 0,
+        }
+    }
+
+    /// What its chip is told before it measures, if that is a load cell's.
+    fn steps(&self) -> &[Step] {
+        match &self.is {
+            Is::Load(cell) => cell.chip.steps(),
+            Is::Coil(_) => &[],
+        }
+    }
+
+    /// Klipper's name for its chip on a board, if that is a load cell's.
+    pub fn chip(&self) -> Option<usize> {
+        match &self.is {
+            Is::Load(cell) => Some(cell.chip.which()),
+            Is::Coil(_) => None,
+        }
+    }
+
+    /// Which of the machine's load cells it is.
+    pub fn number(&self) -> Option<u8> {
+        match &self.is {
+            Is::Load(cell) => Some(cell.which),
+            Is::Coil(_) => None,
+        }
+    }
+
+    /// What it has said of late.
+    pub fn weight(&self) -> Option<Weight> {
+        self.number()?;
+        let len = self.recent.len();
+        if len == 0 {
+            return None;
+        }
+        let all = || self.recent.iter().copied();
+        let sum: f64 = all().map(f64::from).sum();
+        Some(Weight {
+            counts: [
+                (sum / len as f64) as f32,
+                all().min()? as f32,
+                all().max()? as f32,
+            ],
+            rest: self.tare,
+            errors: self.errors.map(|count| count.min(65_535) as u16),
+            hertz: self.hertz(),
+        })
+    }
+
+    /// Has it put down what it says from now on.
+    pub fn gather(&mut self, count: u32, seconds: f32) {
+        self.gathers = Some(Gather {
+            count,
+            seconds,
+            sum: 0.0,
+            is: Gathered {
+                least: i32::MAX,
+                most: i32::MIN,
+                ..Gathered::default()
+            },
+            differ: Vec::new(),
+            first: None,
+            errors: self.errors,
+        });
+    }
+
+    /// What that came to, once there is enough of it.
+    pub fn gathered(&mut self) -> Option<Gathered> {
+        let hertz = self.hertz();
+        let every = self.every() / (self.usual * f64::from(hertz));
+        let now = self.gathers.as_ref()?;
+        let last = now.first? + u64::from(now.is.count.saturating_sub(1));
+        let seconds = (last.max(self.count.saturating_sub(1)) - now.first?) as f64 * every;
+        if now.is.count < now.count.max(1) || seconds < now.seconds.into() {
+            return None;
+        }
+        let now = self.gathers.take()?;
+        let since = |i: usize| self.errors[i] - now.errors[i];
+        Some(Gathered {
+            average: (now.sum / f64::from(now.is.count)) as f32,
+            differ: now.differ.len() as u16,
+            errors: [since(0), since(1)],
+            hertz: [(1.0 / every) as f32, hertz],
+            ..now.is
+        })
+    }
+
+    /// Puts down what it has said.
+    fn keep(&mut self, counts: i32) {
+        let room = (self.hertz() / 2.0) as usize;
+        if self.recent.len() < room.max(1) {
+            self.recent.push(counts);
+        } else {
+            self.recent[self.oldest] = counts;
+            self.oldest = (self.oldest + 1) % self.recent.len();
+        }
+        let Some(now) = &mut self.gathers else { return };
+        now.first.get_or_insert(self.count);
+        now.sum += f64::from(counts);
+        now.is.count += 1;
+        now.is.full += u32::from(!(-FULL..FULL).contains(&counts));
+        now.is.least = now.is.least.min(counts);
+        now.is.most = now.is.most.max(counts);
+        if now.differ.len() < 999
+            && let Err(at) = now.differ.binary_search(&counts)
+        {
+            now.differ.insert(at, counts);
         }
     }
 
@@ -213,16 +359,22 @@ impl Cell {
     /// What the chip of a coil is to be told next. Until it has been told all of it, it cannot
     /// measure.
     pub fn tells(&mut self, now: u64) -> Option<Tells> {
-        let Is::Coil(coil) = &self.is else {
-            return None;
-        };
         if let Some(at) = self.waits {
             if now.saturating_sub(at) > ANSWER {
                 (self.waits, self.told) = (None, 0);
-                self.fails += 1;
+                self.fails = self.fails.saturating_add(1);
             }
             return None;
         }
+        let Is::Coil(coil) = &self.is else {
+            let step = self.steps().get(self.told)?.clone();
+            let answers = step.hears.is_some();
+            match answers {
+                true => self.waits = Some(now),
+                false => self.told += 1,
+            }
+            return Some(Tells::Say(step.says, answers));
+        };
         if let Some((register, _)) = Eddy::who(self.told) {
             self.waits = Some(now);
             return Some(Tells::Ask(register));
@@ -237,20 +389,32 @@ impl Cell {
         if self.waits.take().is_none() {
             return;
         }
+        if let Some(step) = self.steps().get(self.told) {
+            let hears = step.hears.iter().flatten();
+            let is_right = bytes.len() >= step.says.len()
+                && hears
+                    .zip(bytes)
+                    .all(|((mask, is), said)| said & mask == *is);
+            match is_right {
+                true => self.told += 1,
+                false => (self.told, self.fails) = (0, self.fails.saturating_add(1)),
+            }
+            return;
+        }
         let (Some((_, is)), [high, low, ..]) = (Eddy::who(self.told), bytes) else {
             return;
         };
         if u16::from_be_bytes([*high, *low]) == is {
             self.told += 1;
         } else {
-            (self.told, self.fails) = (0, self.fails + 1);
+            (self.told, self.fails) = (0, self.fails.saturating_add(1));
         }
     }
 
     /// Whether its chip has still to be told something.
     fn is_new(&self) -> bool {
         match &self.is {
-            Is::Load(_) => false,
+            Is::Load(cell) => self.told < cell.chip.steps().len(),
             Is::Coil(coil) => self.told < 2 || coil.tells(self.told - 2).is_some(),
         }
     }
@@ -266,7 +430,9 @@ impl Cell {
         if wanted {
             self.wanted = now;
         }
-        let alone = self.is_wanted(now);
+        // One with nothing else to do always says something, for whoever wants to know.
+        let always = is_ready && self.chip().is_some() && self.is.second().is_none();
+        let alone = self.is_wanted(now) || always;
         let both = self.is.second().is_some() && is_ready && !alone;
         let wants = alone || both;
         if wanted && (self.on.is_none() || self.both) && self.fails == 0 {
@@ -281,7 +447,7 @@ impl Cell {
         self.on = wants.then_some(now);
         self.heard = now;
         (self.count, self.next, self.answered, self.exact) = (0, None, 0, None);
-        (self.sum, self.blind) = ((0.0, 0), 0);
+        (self.sum, self.blind, self.late) = ((0.0, 0), 0, 0);
         if !wants {
             // Its chip may have been off by the time it is wanted again.
             self.told = 0;
@@ -307,7 +473,10 @@ impl Cell {
     }
 
     /// It has read so many by now, in messages and bytes.
-    pub fn answers(&mut self, clock: u64, sequence: u16, buffered: u32) {
+    /// Since it began it may have come too late for so many.
+    pub fn answers(&mut self, clock: u64, sequence: u16, [buffered, late]: [u32; 2]) {
+        self.errors[1] += late.saturating_sub(self.late);
+        self.late = late;
         let Some(next) = self.next else { return };
         let ahead = i64::from(sequence.wrapping_sub(next) as i16) * self.each as i64;
         let count = self.count as i64 + ahead + i64::from(buffered) / SAMPLE as i64;
@@ -367,7 +536,9 @@ impl Cell {
     /// When it is to stop, as soon as that is known: how a cell stands at rest, or that a coil
     /// measures. `taps` by how much less fast a coil is to swing in a second, in Hz, as the nozzle
     /// pushes, or zero to stop at a certain height.
-    pub fn stops(&mut self, taps: f32) -> Option<Stops> {
+    /// `press` is `Heeds::press`.
+    pub fn stops(&mut self, taps: f32, press: [f32; 3]) -> Option<Stops> {
+        let or = |i: usize, usual: f32| if press[i] > 0.0 { press[i] } else { usual };
         let cell = match &self.is {
             Is::Load(cell) => cell,
             Is::Coil(coil) => {
@@ -385,7 +556,7 @@ impl Cell {
                         force: (1000.0 * taps + 0.5) as i32,
                         rule: 2,
                         anew: true,
-                        filters: true,
+                        filter: eddy::filter(),
                     },
                     false => Stops {
                         offset: 0,
@@ -396,12 +567,12 @@ impl Cell {
                         force: coil.stops(self.warm).unwrap_or(-1),
                         rule: 1,
                         anew: false,
-                        filters: false,
+                        filter: Filter::default(),
                     },
                 });
             }
         };
-        let wanted = libm::ceilf(cell.tare * cell.hertz).max(2.0);
+        let wanted = libm::ceilf(or(2, cell.tare) * cell.hertz).max(2.0);
         if (self.sum.1 as f32) < wanted {
             return None;
         }
@@ -414,18 +585,18 @@ impl Cell {
             .find(|bits| scale * f64::from(1_u32 << bits) < f64::from(i32::MAX));
         let bits = bits.unwrap_or(0);
         let middle = cell.rest.map_or(tare, f64::from);
-        let most = f64::from(cell.limit * cell.per_gram);
+        let most = f64::from(or(1, cell.limit) * cell.per_gram);
         let end = |at: f64| at.clamp(-8_388_607.0, 8_388_606.0) as i32;
         Some(Stops {
             offset: -tare as i32,
             scale: libm::round(scale * f64::from(1_u32 << bits)) as i32,
             bits,
             range: [end(middle - most), end(middle + most)],
-            force: (cell.force * GRAMS) as i32,
+            force: (or(0, cell.force) * GRAMS) as i32,
             // Whichever way it is pushed.
             rule: 0,
             anew: false,
-            filters: false,
+            filter: cell.filter.clone(),
         })
     }
 
@@ -523,11 +694,10 @@ impl Cell {
                 if self.blind < BLIND {
                     continue;
                 }
-                self.fails += 1;
+                self.fails = self.fails.saturating_add(1);
                 (self.on, self.next, self.told) = (None, None, 0);
                 return true;
             }
-            self.blind = 0;
             let marks = counts as u32;
             // What has 24 bits is never more than this.
             let is_wrong = match self.both {
@@ -535,17 +705,27 @@ impl Cell {
                 false => !is_coil && counts.unsigned_abs() > 0x0080_0000,
             };
             if is_wrong {
-                self.fails += 1;
-                (self.on, self.next) = (None, None);
+                self.errors[0] += 1;
+                self.blind += 1;
+                // Klipper has only an HX711 begin anew at once.
+                if self.chip() != Some(0) && self.blind < SILLY {
+                    self.count += 1;
+                    continue;
+                }
+                self.fails = self.fails.saturating_add(1);
+                (self.on, self.next, self.told, self.blind) = (None, None, 0, 0);
                 return true;
             }
-            self.fails = 0;
+            (self.fails, self.blind) = (0, 0);
             if self.both {
                 counts = counts << 8 >> 8;
                 match () {
                     () if self.count < SETTLES || marks & STALE != 0 => {}
                     () if marks & OF_SECOND != 0 => self.hears_second(counts),
-                    () => self.pushes(counts),
+                    () => {
+                        self.keep(counts);
+                        self.pushes(counts);
+                    }
                 }
                 self.count += 1;
                 continue;
@@ -553,6 +733,9 @@ impl Cell {
             if self.is.second().is_some() && self.count < SETTLES {
                 self.count += 1;
                 continue;
+            }
+            if !is_coil {
+                self.keep(counts);
             }
             if let (Some(begins), Some(rest)) = (begins, self.rest)
                 && begins + self.count as f64 * every > rest
@@ -580,9 +763,9 @@ mod tests {
             inverted: false,
         };
         let is = wiring::Cell {
-            data: pin("P0"),
-            clock: pin("P1"),
-            gain: 1,
+            which: 0,
+            chip: crate::scale::Chip::Hx(pin("P0"), pin("P1"), 1),
+            filter: Filter::default(),
             hertz: 320.0,
             per_gram: 50.0,
             force: 75.0,
@@ -618,7 +801,7 @@ mod tests {
             if cell.asks(now) {
                 let count = libm::floor((clock as f64 - from) / every) as u64 + 1;
                 let (sequence, rest) = (count / 12, count % 12);
-                cell.answers(clock, sequence as u16, 4 * rest as u32);
+                cell.answers(clock, sequence as u16, [4 * rest as u32, 0]);
             }
             // As the board stops, that is known to the tick.
             if ms == 2000 {
@@ -632,12 +815,12 @@ mod tests {
             }
         }
         assert!(worst < 0.000_3, "{worst}");
-        let stops = cell.stops(0.0).unwrap();
+        let stops = cell.stops(0.0, [0.0; 3]).unwrap();
         // A push of 75 g there is where it stops, as Klipper's board works that out.
         let grams = |counts: i64| (counts * i64::from(stops.scale)) >> stops.bits;
         assert!(grams(74 * 50) < stops.force.into() && grams(76 * 50) >= stops.force.into());
         assert!((stops.range[1] + stops.offset - 100_000).abs() < 2);
-        assert!(cell.stops(0.0).is_none());
+        assert!(cell.stops(0.0, [0.0; 3]).is_none());
     }
 
     #[test]
@@ -683,7 +866,7 @@ mod tests {
         // It is below zero, and does not change. The very first says nothing yet.
         says(&mut cell, [-400_000; 2], 39_000);
         says(&mut cell, [-400_000; 2], 39_000);
-        cell.answers(1_000_000, 78, 0);
+        cell.answers(1_000_000, 78, [0, 0]);
         assert_eq!(
             (cell.hall(), cell.jumped()),
             (Some((39_000, Some(true))), None)

@@ -24,6 +24,10 @@ pub struct Heeds {
     pub taps: f32,
     /// How warm it is does not matter: `TEMPERATURE_PROBE_ENABLE ENABLE=0`.
     pub is_bare: bool,
+    /// How hard the nozzle is to push a load cell for the motors to stop, how hard is too hard, both
+    /// in grams, and for how long it is made out before how that stands at rest, in seconds: those
+    /// that are to be other than as usual, and zero for the others.
+    pub press: [f32; 3],
 }
 
 /// How the bed is to be felt.
@@ -54,6 +58,8 @@ impl How {
 pub(super) enum Way {
     /// Whatever the probe does.
     Usual,
+    /// The nozzle pushes a load cell: [`Heeds::press`].
+    Press([f32; 3]),
     /// The nozzle touches it, once a coil swings slower by so much for each millimetre, in Hz.
     Tap(f32),
     /// A coil listens from where it goes across, for so many milliseconds.
@@ -379,7 +385,19 @@ impl<const N: usize> Controller<N> {
             }) => most * speed.unwrap_or(5.0),
             _ => 0.0,
         };
+        let press = match self.leveling {
+            Some(Leveling {
+                how:
+                    How {
+                        way: Way::Press(press),
+                        ..
+                    },
+                ..
+            }) => press,
+            _ => [0.0; 3],
+        };
         Heeds {
+            press,
             taps,
             is_bare: self.is_bare,
         }
@@ -390,8 +408,12 @@ impl<const N: usize> Controller<N> {
         self.leveling.is_some() && self.has_coil()
     }
 
-    /// Whether the bed is felt by a coil of which nobody has found out yet what it does.
+    /// Whether the bed is felt by a coil or a load cell of which nobody has found out yet what it
+    /// does.
     pub(super) fn is_blind(&self) -> bool {
+        if self.profile.probe.is_some_and(|probe| !probe.is_known) {
+            return true;
+        }
         let eddy = self.profile.probe.and_then(|probe| probe.eddy);
         eddy.is_some_and(|eddy| !eddy.is_known)
     }

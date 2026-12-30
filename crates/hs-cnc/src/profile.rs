@@ -2,9 +2,9 @@
 
 use crate::motor::Rows;
 use crate::{
-    Air, BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FAN_NUMBERS, FanConfig, Feeder,
-    Gantry, HEATERS, HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS,
-    Shakes, Skew, Swelling, Twist,
+    Air, BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FAN_NUMBERS, FEELERS,
+    FanConfig, Feeder, Gantry, HEATERS, HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan,
+    SCREWS, SKEWS, Shakes, Skew, Swelling, Twist,
 };
 use hs_motion::{EngineConfig, Shaper};
 
@@ -114,6 +114,9 @@ pub struct Probe {
     /// stops by itself then. If it has no [`Self::eddy`] it is a load cell that the nozzle itself
     /// pushes, and where that touched is made out from how that eases as it goes up again.
     pub weighs: bool,
+    /// Of a load cell: whether it was found out what it counts for a gram, and at rest. Until then
+    /// nobody knows how hard the nozzle is pushed.
+    pub is_known: bool,
     /// It measures how high it is over the metal of the bed, without touching it.
     pub eddy: Option<Eddy>,
 }
@@ -247,6 +250,8 @@ pub struct More {
     pub hushes: Option<[u8; 2]>,
     /// Sensors that are made of others: `temperature_combined`.
     pub combined: [Option<Combined>; COMBINED],
+    /// What measures how thick filament is.
+    pub gauge: Option<Gauge>,
 }
 
 impl More {
@@ -280,6 +285,7 @@ impl More {
         twists: [None; 2],
         hushes: None,
         combined: [None; COMBINED],
+        gauge: None,
     };
 }
 
@@ -311,6 +317,51 @@ pub enum FilamentSensor {
     /// A wheel that filament turns as it goes by, and whose pin changes at least once in so
     /// many millimetres of it: Klipper's `[filament_motion_sensor]`.
     Wheel(f32),
+    /// What measures how thick it is says so: [`More::gauge`].
+    Thickness,
+}
+
+/// Something else that feels filament.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Feeler {
+    /// What it is.
+    pub kind: FilamentSensor,
+    /// Its pin, if it is one of [`SPARE_PINS`](crate::SPARE_PINS), and whether that is connected to
+    /// ground while there is filament.
+    pub pin: (Option<u8>, bool),
+    /// Whether a print comes to a pause if there is none: `pause_on_runout`.
+    pub pauses: bool,
+}
+
+/// What measures how thick filament is: `[hall_filament_width_sensor]` or
+/// `[tsl1401cl_filament_width_sensor]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gauge {
+    /// Its pins, of [`SENSE_PINS`](crate::SENSE_PINS), if they are there.
+    pub pins: [Option<u8>; 2],
+    /// What both say together with filament of so many millimetres, twice. `None` for the
+    /// second of the two kinds, whose one pin says it.
+    pub known: Option<[(f64, f64); 2]>,
+    /// How thick it is meant to be, in millimetres.
+    pub usual: f64,
+    /// How far it is from there to the nozzle.
+    pub delay: f32,
+    /// What is off by more is not true.
+    pub most: f64,
+    /// What is thinner or thicker is none.
+    pub range: [f64; 2],
+    /// How far apart it is measured.
+    pub every: f32,
+    /// Whether it is switched on at first, whether more or less is pushed for that, whether each
+    /// measurement is said, and whether what is measured now counts until the first has got to the
+    /// nozzle.
+    pub is_on: bool,
+    /// See [`Self::is_on`].
+    pub pushes: bool,
+    /// See [`Self::is_on`].
+    pub tells: bool,
+    /// See [`Self::is_on`].
+    pub now_while_waiting: bool,
 }
 
 /// What makes a laser's light.
@@ -448,6 +499,10 @@ pub struct Profile {
     pub turns: bool,
     /// What says whether there is filament.
     pub sensor: FilamentSensor,
+    /// Whether a print comes to a pause if that says that there is none.
+    pub pauses: bool,
+    /// What else does.
+    pub feelers: [Option<Feeler>; FEELERS],
     /// What the shapers in `engine` are made from, if a job may change them.
     pub shaping: Option<[Shaping; 3]>,
     /// What `G10` and `G11` do, if anything.
@@ -499,6 +554,7 @@ impl Profile {
         let motors = self.motors.iter().map(|m| m.and_then(|m| m.switch));
         let mut all = motors
             .chain(self.buttons)
+            .chain(self.feelers.map(|feeler| feeler.map(|it| it.pin)))
             .map(|one| one.is_some_and(|(_, closes)| closes));
         core::array::from_fn(|_| all.next().unwrap_or(false))
     }

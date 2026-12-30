@@ -2,6 +2,7 @@
 
 mod crash;
 mod eddy;
+mod feel;
 mod motors;
 
 use self::motors::{Adjust, GcodeAxis, Manual, Riders, Rides, Train};
@@ -17,9 +18,10 @@ use crate::shake::{Shake, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
     Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, CUT, Colour, DOOR, Driven, EXTRAS,
-    EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, Fan, Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault,
-    Heater, Hot, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile,
-    Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, UNKNOWN, What, command,
+    EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, FEELERS, Fan, Feeds, FilamentSensor, Got, HEAT_STEP,
+    HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED, Probe,
+    Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, UNKNOWN,
+    Want, Weather, Weight, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -34,6 +36,7 @@ mod weigh;
 pub use crash::{CRASHES, TAPS, TOUCHES};
 pub use eddy::{Heeds, Tapped};
 use eddy::{How, Way};
+pub use feel::Thickness;
 
 use shake::Shaky;
 
@@ -346,6 +349,8 @@ pub enum Told {
     Heard([f32; 3]),
     /// What the last touch of the nozzle came to that such a coil has felt.
     Tapped(Tapped),
+    /// What a board has said that was asked something: [`Want`].
+    Got(Got),
     /// An errand came to nothing.
     Failed(Trouble),
 }
@@ -522,6 +527,8 @@ pub struct Inputs {
     pub no_filament: bool,
     /// The pin of a wheel that filament turns, whichever way round.
     pub wheel: bool,
+    /// The same of [`Profile::feelers`]: whether there is filament, or what a wheel's pin is at.
+    pub feels: [bool; FEELERS],
     /// Whether a laser's lid is open, as far as anybody knows.
     pub open: bool,
     /// Whether a laser is without cooling.
@@ -592,6 +599,8 @@ pub struct Outputs {
     pub coolant: bool,
     /// Where the probe's pin should be, if there is one to move: out, or in.
     pub probe_out: Option<bool>,
+    /// Whether there is a job.
+    pub busy: bool,
 }
 
 /// How things stand.
@@ -701,6 +710,13 @@ pub struct Status {
     pub filament: Option<bool>,
     /// How often a wheel that filament turns has said that it moves, if there is one.
     pub wheel: Option<u32>,
+    /// Which of all that feels filament does so, as bits: the first lowest, then
+    /// [`Profile::feelers`]. And which of them do not count: `SET_FILAMENT_SENSOR`.
+    pub feels: u8,
+    /// See [`Self::feels`].
+    pub unwatched: u8,
+    /// How thick it is, if anything measures that.
+    pub thick: Thickness,
     /// Whether anything moves.
     pub moving: bool,
     /// Whether the switches of X, Y and Z are pressed.
@@ -790,6 +806,9 @@ impl Status {
             cut: false,
             filament: None,
             wheel: None,
+            feels: u8::MAX,
+            unwatched: 0,
+            thick: Thickness::default(),
             moving: false,
             pressed: [false; 3],
             felt: false,
@@ -847,6 +866,8 @@ enum Then {
     Probe(usize, f32, f32),
     /// Says what the last touch came to.
     Tapped,
+    /// Has a board find out something.
+    Asks(Want),
     /// Feels the bed for something.
     Feel(Purpose, How),
     /// Until all of the bed is as warm as its sensor says.
@@ -942,6 +963,8 @@ enum Hold {
     Probe,
     /// A heater finds out its settings.
     Tune(usize),
+    /// A board finds out something, since then.
+    Asks(Want, u32),
 }
 
 /// A move of the job that waits for what comes before it.
@@ -1406,16 +1429,28 @@ pub struct Space<const N: usize> {
     motion: hs_motion::Space<N>,
     fed: [u8; FED],
     text: [u8; LINES],
-    at: [f32; weigh::PLACES],
-    felt: [(f32, f32); weigh::SAMPLES],
-    heard: [eddy::Heard; eddy::HEARD],
 }
 
+/// How much room [`Rooms::and`] wants for each of the parts of [`Notes`].
+#[cfg(feature = "lent")]
+pub const NOTES: [usize; 3] = [weigh::PLACES, weigh::SAMPLES, eddy::HEARD];
+/// Room for what is noted while the nozzle feels the bed, which has time.
+#[cfg(feature = "lent")]
+pub type Notes = (Room<f32>, Room<(f32, f32)>, Room<(u32, f32, f32)>);
+
+#[cfg(feature = "lent")]
 impl Rooms {
-    /// The same with room for motors that go by themselves.
-    pub fn and(self, owns: hs_motion::Owns) -> Self {
+    /// The same with room for motors that go by themselves, and for feeling the bed.
+    pub fn and(self, owns: hs_motion::Owns, (at, felt, heard): Notes) -> Self {
+        assert!(
+            [at.len(), felt.len(), heard.len()] == NOTES,
+            "that is no room"
+        );
         Self {
             motion: self.motion.and(owns),
+            at,
+            felt,
+            heard,
             ..self
         }
     }
@@ -1428,20 +1463,17 @@ impl<const N: usize> Space<N> {
         motion: hs_motion::Space::NEW,
         fed: [0; FED],
         text: [0; LINES],
-        at: [0.0; weigh::PLACES],
-        felt: [(0.0, 0.0); weigh::SAMPLES],
-        heard: [(0, 0.0, 0.0); eddy::HEARD],
     };
 
-    /// Lends it all.
+    /// Lends it all. There is still to come what [`Rooms::and`] adds.
     pub fn lend(&'static mut self) -> Rooms {
         Rooms {
             motion: self.motion.lend(),
             fed: &mut self.fed,
             text: &mut self.text,
-            at: &mut self.at,
-            felt: &mut self.felt,
-            heard: &mut self.heard,
+            at: &mut [],
+            felt: &mut [],
+            heard: &mut [],
         }
     }
 }
@@ -1602,7 +1634,9 @@ macro_rules! switched_on {
         used_before: 0.0,
         seen: true,
         gone: 0,
-        watched: true,
+        unwatched: 0,
+        felts: [feel::Felt::NEW; FEELERS],
+        thick: feel::Thick::new($profile.more.gauge.as_ref()),
         wheel: (false, 0, 0),
         due: None,
         was: [0; AXES],
@@ -1615,6 +1649,9 @@ macro_rules! switched_on {
         fans: [Fan::new($profile.fan), Fan::new($profile.nozzle_fan.fan)],
         moments: 0,
         paused: 0,
+        airs: [(0, Weather::default()); 4],
+        weights: [Weight::NONE; SCALES],
+        got: None,
         loose: false,
         changes: [(0, Change::Fan(0.0)); CHANGES],
         changes_waiting: 0,
@@ -1863,7 +1900,10 @@ pub struct Controller<const N: usize> {
     /// ticks it has not, and whether that matters to this job.
     seen: bool,
     gone: u8,
-    watched: bool,
+    /// Which of what feels filament does not count, as bits: [`Self::watches`].
+    unwatched: u8,
+    felts: [feel::Felt; FEELERS],
+    thick: feel::Thick,
     /// The wheel's pin, how often it has changed, and how far the filament was meant to be
     /// then.
     wheel: (bool, u32, i64),
@@ -1889,6 +1929,12 @@ pub struct Controller<const N: usize> {
     moments: u32,
     /// What it was when the last pause was over.
     paused: u32,
+    /// See [`Self::hear_air`].
+    airs: [(u8, Weather); 4],
+    /// See [`Self::hear_scale`].
+    weights: [Weight; SCALES],
+    /// See [`Self::gets`].
+    got: Option<Got>,
     /// Whether the motors have been let go of since they moved last.
     loose: bool,
     changes: [(u32, Change); CHANGES],
@@ -2092,9 +2138,11 @@ impl<const N: usize> Controller<N> {
             used: e - self.used_before,
             fed: e,
             cut: self.is_cut(),
-            filament: (self.profile.sensor == FilamentSensor::Switch)
-                .then_some(self.gone < GONE_FOR),
+            filament: self.has_filament(),
             wheel: matches!(self.profile.sensor, FilamentSensor::Wheel(_)).then_some(self.wheel.1),
+            feels: self.feelers(),
+            unwatched: self.unwatched,
+            thick: self.thick.says(self.modes.flow),
             moving: !self.engine.is_still(),
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
@@ -2280,7 +2328,7 @@ impl<const N: usize> Controller<N> {
                 }
             }
             Command::NotWatched => {
-                self.watched = false;
+                self.unwatched = u8::MAX;
                 Ok(())
             }
             Command::BedRests(to) if self.state == State::Idle && !self.job => {
@@ -2999,6 +3047,50 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// For macros: see [`Stands::airs`](crate::Stands).
+    fn airs_known(&self) -> [(u8, Weather); 4] {
+        let which = |at: u8| {
+            let mut all = self.profile.extras.all.iter();
+            all.position(|extra| {
+                let of = extra.as_ref().map(|extra| extra.what);
+                matches!(of, Some(What::Sensor(of, _) | What::Heater(of, _)) if of == at)
+                    || matches!(of, Some(What::Fan(.., crate::Rule::Cools(by))) if by.sensor == at)
+            })
+        };
+        self.airs.map(|(at, air)| match which(at) {
+            Some(which) if air.is_known() => (which as u8, air),
+            _ => (0, Weather::default()),
+        })
+    }
+
+    /// What one of the machine's boards is to find out now. What came of it goes to [`Self::gets`].
+    pub fn question(&self) -> Option<Want> {
+        match self.hold {
+            Some(Hold::Asks(want, _)) if self.got.is_none() => Some(want),
+            _ => None,
+        }
+    }
+
+    /// See [`Self::question`].
+    pub fn gets(&mut self, got: Got) {
+        self.got = Some(got);
+    }
+
+    /// What a load cell has said of late: which of [`scales`](crate::scales) it is.
+    pub fn hear_scale(&mut self, which: u8, weight: Weight) {
+        if let Some(known) = self.weights.get_mut(usize::from(which)) {
+            *known = weight;
+        }
+    }
+
+    /// What one of the sensors knows of the air besides how warm it is.
+    pub fn hear_air(&mut self, sensor: usize, air: Weather) {
+        let is_its = |(at, was): &(u8, Weather)| usize::from(*at) == sensor || !was.is_known();
+        if let Some(i) = self.airs.iter().position(is_its) {
+            self.airs[i] = (sensor as u8, air);
+        }
+    }
+
     /// What the lights in a chain are told next, if anything. To be asked until there is
     /// nothing more, after every [`Self::tick`].
     /// `here`: those of the chain on this chip's own pin, or of all others.
@@ -3140,10 +3232,10 @@ impl<const N: usize> Controller<N> {
         if back <= PULLS {
             self.pull = self.pull.max(back);
         }
-        if let FilamentSensor::Wheel(every) = self.profile.sensor
-            && self.watched
-            && millimetres(at[E] - self.wheel.2) > every
-        {
+        let is_stuck = matches!(self.profile.sensor, FilamentSensor::Wheel(every)
+            if self.watches(0) && self.profile.pauses
+                && millimetres(at[E] - self.wheel.2) > every);
+        if is_stuck || self.feels_stuck(at[E]) {
             // Nothing comes out any more, so there is nothing to wait for.
             return self.pause(Reason::Stuck);
         }
@@ -3205,13 +3297,14 @@ impl<const N: usize> Controller<N> {
             });
         }
         self.driven_anew = 0;
-        self.watched = true;
+        self.unwatched = 0;
         self.odd = self.odd.map(|(times, _)| (times, 0));
         let heaters = self.heaters.iter_mut().flatten();
         heaters.for_each(Heater::forget_glitches);
         self.was = self.engine.place();
         self.furthest = self.was[E];
         self.wheel.2 = self.was[E];
+        self.feels_from(self.was[E]);
         (self.pull, self.laid) = (0.0, None);
         self.job = true;
         self.feeds = [self.feeds[1], None];
@@ -3736,6 +3829,7 @@ impl<const N: usize> Controller<N> {
         self.was = self.engine.place();
         self.furthest = self.was[E] + units(self.back[1]);
         self.wheel.2 = self.furthest;
+        self.feels_from(self.furthest);
         self.state = State::Running;
         true
     }
@@ -4023,6 +4117,14 @@ impl<const N: usize> Controller<N> {
                 }
                 self.hold = None;
             }
+            Some(Hold::Asks(want, since)) => {
+                let got = self.got.take();
+                if got.is_none() && self.now.wrapping_sub(since) < want.takes() {
+                    return false;
+                }
+                self.tell(Told::Got(got.unwrap_or_default()));
+                self.hold = None;
+            }
             None => {}
         }
         if self.force.is_some() {
@@ -4186,6 +4288,10 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shake(axes, how) => self.shake(axes, how),
             Then::Force(force) => self.force = Some(force),
+            Then::Asks(want) => {
+                self.got = None;
+                self.hold = Some(Hold::Asks(want, self.now));
+            }
             Then::Tapped => self.tell(Told::Tapped(self.tapped)),
             Then::Go(to, speed) => {
                 if let Err(trouble) = self.go_by_hand(to, speed) {
@@ -4658,6 +4764,8 @@ impl<const N: usize> Controller<N> {
         let limits = &self.profile.engine.limits;
         Stands {
             axes: self.gcode_axes(),
+            airs: self.airs_known(),
+            weights: self.weights,
             object: self.bend.here(),
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
             told: self.told,
@@ -4696,9 +4804,10 @@ impl<const N: usize> Controller<N> {
             len: self.len,
             seconds: self.now.wrapping_sub(self.began) as f32 / 1000.0,
             used: used as f32,
-            filament: (self.profile.sensor == FilamentSensor::Switch)
-                .then_some(self.gone < GONE_FOR),
-            watched: self.watched,
+            filament: self.has_filament(),
+            feels: self.feelers(),
+            unwatched: self.unwatched,
+            thick: self.thick.says(self.modes.flow),
             hall: self.hall,
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
@@ -4909,8 +5018,22 @@ impl<const N: usize> Controller<N> {
             }
             b"SET_FILAMENT_SENSOR" => {
                 sound()?;
-                self.watched = number("ENABLE")?.is_none_or(|is| is != 0.0);
+                let which = within("WHICH", 0.0..=FEELERS as f32)?.unwrap_or(0.0) as u8;
+                let is = number("ENABLE")?.is_none_or(|is| is != 0.0);
+                self.unwatched = self.unwatched & !(1 << which) | u8::from(!is) << which;
             }
+            b"ENABLE_FILAMENT_WIDTH_SENSOR" | b"DISABLE_FILAMENT_WIDTH_SENSOR"
+                if self.profile.more.gauge.is_some() =>
+            {
+                let is_on = name.starts_with(b"ENABLE");
+                let pushes = number("FLOW_COMPENSATION")?.filter(|_| is_on);
+                let pushes = pushes.map(|is| is != 0.0);
+                self.set_thickness([Some(is_on), pushes, None], false);
+            }
+            b"ENABLE_FILAMENT_WIDTH_LOG" | b"DISABLE_FILAMENT_WIDTH_LOG" => {
+                self.set_thickness([None, None, Some(name.starts_with(b"ENABLE"))], false);
+            }
+            b"RESET_FILAMENT_WIDTH_SENSOR" => self.set_thickness([None; 3], true),
             b"SET_RETRACTION" => {
                 let Some(now) = self.modes.retraction else {
                     return Ok(());
@@ -5140,6 +5263,14 @@ impl<const N: usize> Controller<N> {
                 self.is_bare = is == 0.0;
             }
             b"TELL_TAP" => self.after(Then::Tapped),
+            b"ASK_BOARD" => {
+                let mut all = [0.0; 4];
+                for (is, key) in all.iter_mut().zip(["KIND", "A", "B", "C"]) {
+                    *is = number(key)?.unwrap_or(0.0);
+                }
+                let want = Want::read(all).ok_or(Trouble::CannotDo)?;
+                self.after(Then::Asks(want));
+            }
             // For a coil of which nobody knows yet what it does, and which Z would home by.
             b"TAKE_HEIGHT" if self.has_coil() => {
                 let is = within("KNOWN", 0.0..=1.0)?.ok_or(Trouble::CannotDo)? > 0.0;
@@ -8037,6 +8168,7 @@ impl<const N: usize> Controller<N> {
                 homes: false,
                 samples: Samples::USUAL,
                 weighs: false,
+                is_known: true,
                 eddy: None,
             }),
             _ => self.profile.probe,
@@ -8801,6 +8933,7 @@ impl<const N: usize> Controller<N> {
         }
         self.stop_at_switch();
         self.seen |= !inputs.no_filament;
+        self.feels(inputs.feels, self.engine.place());
         self.hall = inputs.hall;
         self.see_to_jumps(inputs.jumped);
         if self.wheel.0 != inputs.wheel {
@@ -8961,7 +9094,10 @@ impl<const N: usize> Controller<N> {
     /// machine's own that its motors are on stop them by themselves then, and say so in
     /// [`Inputs::armed`] once that is so, and once it no longer is.
     pub fn arms(&self) -> Option<u8> {
-        self.arms
+        match self.hold {
+            Some(Hold::Asks(Want::Tap(_), _)) if self.got.is_none() => Some(TOUCHES),
+            _ => self.arms,
+        }
     }
 
     /// The motors that somebody has switched off by themselves, `SET_STEPPER_ENABLE`, and that
@@ -9022,14 +9158,11 @@ impl<const N: usize> Controller<N> {
             true => 0,
             false => self.gone.saturating_add(1),
         };
-        if self.gone >= GONE_FOR
-            && self.profile.sensor == FilamentSensor::Switch
-            && self.watched
-            && self.tool == Kind::Printer
-            && self.state == State::Running
-        {
+        let is_none = self.feels_none();
+        if is_none && self.tool == Kind::Printer && self.state == State::Running {
             self.pause_soon(Reason::RanOut);
         }
+        self.see_to_thickness();
         let looked = self.look_in == 0;
         if looked {
             self.look_in = LOOK_EVERY;
@@ -9146,6 +9279,7 @@ impl<const N: usize> Controller<N> {
             spindle: self.spindle,
             coolant: self.coolant,
             probe_out: self.pin.map(|(out, _)| out),
+            busy: self.job,
         }
     }
 
@@ -9387,6 +9521,15 @@ fn how_often(probe: &Probe, words: &Words<'_>) -> Result<How, Trouble> {
                     ..Samples::USUAL
                 })
             });
+        }
+        None if probe.weighs => {
+            let press = [
+                within("TRIGGER_FORCE", 10.0..=250.0)?,
+                within("FORCE_SAFETY_LIMIT", 100.0..=10_000.0)?,
+                within("TARE_TIME", 0.01..=1.0)?,
+            ];
+            let press = press.map(Option::unwrap_or_default);
+            (Way::Press(press), probe.samples)
         }
         _ => (Way::Usual, probe.samples),
     };

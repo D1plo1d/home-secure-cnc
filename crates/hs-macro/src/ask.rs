@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Commands that want to know something that only one of the machine's boards can say. The job
+//! waits for that (`hs_cnc::Want`), and then it is said to people.
+
+use alloc::format;
+use hs_cnc::{Stands, Want};
+
+use crate::Macros;
+use crate::scale::Weighs;
+use crate::value::Error;
+
+/// What becomes of the answer.
+#[derive(Clone, Debug)]
+pub(crate) enum Asks {
+    /// What this load cell weighs.
+    Weighs(usize, Weighs),
+    /// Somebody taps it so many times more, of so many, within so many seconds each.
+    Taps(u8, u8, f32),
+}
+
+impl Macros {
+    /// Has a board find out something next. [`Self::has_heard`] goes on from there.
+    pub(crate) fn asks(&mut self, want: Want, then: Asks) {
+        let [kind, a, b, c] = want.numbers();
+        self.asks = Some(then);
+        self.then(format!("ASK_BOARD KIND={kind} A={a} B={b} C={c}\nASKED"));
+    }
+
+    /// The same, once the lines are over that come next now.
+    pub(crate) fn asks_after(&mut self, want: Want, then: Asks) {
+        let last = self.levels.pop();
+        self.asks(want, then);
+        self.levels.extend(last);
+    }
+
+    /// The board has answered, or nobody has.
+    pub(crate) fn has_heard(&mut self, stands: &Stands) -> Result<(), Error> {
+        match self.asks.take() {
+            None => Ok(()),
+            Some(Asks::Weighs(which, what)) => self.has_weighed(which, what, stands),
+            Some(Asks::Taps(left, all, long)) => self.has_tapped([left, all], long, stands),
+        }
+    }
+}

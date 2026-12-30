@@ -72,6 +72,10 @@ pub struct Power {
     most: f64,
     /// How far a 256th of a whole step goes, in millimetres.
     part: f64,
+    /// `idle_current_percent` of a TMC2660, which knows of no other power while it holds, as a
+    /// share; and whether that is what it gives now.
+    idle: f64,
+    idles: bool,
 }
 
 impl Registers {
@@ -110,6 +114,19 @@ impl Registers {
         out
     }
 
+    /// Nothing has moved for a while, or something does again. Hands back which registers are
+    /// others then.
+    pub fn idles(&mut self, idles: bool) -> Vec<(u8, u32)> {
+        let mut out = Vec::new();
+        if self.power.idle < 1.0 && self.power.idles != idles {
+            self.power.idles = idles;
+            for (name, value) in self.amperes() {
+                self.put(name, value, &mut out);
+            }
+        }
+        out
+    }
+
     /// The fields that say how much it gives its motor.
     fn amperes(&self) -> Vec<(&'static str, u32)> {
         let Power {
@@ -134,7 +151,12 @@ impl Registers {
                 ])
             }
             "tmc2660" => {
-                let (fine, run) = short_current(sense, run);
+                let part = if self.power.idles {
+                    self.power.idle
+                } else {
+                    1.0
+                };
+                let (fine, run) = short_current(sense, run * part);
                 Vec::from([("cs", run as u32), ("vsense", fine.into())])
             }
             _ => {
@@ -447,6 +469,10 @@ pub fn read(
         Ok(value.unwrap_or(usual))
     };
     let (run, hold) = (exact("run_current", 0.0)?, exact("hold_current", most)?);
+    let idle = match known {
+        "tmc2660" => or("idle_current_percent", 100.0, 0.0..=100.0)?,
+        _ => 100.0,
+    };
     // The registers get their first in this order.
     let put = |fields: &mut Fields, run: i32, hold: i32| {
         fields.set("ihold", hold as u32);
@@ -605,6 +631,8 @@ pub fn read(
             hold,
             most,
             part,
+            idle: f64::from(idle) / 100.0,
+            idles: false,
         },
     })
 }

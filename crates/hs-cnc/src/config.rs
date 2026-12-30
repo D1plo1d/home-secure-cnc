@@ -30,11 +30,12 @@ use crate::extra::{
 };
 use crate::{
     Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, CUT, Carriages, Combined, Control, Cooling, DOOR,
-    Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FIRST_SWITCHES, FanConfig, Feeder,
-    FilamentSensor, Filter, Gantry, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS, Laser,
-    MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Ohms, Order, PRESSED, Pin, Presses, Probe,
-    Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
-    Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist, Verify, What, Words,
+    Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FEELERS, FIRST_SWITCHES, FanConfig,
+    Feeder, Feeler, FilamentSensor, Filter, Gantry, Gauge, HEATERS, HeaterConfig, HomeConfig, Kind,
+    LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Ohms, Order, PRESSED, Pin,
+    Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME,
+    SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist,
+    Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -815,6 +816,13 @@ impl Settings {
                 laser: laser.map(|(_, laser)| laser),
                 turns,
                 sensor: filament.0,
+                pauses: feelers(config)
+                    .next()
+                    .is_none_or(|name| pauses(config, name)),
+                feelers: match prints {
+                    true => more_feelers(config, &mut taken)?,
+                    false => [None; FEELERS],
+                },
                 shaping: config.has("input_shaper").then_some(shaping),
                 retraction: retraction(config)?,
                 filament_turn: match prints && !config.is_unmeasured("turn-e") {
@@ -882,6 +890,7 @@ impl Settings {
         wired(config, heaters, sensors)?;
         *rest = More {
             swelling: swelling(config, things)?,
+            gauge: gauge(config)?,
             air: air(config, things)?,
             numbers: numbers(config, things)?,
             sure: sure(config),
@@ -1101,6 +1110,24 @@ pub const HALL_SAYS: core::ops::RangeInclusive<i32> = 2000..=2_000_000;
 /// See [`HALL`].
 pub const STUCK: &str = "estall_detect";
 
+/// The sections of a machine's load cells: `[load_cell_probe]`, `[load_cell]` and
+/// `[load_cell name]`.
+pub fn scales<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a> {
+    config.sections().filter(|name| {
+        let kind = name.split_ascii_whitespace().next();
+        *name == LOAD_CELL || kind == Some("load_cell")
+    })
+}
+
+/// The setting of such a section that says on which pin its chip has something new.
+pub fn scale_pin(config: &Config<'_>, section: &str) -> &'static str {
+    let is = config.get(section, "sensor_type").unwrap_or("").trim();
+    match is.starts_with("ads") {
+        true => "data_ready_pin",
+        false => "dout_pin",
+    }
+}
+
 /// Klipper's section for a probe that measures eddy currents in the bed.
 pub const EDDY: &str = "probe_eddy_current";
 
@@ -1151,6 +1178,7 @@ fn eddy_probe(config: &Config<'_>, section: &str, homes: bool) -> Result<Probe, 
         homes,
         samples: samples(config, section, EDDY)?,
         weighs: true,
+        is_known: true,
         eddy: Some(Eddy {
             is_known: seen[0] <= height && height < seen[1],
             threshold: or("tap_threshold", 0.0, 0.0..=1e9)?,
@@ -1182,10 +1210,11 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
         ("smart_effector", false, "pin")
     } else if config.has(LOAD_CELL) {
         // Only a board that it is wired to can stop in time.
-        let pin = config.get(LOAD_CELL, "dout_pin");
+        let key = scale_pin(config, LOAD_CELL);
+        let pin = config.get(LOAD_CELL, key);
         match pin.is_some_and(|pin| config.is_on_board(pin)) {
-            true => (LOAD_CELL, false, "dout_pin"),
-            false => return Err(wrong(LOAD_CELL, "dout_pin", Why::Unsupported)),
+            true => (LOAD_CELL, false, key),
+            false => return Err(wrong(LOAD_CELL, key, Why::Unsupported)),
         }
     } else if homes {
         return Err(wrong("probe", "z_offset", Why::Missing));
@@ -1205,6 +1234,10 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
         homes,
         samples: samples(config, section, section)?,
         weighs: section == LOAD_CELL,
+        is_known: section != LOAD_CELL
+            || config.get(section, "counts_per_gram").is_some()
+                && (config.get(section, "reference_tare_counts").is_some()
+                    || config.is_yes(section, "force_safety_limit_from_tare")),
         eddy: None,
     };
     Ok(Some((probe, is_reversed(config.get(section, key)))))
@@ -2090,19 +2123,12 @@ fn wired(
             );
         }
     } else if config.has(LOAD_CELL) {
-        config.found(weighs, LOAD_CELL, "dout_pin");
+        config.found(weighs, LOAD_CELL, scale_pin(config, LOAD_CELL));
     }
     if config.has("z_offset_calibration") {
         config.found(Does::Feels(PRESSED), "probe_pressure", "pin");
     }
-    let filament = config.sections().find(|name| {
-        let kind = name.split_ascii_whitespace().next();
-        matches!(
-            kind,
-            Some("filament_switch_sensor" | "filament_motion_sensor")
-        )
-    });
-    if let Some(section) = filament {
+    if let Some(section) = feelers(config).next() {
         config.found(Does::Feels(4), section, "switch_pin");
     }
     for section in extra_sections(config.0) {
@@ -2940,23 +2966,51 @@ fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<Stepp
     ))
 }
 
+const SWITCH: &str = "filament_switch_sensor";
+const WHEEL: &str = "filament_motion_sensor";
+/// Klipper's sections for what measures how thick filament is. The second only does that.
+const GAUGES: [&str; 2] = [
+    "hall_filament_width_sensor",
+    "tsl1401cl_filament_width_sensor",
+];
+
+/// The sections of all that feels filament, the one that comes first in the order in which they are
+/// numbered: `SET_FILAMENT_SENSOR` and [`Status::feels`](crate::Status).
+pub fn feelers<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a> {
+    let is = |name: &&str| {
+        let kind = name.split_ascii_whitespace().next();
+        kind == Some(SWITCH) || kind == Some(WHEEL)
+    };
+    let gauge = config.sections().filter(|name| *name == GAUGES[0]);
+    config.sections().filter(is).chain(gauge)
+}
+
+/// Whether a print comes to a pause if this says that there is no filament.
+fn pauses(config: &Config<'_>, section: &str) -> bool {
+    config.get(section, "pause_on_runout").is_none() || config.is_yes(section, "pause_on_runout")
+}
+
 /// What says whether there is filament, and whether that connects its pin to ground while
 /// there is. Klipper lets people give these any name.
 fn filament(config: &Config<'_>) -> Result<(FilamentSensor, bool), Wrong> {
-    const SWITCH: &str = "filament_switch_sensor";
-    const WHEEL: &str = "filament_motion_sensor";
-    let find = |section: &str| {
-        let mut names = config.0.lines().filter_map(heading);
-        names.find(|name| name.split_ascii_whitespace().next() == Some(section))
-    };
-    let hall = || find(HALL).is_some_and(|name| config.hall(name).is_some());
-    let (name, section) = match (find(SWITCH), find(WHEEL)) {
-        (None, None) if hall() => return Ok((FilamentSensor::Switch, false)),
-        (None, None) => return Ok((FilamentSensor::None, false)),
-        (Some(name), None) => (name, SWITCH),
-        (None, Some(name)) => (name, WHEEL),
-        // One pin is for this.
-        (Some(_), Some(_)) => return Err(wrong(WHEEL, "switch_pin", Why::Unsupported)),
+    let hall = config
+        .sections()
+        .find(|name| name.split_ascii_whitespace().next() == Some(HALL));
+    match feelers(config).next() {
+        Some(name) => feeler(config, name),
+        None if hall.is_some_and(|name| config.hall(name).is_some()) => {
+            Ok((FilamentSensor::Switch, false))
+        }
+        None => Ok((FilamentSensor::None, false)),
+    }
+}
+
+/// The same of one of them.
+fn feeler(config: &Config<'_>, name: &str) -> Result<(FilamentSensor, bool), Wrong> {
+    let section = match name.split_ascii_whitespace().next() {
+        Some(SWITCH) => SWITCH,
+        Some(WHEEL) => WHEEL,
+        _ => return Ok((FilamentSensor::Thickness, false)),
     };
     let Some(pin) = config.get(name, "switch_pin") else {
         return Err(wrong(section, "switch_pin", Why::Missing));
@@ -2972,6 +3026,122 @@ fn filament(config: &Config<'_>) -> Result<(FilamentSensor, bool), Wrong> {
         },
     };
     Ok((FilamentSensor::Wheel(every), false))
+}
+
+/// Those that come after the first.
+fn more_feelers(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Feeler>; FEELERS], Wrong> {
+    let mut out = [None; FEELERS];
+    for (i, section) in feelers(config).skip(1).enumerate() {
+        let to = out
+            .get_mut(i)
+            .ok_or(wrong(SWITCH, "switch_pin", Why::Unsupported))?;
+        let (kind, closes) = feeler(config, section)?;
+        let number = match config.get(section, "switch_pin") {
+            Some(pin) if config.is_on_board(pin) => {
+                let at = FIRST_SWITCHES + MORE_MOTORS + BUTTONS + i;
+                config.found(Does::Feels(at as u8), section, "switch_pin");
+                None
+            }
+            Some(pin) => {
+                let number = take_listening(pin, taken);
+                Some(number.map_err(|why| wrong(SWITCH, "switch_pin", why))?)
+            }
+            None => None,
+        };
+        *to = Some(Feeler {
+            kind,
+            pin: (number, closes),
+            pauses: pauses(config, section),
+        });
+    }
+    Ok(out)
+}
+
+/// What measures how thick filament is.
+fn gauge(config: &Config<'_>) -> Result<Option<Gauge>, Wrong> {
+    let Some(kind) = GAUGES.into_iter().find(|name| config.has(name)) else {
+        return Ok(None);
+    };
+    let or = |key, usual, range| config.number_in(kind, kind, key, usual, range);
+    let needs = |key: &'static str| match config.get(kind, key) {
+        Some(_) => or(key, 0.0, 0.0..=1e6),
+        None => Err(wrong(kind, key, Why::Missing)),
+    };
+    let is_hall = kind == GAUGES[0];
+    let keys: &[&'static str] = if is_hall { &["adc1", "adc2"] } else { &["pin"] };
+    let mut pins = [None; 2];
+    for (i, key) in keys.iter().enumerate() {
+        let pin = config
+            .get(kind, key)
+            .ok_or(wrong(kind, key, Why::Missing))?;
+        if config.is_on_board(pin) {
+            config.found(Does::Gauges(i as u8), kind, key);
+            continue;
+        }
+        let bare = pin.trim_start_matches(['^', '~', '!', ' ']);
+        let number = bare.strip_prefix("gpio").and_then(|n| n.parse().ok());
+        let at = SENSE_PINS.iter().position(|pin| Some(*pin) == number);
+        pins[i] = Some(at.ok_or(wrong(kind, key, Why::Unsupported))? as u8);
+        // What says how warm something is needs it for itself.
+        let mut others = config.sections();
+        if others.any(|other| config.get(other, "sensor_pin") == Some(bare)) {
+            return Err(wrong(kind, key, Why::Clash));
+        }
+    }
+    let usual = needs("default_nominal_filament_diameter")?;
+    let most = match config.get(kind, "max_difference") {
+        None if is_hall => 0.2,
+        _ => needs("max_difference")?,
+    };
+    if usual <= 1.0 || most >= usual {
+        return Err(wrong(kind, "max_difference", Why::Clash));
+    }
+    let is = |key, usual| match config.get(kind, key) {
+        None => usual,
+        Some(_) => config.is_yes(kind, key),
+    };
+    let (usual, most) = (round(usual), round(most));
+    let known = [
+        ("Raw_dia1", 9500.0, "Cal_dia1", 1.5),
+        ("Raw_dia2", 10_500.0, "Cal_dia2", 2.0),
+    ];
+    let mut both = [(0.0, 0.0); 2];
+    for (to, (raw, was, thick, mm)) in both.iter_mut().zip(known) {
+        *to = (
+            round(or(raw, was, -1e6..=1e6)?),
+            round(or(thick, mm, 0.0..=10.0)?),
+        );
+    }
+    if both[0].0 == both[1].0 {
+        return Err(wrong(kind, "Raw_dia1", Why::Clash));
+    }
+    Ok(Some(Gauge {
+        pins,
+        known: is_hall.then_some(both),
+        usual,
+        delay: needs("measurement_delay")?,
+        most,
+        range: match is_hall {
+            true => [
+                round(or("min_diameter", 1.0, 0.0..=10.0)?),
+                match config.get(kind, "max_diameter") {
+                    None => usual + most,
+                    Some(_) => round(needs("max_diameter")?),
+                },
+            ],
+            false => [0.5, f64::MAX],
+        },
+        every: or("measurement_interval", 10.0, 0.0..=1000.0)?,
+        is_on: !is_hall || is("enable", false),
+        pushes: is("enable_flow_compensation", true),
+        tells: is("logging", false),
+        now_while_waiting: is("use_current_dia_while_delay", false),
+    }))
+}
+
+/// What somebody has written with a few digits behind the point, as exactly as he meant it.
+fn round(is: f32) -> f64 {
+    libm::rint(f64::from(is) * 1e5) / 1e5
 }
 
 /// How an axis finds its place, and whether its switch closes when pressed.

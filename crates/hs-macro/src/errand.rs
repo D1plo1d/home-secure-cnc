@@ -74,17 +74,6 @@ fn short(text: &str) -> &str {
     &text[..text.floor_char_boundary(LONGEST)]
 }
 
-/// What happens to a machine that its settings may have something to say about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    /// Nobody has used it for a while: `[idle_timeout]`.
-    Idle,
-    /// A print has run out of filament.
-    RanOut,
-    /// There is filament again, while it is not printing.
-    Inserted,
-}
-
 /// The templates of a machine that no job calls.
 pub(crate) fn laters(sections: &[Section]) -> Result<alloc::vec::Vec<Later>, Error> {
     let mut out = alloc::vec::Vec::new();
@@ -128,7 +117,7 @@ pub(crate) fn laters(sections: &[Section]) -> Result<alloc::vec::Vec<Later>, Err
                 "gcode" => section.name == "idle_timeout",
                 "activate_gcode" | "deactivate_gcode" => section.name == "probe",
                 "press_gcode" | "release_gcode" => section.name.starts_with("gcode_button "),
-                _ => is_sensor(&section.name),
+                _ => crate::feel::is_sensor(&section.name),
             };
             if let Some(gcode) = section.get(key).filter(|_| is_it) {
                 parse::template(gcode)
@@ -139,13 +128,7 @@ pub(crate) fn laters(sections: &[Section]) -> Result<alloc::vec::Vec<Later>, Err
     Ok(out)
 }
 
-fn is_sensor(name: &str) -> bool {
-    name.starts_with("filament_switch_sensor ")
-        || name.starts_with("filament_motion_sensor ")
-        || name.starts_with("hx71x_filament_sensor ")
-}
-
-fn milliseconds(seconds: f32) -> u32 {
+pub(crate) fn milliseconds(seconds: f32) -> u32 {
     (seconds * 1000.0).min(1e9) as u32
 }
 
@@ -155,7 +138,7 @@ impl Macros {
         self.wait_for(Errand::Lines(line.to_string()))
     }
 
-    fn wait_for(&mut self, errand: Errand) -> bool {
+    pub(crate) fn wait_for(&mut self, errand: Errand) -> bool {
         let fits = self.waiting.len() < WAITING;
         if fits {
             self.waiting.push_back(errand);
@@ -209,16 +192,6 @@ impl Macros {
             _ => "All that there is: docs/machine.md, G-code".into(),
         };
         self.says.say(&text);
-    }
-
-    /// Whether something that feels filament is called that. The app calls the one that there is
-    /// `filament`, whatever it was called before, and macros go on with that name.
-    pub(crate) fn has_sensor(&self, called: &str) -> bool {
-        let mut all = self.sections.iter().map(|section| &*section.name);
-        all.any(|name| {
-            let own = name.split_once(' ').map_or("", |(_, own)| own.trim());
-            is_sensor(name) && (own == called || own == "filament")
-        })
     }
 
     /// `SET_PRINT_STATS_INFO`.
@@ -287,21 +260,12 @@ impl Macros {
         true
     }
 
-    /// Runs what the settings have for that, if anything.
-    pub fn happens(&mut self, event: Event) {
-        let key = match event {
-            Event::Idle => "gcode",
-            Event::RanOut => "runout_gcode",
-            Event::Inserted => "insert_gcode",
-        };
-        let is_it = |name: &str| match event {
-            Event::Idle => name == "idle_timeout",
-            _ => is_sensor(name),
-        };
-        let mut found = self.sections.iter().filter(|section| is_it(&section.name));
-        let found = found.find_map(|section| Some((section.name.as_str(), section.get(key)?)));
-        if let Some((name, gcode)) = found {
-            let errand = Errand::Template(name.into(), gcode.into());
+    /// Nobody has used it for a while: `[idle_timeout]`.
+    pub fn tires(&mut self) {
+        let mut all = self.sections.iter();
+        let section = all.find(|section| section.name == "idle_timeout");
+        if let Some(gcode) = section.and_then(|section| section.get("gcode")) {
+            let errand = Errand::Template("idle_timeout".into(), gcode.into());
             self.wait_for(errand);
         }
     }

@@ -7,7 +7,10 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::{EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, State, Status, Told};
+use crate::{
+    EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Thickness, Told,
+    Weather, Weight,
+};
 use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
@@ -112,7 +115,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 19] = [
+        let own: [(bool, &[&str]); 21] = [
             // What people are to see.
             (
                 true,
@@ -132,8 +135,21 @@ impl Names {
             (
                 has("filament_switch_sensor ")
                     || has("filament_motion_sensor ")
-                    || has("hx71x_filament_sensor "),
+                    || has("hx71x_filament_sensor ")
+                    || has("hall_filament_width_sensor]"),
                 &["QUERY_FILAMENT_SENSOR", "SET_FILAMENT_SENSOR"],
+            ),
+            (
+                has("hall_filament_width_sensor]") || has("tsl1401cl_filament_width_sensor]"),
+                &[
+                    "QUERY_FILAMENT_WIDTH",
+                    "QUERY_RAW_FILAMENT_WIDTH",
+                    "RESET_FILAMENT_WIDTH_SENSOR",
+                    "ENABLE_FILAMENT_WIDTH_SENSOR",
+                    "DISABLE_FILAMENT_WIDTH_SENSOR",
+                    "ENABLE_FILAMENT_WIDTH_LOG",
+                    "DISABLE_FILAMENT_WIDTH_LOG",
+                ],
             ),
             (
                 has("hx71x_filament_sensor "),
@@ -161,6 +177,18 @@ impl Names {
                     "TEMPERATURE_PROBE_CALIBRATE",
                     "TEMPERATURE_PROBE_NEXT",
                     "TEMPERATURE_PROBE_COMPLETE",
+                ],
+            ),
+            (
+                has("load_cell"),
+                &[
+                    "LOAD_CELL_TARE",
+                    "LOAD_CELL_READ",
+                    "LOAD_CELL_CALIBRATE",
+                    "LOAD_CELL_DIAGNOSTIC",
+                    "LOAD_CELL_TEST_TAP",
+                    "TARE",
+                    "CALIBRATE",
                 ],
             ),
             (has("bed_screws]"), &["BED_SCREWS_ADJUST", "ADJUSTED"]),
@@ -293,8 +321,12 @@ pub struct Stands {
     pub used: f32,
     /// Whether there is filament, if anything says so.
     pub filament: Option<bool>,
-    /// Whether that would stop the job: `SET_FILAMENT_SENSOR`.
-    pub watched: bool,
+    /// See [`Status::feels`](crate::Status).
+    pub feels: u8,
+    /// See [`Status::feels`](crate::Status).
+    pub unwatched: u8,
+    /// How thick filament is, if anything measures that.
+    pub thick: Thickness,
     /// Whether the job has said to pause.
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
@@ -340,6 +372,11 @@ pub struct Stands {
     /// Motors that are axes of G-code besides: their letters, the marks of their sections as
     /// [`Motor::marks`](crate::Motor), and where they are to go.
     pub axes: [Option<(u8, u64, f64)>; hs_motion::LINES],
+    /// What some sensors know of the air besides how warm it is, by which of
+    /// [`Extras::all`](crate::Extras) they are.
+    pub airs: [(u8, Weather); 4],
+    /// What load cells have said of late, by which of [`scales`](crate::scales) they are.
+    pub weights: [Weight; SCALES],
 }
 
 impl Stands {
@@ -383,11 +420,15 @@ impl Stands {
             press: [[0.0; 2]; EXTRUDERS],
             rides: None,
             axes: [None; hs_motion::LINES],
+            airs: [(0, Weather::default()); 4],
+            weights: [Weight::NONE; SCALES],
             pressed: [false; 3],
             pressed_too: 0,
             felt: false,
             limp: 0,
-            watched: true,
+            feels: u8::MAX,
+            unwatched: 0,
+            thick: Thickness::default(),
             swells: ([0.0; 3], false),
             object: None,
             left_out: [None; OUT],
@@ -412,6 +453,7 @@ impl Stands {
         (self.speed, self.extras, self.fan) = (now.speed, now.extras, now.fan);
         (self.homed, self.byte, self.len) = (now.homed, now.at, now.len);
         (self.used, self.filament) = (now.used, now.filament);
+        (self.feels, self.unwatched, self.thick) = (now.feels, now.unwatched, now.thick);
         self.paused = now.job
             && matches!(
                 now.state,

@@ -5,11 +5,10 @@
 use crate::cell::{self, Is, Tells};
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
-use crate::eddy;
 use crate::fans::{self, Counter};
 use crate::lights::Tell;
 use crate::line::Line;
-use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, Switch, text};
+use crate::program::{CELLS, Program, Reads, SAMPLE, SAMPLES, Sensor, Switch, text};
 use crate::shakes::Next;
 use crate::steps::{self, Steps};
 use crate::wire::{Blocks, CONTENT, Reader, Text};
@@ -18,8 +17,8 @@ use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Outputs, SWITCHES, TAPS, TOUCHES,
-    Weighed,
+    BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Got, Heeds, Outputs, SWITCHES, TAPS,
+    TOUCHES, Want, Weather, Weighed, Weight,
 };
 
 /// How a board is reached, as far as that matters for when to say something.
@@ -234,6 +233,8 @@ pub struct Board {
     /// See [`Self::set_coil`].
     warm: Option<f32>,
     taps: f32,
+    /// See `Heeds::press`.
+    press: [f32; 3],
     /// Bytes of its list that the other core has not got yet.
     piece: Option<(u32, [u8; PIECE as usize], usize)>,
     groups: Vec<Group>,
@@ -242,6 +243,8 @@ pub struct Board {
     goes_on: u64,
     /// Which driver has its turn: they do not talk at the same time.
     turn: usize,
+    /// Which of what it weighs with has its turn.
+    weighed: usize,
     /// Whether motors are to be on, and when the last of what they were told is over.
     holds: bool,
     /// See [`Moves::limp`].
@@ -287,6 +290,7 @@ impl Board {
             near: false,
             warm: None,
             taps: 0.0,
+            press: [0.0; 3],
             piece: None,
             early: [Colour::NONE; 8],
             is_early: 0,
@@ -294,6 +298,7 @@ impl Board {
             driven: Driven::FIRST,
             goes_on: 0,
             turn: 0,
+            weighed: 0,
             holds: false,
             limp: 0,
             moves_until: 0,
@@ -484,7 +489,7 @@ impl Board {
         for shakes in &mut program.shakes {
             shakes.forget();
         }
-        if let Some(cell) = &mut program.cell {
+        for cell in program.cell.iter_mut().chain(&mut program.balances) {
             cell.forget();
         }
         if let Some(behind) = &mut program.behind {
@@ -664,6 +669,24 @@ impl Board {
         let Some(program) = &mut self.program else {
             return;
         };
+        // One may have to be told what others say.
+        if let Some(which) = program.sensors[i]
+            .talk
+            .as_ref()
+            .and_then(|talk| talk.needs())
+        {
+            let of = |at: Option<u8>| {
+                let mut all = program.sensors.iter();
+                all.find(|sensor| Some(sensor.at) == at)
+            };
+            let recent = |at: &u64| now.saturating_sub(*at) < crate::talk::STALE;
+            let temp = of(which[0]).and_then(|sensor| sensor.reading);
+            let temp = temp.filter(|(_, at)| recent(at)).map(|(temp, _)| temp);
+            let damp = of(which[1]).and_then(|sensor| sensor.air.all()[0]);
+            if let Some(talk) = &mut program.sensors[i].talk {
+                talk.is_around(temp, damp);
+            }
+        }
         let sensor = &mut program.sensors[i];
         if let Some(talk) = &mut sensor.talk {
             let oid = sensor.oid;
@@ -829,6 +852,17 @@ impl Board {
             (P::Reason, turn),
         ];
         self.tell(Say::Watch, &parts, &[]);
+    }
+
+    /// What its pins that measure how thick filament is have of their supply: which of the two, and
+    /// how much.
+    pub(crate) fn gauges(&self, now: u64) -> impl Iterator<Item = (usize, f32)> {
+        let all = self.program.iter().flat_map(|p| &p.levels);
+        all.filter_map(move |level| {
+            let which = usize::from(level.at).checked_sub(SWITCHES)?;
+            let (.., at) = level.is?;
+            (now.saturating_sub(at) < STALE).then_some((which, level.share))
+        })
     }
 
     fn is_all_known(&self, now: u64) -> bool {
@@ -1030,21 +1064,42 @@ impl Board {
         let feels = arms.is_some_and(|(_, weighs)| weighs);
         let wanted = (self.near || feels) && self.step == Step::Ready;
         let warm = self.warm;
-        let Some(cell) = self.program.as_mut().and_then(|p| p.cell.as_mut()) else {
+        // They have their turns.
+        let is_ready = self.step == Step::Ready;
+        let Some(program) = &mut self.program else {
             return;
         };
-        if wanted && cell.is_lost(now) {
+        let count = usize::from(program.cell.is_some()) + program.balances.len();
+        self.weighed = (self.weighed + 1) % count.max(1);
+        let mut all = program.cell.iter_mut().chain(&mut program.balances);
+        let Some(cell) = all.nth(self.weighed) else {
+            return;
+        };
+        let is_felt = cell.oids[1] != u32::MAX;
+        if wanted && is_felt && cell.is_lost(now) {
             return self.fails(now, BoardFault::Cell);
+        }
+        if is_ready && !(wanted && is_felt) && cell.is_lost(now) {
+            // Nothing goes by it now. It may come back.
+            cell.forget();
+            let off = cell.chip().map(|which| (CELLS[which][2], cell.oids[0]));
+            if let Some((weigh, oid)) = off {
+                self.tell(weigh, &[(P::Oid, oid), (P::Rest, 0)], &[]);
+            }
+            return;
         }
         cell.warm = warm;
         let (oid, wires, hertz) = (cell.oids[0], cell.oids[3], cell.hertz());
-        let (weigh, ask, looks) = match cell.is {
-            Is::Load(_) => (Say::Weigh, Say::AskCell, cell::LOOKS),
+        let (weigh, ask, looks) = match cell.chip() {
+            Some(which) => {
+                let [_, _, weigh, ask] = CELLS[which];
+                (weigh, ask, cell::LOOKS)
+            }
             // Twice in the time that one takes: Klipper's.
-            Is::Coil(_) => (Say::Coil, Say::AskCoil, 2.0),
+            None => (Say::Coil, Say::AskCoil, 2.0),
         };
         let gain = cell.gain();
-        if let Some((on, both)) = cell.turns(now, wanted, self.step == Step::Ready) {
+        if let Some((on, both)) = cell.turns(now, wanted && is_felt, is_ready) {
             let rest = match on {
                 true => self.ticks(1.0 / (looks * hertz)),
                 false => 0,
@@ -1058,7 +1113,8 @@ impl Board {
                     (P::Duty, cell::DUTY),
                 ]
             };
-            if !both {
+            // Only these chips have two channels to change between.
+            if !both && weigh == Say::Weigh {
                 self.tell(Say::Both, &parts(false), &[]);
             }
             let parts_of = [(P::Oid, oid), (P::Rest, rest), (P::Gain, gain)];
@@ -1066,7 +1122,7 @@ impl Board {
             if both {
                 self.tell(Say::Both, &parts(true), &[]);
             }
-        } else if cell.is_wanted(now)
+        } else if (cell.is_wanted(now) || is_ready && cell.chip().is_some())
             && let Some(tells) = cell.tells(now)
         {
             match tells {
@@ -1075,9 +1131,54 @@ impl Board {
                     let parts = [(P::Oid, wires), (P::ReadLen, 2)];
                     self.tell(Say::PairSend, &parts, &[register]);
                 }
+                Tells::Say(says, answers) => {
+                    let say = if answers { Say::Spi } else { Say::SpiSend };
+                    self.tell(say, &[(P::Oid, wires)], &says);
+                }
             }
         } else if cell.asks(now) {
             self.tell(ask, &[(P::Oid, oid)], &[]);
+        }
+    }
+
+    /// The first of what it weighs with, or what feels the bed, that this is true of.
+    fn cell_by(&mut self, is: impl Fn(&cell::Cell) -> bool) -> Option<&mut cell::Cell> {
+        let program = self.program.as_mut()?;
+        let mut all = program.cell.iter_mut().chain(&mut program.balances);
+        all.find(|cell| is(cell))
+    }
+
+    /// What its load cells have said of late, by which of the machine's they are.
+    pub(crate) fn weights(&self) -> impl Iterator<Item = (u8, Weight)> {
+        let program = self.program.iter();
+        let all = program.flat_map(|p| p.cell.iter().chain(&p.balances));
+        all.filter_map(|cell| Some((cell.number()?, cell.weight()?)))
+    }
+
+    /// Finds out something that only it can say. Whether it can.
+    pub(crate) fn wants(&mut self, want: Want) -> bool {
+        match want {
+            Want::Weigh(which, count, seconds) => {
+                let cell = self.cell_by(|cell| cell.number() == Some(which));
+                cell.map(|cell| cell.gather(count, seconds)).is_some()
+            }
+            Want::Tap(_) => self.armed_by(TOUCHES).is_some(),
+        }
+    }
+
+    /// What came of it, once that is known.
+    pub(crate) fn got(&mut self, want: Want) -> Option<Got> {
+        match want {
+            Want::Weigh(which, ..) => {
+                let cell = self.cell_by(|cell| cell.number() == Some(which));
+                Some(Got::Weighed(cell?.gathered()?))
+            }
+            Want::Tap(_) => {
+                let (i, _) = self.armed_by(TOUCHES)?;
+                let switch = &self.program.as_ref()?.switches[i];
+                (self.armed && self.arms == Some(TOUCHES) && switch.high == Some(true))
+                    .then_some(Got::Yes)
+            }
         }
     }
 
@@ -1096,8 +1197,8 @@ impl Board {
 
     /// How warm its coil is, and by how much less fast that is to swing in a second as the nozzle
     /// touches, in Hz.
-    pub(crate) fn set_coil(&mut self, warm: Option<f32>, taps: f32) {
-        (self.warm, self.taps) = (warm, taps);
+    pub(crate) fn set_coil(&mut self, warm: Option<f32>, heeds: Heeds) {
+        (self.warm, self.taps, self.press) = (warm, heeds.taps, heeds.press);
     }
 
     /// The sensor that says how warm its coil is.
@@ -1468,7 +1569,7 @@ impl Board {
         let cell = program.cell.as_mut().filter(|_| switch.weighs);
         let stops = match cell {
             None => None,
-            Some(cell) => match cell.stops(taps) {
+            Some(cell) => match cell.stops(taps, self.press) {
                 None => return,
                 Some(stops) => Some((cell.oids, stops)),
             },
@@ -1480,13 +1581,9 @@ impl Board {
         switch.asked = None;
         if let Some(([_, oid, filter, _], stops)) = stops {
             let is = |value: i32| value as u32;
-            let sections = if stops.filters {
-                &eddy::FILTER[..]
-            } else {
-                &[]
-            };
+            let sections = &stops.filter.parts;
             for (at, section) in (0..).zip(sections) {
-                let [a, b, c, d, e] = section.map(|by| is(eddy::fixed(by, eddy::FILTER_BITS)));
+                let [a, b, c, d, e] = section.map(is);
                 let parts = [
                     (P::Oid, filter),
                     (P::SectionAt, at),
@@ -1508,11 +1605,10 @@ impl Board {
                 (P::Auto, stops.anew.into()),
             ];
             self.tell(Say::Scale, &parts, &[]);
-            let bits = if stops.filters { eddy::FILTER_BITS } else { 0 };
             let parts = [
                 (P::Oid, filter),
                 (P::Uses, sections.len() as u32),
-                (P::UsesBits, bits),
+                (P::UsesBits, stops.filter.bits),
             ];
             self.tell(Say::Filter, &parts, &[]);
             let [least, most] = stops.range.map(is);
@@ -1535,6 +1631,11 @@ impl Board {
     /// stay on for as long as somebody is there, and no longer.
     pub fn set(&mut self, now: u64, outputs: &Outputs, holds: bool) {
         self.holds = holds;
+        // As Klipper has it: half a second after the last thing that somebody wanted.
+        let idles = !outputs.busy && now > self.moves_until + 500_000 && self.moves_until > 0;
+        for driver in self.program.iter_mut().flat_map(|p| &mut p.drivers) {
+            driver.idles(idles);
+        }
         if self.step == Step::Ready {
             self.see_to_power(now, Some(outputs));
         }
@@ -1805,6 +1906,13 @@ impl Board {
         sensors.chain(behind)
     }
 
+    /// What those know of the air besides, by which of the machine's sensors they are.
+    pub fn airs(&self) -> impl Iterator<Item = (usize, Weather)> {
+        let sensors = self.program.iter().flat_map(|p| &p.sensors);
+        let sensors = sensors.filter(|sensor| sensor.reading.is_some());
+        sensors.map(|sensor| (usize::from(sensor.at), sensor.air))
+    }
+
     /// How its switches are, if that is known: by `hs_cnc::SWITCHES`.
     pub fn switches(&self, now: u64) -> [Option<Felt>; SWITCHES] {
         let mut out = [None; SWITCHES];
@@ -1834,8 +1942,10 @@ impl Board {
         }
         for level in self.program.iter().flat_map(|p| &p.levels) {
             let known = level.is.filter(|(.., at)| now.saturating_sub(*at) < STALE);
-            if let Some((pressed, since, _)) = known {
-                out[usize::from(level.at)] = Some(Felt {
+            if let Some((pressed, since, _)) = known
+                && let Some(to) = out.get_mut(usize::from(level.at))
+            {
+                *to = Some(Felt {
                     low: !pressed,
                     for_long: now.saturating_sub(since) as f32 * 1e-6,
                 });
@@ -2110,12 +2220,17 @@ impl Board {
             Hear::Counted => {
                 let clock = self.clock.widen(part(P::Clock));
                 let (next, buffered) = (part(P::NextSequence) as u16, part(P::Buffered));
-                let cell = self.program.as_mut().and_then(|p| p.cell.as_mut());
-                if let Some(cell) = cell.filter(|cell| cell.oids[0] == oid) {
-                    cell.answers(clock, next, buffered);
+                if let Some(cell) = self.cell_by(|cell| cell.oids[0] == oid) {
+                    cell.answers(clock, next, [buffered, part(P::Overflows)]);
                 }
             }
             Hear::Uart | Hear::Spi => {
+                let is_it = |cell: &cell::Cell| {
+                    hear == Hear::Spi && cell.chip().is_some_and(|i| i > 1) && cell.oids[3] == oid
+                };
+                if let Some(cell) = self.cell_by(is_it) {
+                    return cell.is_told(bytes);
+                }
                 let shakes = self.program.as_mut().map(|p| &mut p.shakes);
                 let mut shakes = shakes.into_iter().flatten();
                 let is_it = |shakes: &&mut crate::shakes::Shakes| {
@@ -2136,8 +2251,7 @@ impl Board {
             }
             Hear::Shakes | Hear::OldShakes => {
                 let sequence = part(P::Sequence) as u16;
-                let cell = self.program.as_mut().and_then(|p| p.cell.as_mut());
-                if let Some(cell) = cell.filter(|cell| cell.oids[0] == oid) {
+                if let Some(cell) = self.cell_by(|cell| cell.oids[0] == oid) {
                     // If its wires went wrong it is told anew: `see_to_cell`.
                     cell.hear(now, sequence, bytes);
                     return;
@@ -2168,9 +2282,10 @@ impl Board {
                     let is_share = talk.as_ref().is_some_and(|talk| talk.is_share());
                     if let Some(says) = talk.and_then(|talk| talk.hear(now, is_there, bytes)) {
                         let reading = if is_share {
-                            sensor.reads.at(says)
+                            sensor.reads.at(says.temp as f32)
                         } else {
-                            says
+                            sensor.air = says.air();
+                            says.temp as f32
                         };
                         // The controller sees to it that this is not too warm.
                         sensor.reading = Some((reading, now));

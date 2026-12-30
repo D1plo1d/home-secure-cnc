@@ -14,15 +14,17 @@
 // the 16 bits that it gets, `notes=ADDRESS` for any other chip on two wires that is only told something, `log=FILE` for
 // where that is written down, `shakes=KIND,CS,ADDRESS` for an accelerometer,
 // of `hs_cnc::ACCELEROMETERS`, on the chip's own four, or on two if CS is 255, and
-// `hx71=DOUT,SCLK,HERTZ` for an HX717 with a load cell, or `coil=ADDRESS[,INTB]` for an LDC1612 with
+// `cell=KIND,DOUT,SCLK,HERTZ,INPUTS` for what reads a load cell: an HX717 (0), a CS1237, an ADS1220, for which these are
+// the pins that say that it has something new and that pick it out, or an ADS131M0x with so many
+// inputs, up to four of them, or `coil=ADDRESS[,INTB]` for an LDC1612 with
 // a coil on two wires. Pins are by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
 // bits), which drivers feel that their motor is held (16 bits), whether they have power, how
 // many samples an accelerometer takes now, or 255 if its wires are off (8 bits each), those samples
-// (three times 16 bits each), what an HX717 or an LDC1612 reads from when and until when that is (32 bits
-// each), what it reads on its other channel (32 bits), what has come back on the wire for what hangs behind it (how
+// (three times 16 bits each), what each of four load cells reads, or the first an LDC1612, from when and until when that is
+// (32 bits each), what the first reads on its other channel (32 bits), what has come back on the wire for what hangs behind it (how
 // long that is, or 255 for not yet, and 52
 // bytes), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
@@ -397,9 +399,15 @@ spi_read(uint8_t pin)
  * Pins
  ****************************************************************/
 
-// An HX717, which has another sample at its own pace, and is asked for it bit by bit
-static struct {
-    uint8_t is_there, data, clock, is_ready, bits, last_out;
+// What reads a load cell, which has another sample at its own pace: an HX717 or a CS1237, which are asked
+// for it bit by bit, or an ADS1220 or ADS131M0x, for which `clock` is the pin that picks it out
+enum { HX717, CS1237, ADS1220, ADS131 };
+static struct cell {
+    uint8_t kind, data, clock, is_ready, bits, last_out;
+    // What a CS1237 was told, and that it says so; or whether an ADS1220 measures, and how many inputs
+    // an ADS131M0x has
+    uint8_t told, is_told, runs, inputs;
+    uint16_t registers[16], last;
     uint64_t period, ready_at, high_since;
     int32_t value;
     // What it reads, from when and until when
@@ -409,7 +417,8 @@ static struct {
     // The other channel, how often its clock went after the last bit, which says what is next, and what was
     int32_t second;
     uint8_t extra, is_second, was_second;
-} cell;
+} cells[4];
+static uint8_t cell_count;
 
 // An LDC1612, which counts for as long as its registers say, one time after the other
 static struct {
@@ -420,8 +429,9 @@ static struct {
 static void coil_take(void);
 static uint16_t coil_get(uint8_t at);
 
-static void cell_clock(uint8_t value);
-static uint8_t cell_read(void);
+static void cell_clock(struct cell *c, uint8_t value);
+static uint8_t cell_read(struct cell *c);
+static struct cell *cell_of(uint8_t pin, uint8_t is_clock);
 
 static void
 set(uint8_t pin, uint8_t value)
@@ -435,8 +445,11 @@ set(uint8_t pin, uint8_t value)
         for (int i = 0; i < driver_count; i++)
             is_spi |= drivers[i].is_spi && (pin == drivers[i].pin
                       || pin == drivers[i].clock || pin == drivers[i].in);
-        if (cell.is_there && pin == cell.clock)
-            cell_clock(value);
+        struct cell *c = cell_of(pin, 1);
+        if (c && c->kind <= CS1237)
+            cell_clock(c, value);
+        else if (c || cell_of(pin, 0))
+            ;
         else if (is_spi)
             spi_pin(pin, value);
         else if (event_count < EVENTS) {
@@ -478,8 +491,9 @@ uint8_t gpio_in_read(struct gpio_in g) {
     struct wire *w = wire_of(g.pin);
     if (w)
         return wire_read(w);
-    if (cell.is_there && g.pin == cell.data)
-        return cell_read();
+    struct cell *c = cell_of(g.pin, 0);
+    if (c)
+        return cell_read(c);
     if (coil.is_there && coil.ready && g.pin == coil.ready) {
         coil_take();
         return !coil.is_new;
@@ -682,7 +696,7 @@ i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
         if (write_len == 3) {
             coil.registers[write[0] & 0x7f] = write[1] << 8 | write[2];
             // It begins anew if it is told how
-            cell.ready_at = now;
+            cells[0].ready_at = now;
         }
         return I2C_BUS_SUCCESS;
     }
@@ -757,57 +771,166 @@ i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg, uint8_t read_l
 }
 #endif
 
-static void
-cell_take(void)
+static struct cell *
+cell_of(uint8_t pin, uint8_t is_clock)
 {
-    if (cell.is_ready && (cell.bits || now < cell.ready_at + cell.period))
-        return;
-    while (cell.is_ready && now >= cell.ready_at + cell.period)
-        cell.ready_at += cell.period;
-    if (now < cell.ready_at)
-        return;
-    double part = until > cell.from ? ((double)cell.ready_at - cell.from) / (until - cell.from) : 0;
-    cell.seed = cell.seed * 1103515245 + 12345;
-    int32_t noise = (int)(cell.seed >> 16 & 127) - 64;
-    cell.value = cell.reads[0] + part * (cell.reads[1] - cell.reads[0]) + noise;
-    cell.is_second = cell.extra == 4;
-    cell.extra = 0;
-    if (cell.is_second) {
-        cell.value = cell.second + noise / 8;
-        cell.was_second = 2;
-    } else if (cell.was_second) {
-        // It takes some to be right again
-        cell.value -= 20000 * cell.was_second--;
-    }
-    cell.is_ready = 1;
-    cell.bits = 0;
+    for (int i = 0; i < cell_count; i++)
+        if (pin == (is_clock ? cells[i].clock : cells[i].data))
+            return &cells[i];
+    return NULL;
 }
 
 static void
-cell_clock(uint8_t value)
+cell_take(struct cell *c)
+{
+    if (c->is_ready && (c->bits || now < c->ready_at + c->period))
+        return;
+    while (c->is_ready && now >= c->ready_at + c->period)
+        c->ready_at += c->period;
+    if (now < c->ready_at)
+        return;
+    double part = until > c->from ? ((double)c->ready_at - c->from) / (until - c->from) : 0;
+    c->seed = c->seed * 1103515245 + 12345;
+    int32_t noise = (int)(c->seed >> 16 & 127) - 64;
+    c->value = c->reads[0] + part * (c->reads[1] - c->reads[0]) + noise;
+    c->is_second = c->kind == HX717 && c->extra == 4;
+    c->extra = 0;
+    if (c->is_second) {
+        c->value = c->second + noise / 8;
+        c->was_second = 2;
+    } else if (c->was_second) {
+        // It takes some to be right again
+        c->value -= 20000 * c->was_second--;
+    }
+    c->is_ready = 1;
+    c->bits = 0;
+}
+
+static void
+cell_taken(struct cell *c)
+{
+    c->is_ready = 0;
+    while (c->ready_at <= now)
+        c->ready_at += c->period;
+}
+
+static void
+cell_clock(struct cell *c, uint8_t value)
 {
     if (!value) {
         // It rests if that was high for long, and takes some to be right again
-        if (now - cell.high_since > CONFIG_CLOCK_FREQ / 1000000 * 60) {
-            cell.is_ready = 0;
-            cell.ready_at = now + 4 * cell.period;
-            cell.extra = cell.was_second = 0;
+        if (now - c->high_since > CONFIG_CLOCK_FREQ / 1000000 * 60) {
+            c->is_ready = c->bits = 0;
+            c->ready_at = now + 4 * c->period;
+            c->extra = c->was_second = 0;
         }
         return;
     }
-    cell.high_since = now;
-    if (!cell.is_ready) {
-        cell.extra += !!cell.extra;
+    c->high_since = now;
+    if (!c->is_ready && !(c->kind == CS1237 && c->bits >= 27)) {
+        c->extra += !!c->extra;
         return;
     }
-    cell.bits++;
-    cell.last_out = cell.bits > 24 || cell.value >> (24 - cell.bits) & 1;
-    if (cell.bits > 24) {
-        cell.is_ready = 0;
-        cell.extra = 1;
-        while (cell.ready_at <= now)
-            cell.ready_at += cell.period;
+    c->bits++;
+    c->last_out = c->bits > 24 || c->value >> (24 - c->bits) & 1;
+    if (c->kind == HX717) {
+        if (c->bits > 24) {
+            c->extra = 1;
+            cell_taken(c);
+        }
+        return;
     }
+    // Whether it does as it was told, and nothing
+    if (c->bits == 25)
+        c->last_out = c->is_told;
+    if (c->bits == 26)
+        c->last_out = 0;
+    if (c->bits == 27)
+        cell_taken(c);
+    // What it is to do, and how
+    if (c->bits >= 30 && c->bits <= 45)
+        c->last = c->last << 1 | outputs[c->data];
+    if (c->bits == 46) {
+        if (c->last >> 9 == 0x65)
+            c->told = c->last, c->is_told = 1;
+        c->bits = 0;
+    }
+}
+
+static uint16_t
+cell_crc(uint8_t *data, int len)
+{
+    uint16_t crc = 0xffff;
+    for (int i = 0; i < len; i++) {
+        crc ^= data[i] << 8;
+        for (int k = 0; k < 8; k++)
+            crc = crc << 1 ^ (crc & 0x8000 ? 0x1021 : 0);
+    }
+    return crc;
+}
+
+static void
+cell_transfer(struct cell *c, uint8_t len, uint8_t *data)
+{
+    uint8_t said[40] = {};
+    if (!powered || shakes.is_off || len > sizeof(said)) {
+        memset(data, 0xff, len);
+        return;
+    }
+    cell_take(c);
+    uint8_t what = data[0], at = what >> 2 & 3, count = (what & 3) + 1;
+    if (c->kind == ADS1220) {
+        if (what == 0x06)
+            memset(c->registers, 0, sizeof(c->registers)), c->runs = 0;
+        else if (what == 0x08)
+            c->runs = 1;
+        for (int i = 0; i < count && at + i < 4 && i + 1 < len; i++) {
+            if (what >> 4 == 2)
+                said[i + 1] = c->registers[at + i];
+            if (what >> 4 == 4)
+                c->registers[at + i] = data[i + 1];
+        }
+        if (!what && c->runs && c->is_ready) {
+            said[0] = c->value >> 16, said[1] = c->value >> 8, said[2] = c->value;
+            cell_taken(c);
+        }
+        memcpy(data, said, len);
+        return;
+    }
+    // Three bytes for each word. The first is about what it was told before
+    uint16_t is = what << 8 | data[1], reg = c->last >> 7 & 15, says = c->last;
+    if (!c->last)
+        says = c->registers[1];
+    else if (c->last == 0x11)
+        says = 0xff20 | c->inputs;
+    else if (c->last >> 13 == 5)
+        says = c->registers[reg];
+    said[0] = says >> 8, said[1] = says;
+    if (!c->last && c->is_ready && c->registers[3]) {
+        for (int i = 0; i < c->inputs; i++)
+            if (c->registers[3] >> (8 + i) & 1)
+                for (int k = 0; k < 3; k++)
+                    said[3 + 3 * i + k] = c->value >> (16 - 8 * k);
+        cell_taken(c);
+    }
+    int end = 3 * (1 + c->inputs);
+    if (len >= end + 2) {
+        uint16_t crc = cell_crc(said, end);
+        said[end] = crc >> 8, said[end + 1] = crc;
+    }
+    if (is == 0x11) {
+        memset(c->registers, 0, sizeof(c->registers));
+        c->registers[0] = (0x20 | c->inputs) << 8;
+        c->registers[1] = 0x0500;
+        c->registers[2] = 0x0510;
+    } else if (is >> 13 == 3) {
+        c->registers[is >> 7 & 15] = data[3] << 8 | data[4];
+        if ((is >> 7 & 15) == 2)
+            // That it has begun anew is known then
+            c->registers[1] = 0x0100;
+    }
+    c->last = is;
+    memcpy(data, said, len);
 }
 
 static void
@@ -817,15 +940,15 @@ coil_take(void)
     if (coil.registers[0x1a] & 1 << 13 || !coil.registers[0x08])
         return;
     // Its own clock of 12 MHz is a little fast
-    cell.period = coil.registers[0x08] * 16 / 12.05e6 * CONFIG_CLOCK_FREQ;
-    if (now < cell.ready_at + cell.period)
+    cells[0].period = coil.registers[0x08] * 16 / 12.05e6 * CONFIG_CLOCK_FREQ;
+    if (now < cells[0].ready_at + cells[0].period)
         return;
-    while (now >= cell.ready_at + cell.period)
-        cell.ready_at += cell.period;
-    double part = until > cell.from ? ((double)cell.ready_at - cell.from) / (until - cell.from) : 0;
-    cell.seed = cell.seed * 1103515245 + 12345;
-    double noise = ((int)(cell.seed >> 16 & 127) - 64) / 8.0;
-    coil.value = cell.reads[0] + part * (cell.reads[1] - cell.reads[0]) + noise;
+    while (now >= cells[0].ready_at + cells[0].period)
+        cells[0].ready_at += cells[0].period;
+    double part = until > cells[0].from ? ((double)cells[0].ready_at - cells[0].from) / (until - cells[0].from) : 0;
+    cells[0].seed = cells[0].seed * 1103515245 + 12345;
+    double noise = ((int)(cells[0].seed >> 16 & 127) - 64) / 8.0;
+    coil.value = cells[0].reads[0] + part * (cells[0].reads[1] - cells[0].reads[0]) + noise;
     coil.is_new = 1;
 }
 
@@ -850,12 +973,20 @@ coil_get(uint8_t at)
 }
 
 static uint8_t
-cell_read(void)
+cell_read(struct cell *c)
 {
-    if (shakes.is_off || outputs[cell.clock])
+    if (shakes.is_off)
         return 1;
-    cell_take();
-    return cell.is_ready ? cell.bits && cell.last_out : 1;
+    if (c->kind > CS1237) {
+        cell_take(c);
+        return !(c->is_ready && (c->kind == ADS131 ? c->registers[3] : c->runs));
+    }
+    uint8_t is_high = outputs[c->clock];
+    if (is_high && (c->kind == HX717 || now - c->high_since > CONFIG_CLOCK_FREQ / 1000000 * 60))
+        return 1;
+    if (!is_high)
+        cell_take(c);
+    return c->is_ready || is_high ? c->bits && c->last_out : 1;
 }
 
 static void
@@ -889,6 +1020,15 @@ void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
                   , uint8_t *data) {
     if (shakes.is_there && shakes.pin != NONE && !outputs[shakes.pin] && len)
         return shakes_transfer(receive_data, len, data);
+    for (int i = 0; i < cell_count; i++)
+        if (cells[i].kind > CS1237 && !outputs[cells[i].clock] && len) {
+            uint8_t room[40];
+            memcpy(room, data, len < 40 ? len : 40);
+            cell_transfer(&cells[i], len, room);
+            if (receive_data)
+                memcpy(data, room, len);
+            return;
+        }
     for (int i = 0; i < analog_count; i++)
         if (chips[i] && !outputs[analog_pins[i]] && len)
             return chip_transfer(i, receive_data, len, data);
@@ -1060,9 +1200,11 @@ exchange(void)
         get(sample, 6);
         shakes_take(sample);
     }
-    get(cell.reads, sizeof(cell.reads));
-    get(&cell.second, sizeof(cell.second));
-    cell.from = from;
+    for (int i = 0; i < 4; i++) {
+        get(cells[i].reads, sizeof(cells[i].reads));
+        cells[i].from = from;
+    }
+    get(&cells[0].second, sizeof(cells[0].second));
     uint8_t heard, bytes[BEHIND];
     get(&heard, 1);
     get(bytes, BEHIND);
@@ -1150,12 +1292,19 @@ main(int argc, char **argv)
             d->dir = p[1];
         } else if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
             analog_pins[analog_count++] = p[0];
-        else if (sscanf(argv[i], "hx71=%d,%d,%d", &p[0], &p[1], &p[2]) == 3) {
-            cell.is_there = 1;
-            cell.data = p[0];
-            cell.clock = p[1];
+        else if (sscanf(argv[i], "cell=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3], &p[4]) == 5) {
+            struct cell *c = &cells[cell_count++];
+            c->kind = p[0];
+            c->data = p[1];
+            c->clock = p[2];
+            c->seed = i;
             // Its own pace is not quite what it is said to be
-            cell.period = CONFIG_CLOCK_FREQ / (p[2] * 1.013);
+            c->period = CONFIG_CLOCK_FREQ / (p[3] * 1.013);
+            c->inputs = p[4];
+            c->registers[0] = (0x20 | p[4]) << 8;
+            c->registers[1] = 0x0500;
+            if (c->kind > CS1237)
+                outputs[c->clock] = 1;
         } else if (sscanf(argv[i], "coil=%d,%d", &p[0], &p[1]) >= 1) {
             coil.is_there = 1;
             coil.address = p[0];

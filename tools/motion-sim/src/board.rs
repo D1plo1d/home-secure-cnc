@@ -5,10 +5,10 @@
 //! on them as on real ones, and on a bus one frame goes at a time.
 
 use crate::prusa::{Prusa, made_out};
-use hs_boards::{At, Boards, Frame, Is, Moves, Program, Wires, Wiring, Words};
+use hs_boards::{At, Boards, Chip, Frame, Is, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
-    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Heeds, Inputs, MORE_MOTORS, MOTORS,
-    Outputs, Settings,
+    BUTTONS, Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Heeds, Inputs, MORE_MOTORS,
+    MOTORS, Outputs, Settings,
 };
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -33,6 +33,15 @@ pub fn swings(high: f64) -> f64 {
 
 /// What a load cell counts when nothing pushes on the nozzle.
 const RESTS: f64 = 473_299.0;
+
+/// The load cells of a board, the one that feels the bed first.
+fn scales_of(board: &hs_boards::Wired) -> impl Iterator<Item = &hs_boards::Cell> {
+    let first = board.cell.iter().filter_map(|is| match is {
+        Is::Load(cell) => Some(cell),
+        Is::Coil(_) => None,
+    });
+    first.chain(&board.balances)
+}
 /// Bits a second over USB, as far as anything of that is noticed here.
 const USB: u32 = 6_000_000;
 /// Which of `hs_cnc::PAIRED` is not taken for an LM75.
@@ -116,8 +125,8 @@ struct Own {
     rounds: [u16; 8],
     /// What its accelerometer has measured, if it has one.
     shook: Option<Vec<[i16; 3]>>,
-    /// What its load cell counts, if it has one: a millisecond ago, and now.
-    weighs: Option<[f64; 2]>,
+    /// What its load cells count, the one that feels the bed first: a millisecond ago, and now.
+    weighs: [[f64; 2]; 4],
     /// What hangs behind it, if anything does.
     prusa: Option<Prusa>,
     /// What it has said, and is still to go over the bus or its wire.
@@ -151,6 +160,13 @@ pub struct Sim {
     pub sensor_in: bool,
     /// How much faster a coil swings as it is warmer, or slower, in Hz.
     pub warmer: f64,
+    /// What is on each of its load cells, in grams, how much somebody taps the nozzle, and what
+    /// they count for a gram.
+    pub on: [f64; hs_cnc::SCALES],
+    /// See `on`.
+    pub taps: f64,
+    /// See `on`.
+    pub per_gram: f64,
     heeds: Heeds,
     /// Whether an accelerometer or a load cell that is wired to one is there, and says anything.
     pub has_accelerometer: bool,
@@ -160,6 +176,8 @@ pub struct Sim {
     pub knows_firmware: bool,
     /// How fast fans turn that say so with pulses, in turns a minute: `hs_cnc::FANS`.
     pub turns: [f32; hs_cnc::FANS],
+    /// What the pins that measure how thick filament is have of their supply.
+    pub thick: [f32; 2],
     turned: [f32; hs_cnc::FANS],
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
@@ -223,11 +241,15 @@ impl Sim {
             second: 0,
             sensor_in: true,
             warmer: 0.0,
+            on: [0.0; hs_cnc::SCALES],
+            taps: 0.0,
+            per_gram: 52.083,
             heeds: Heeds::default(),
             has_accelerometer: true,
             paired_in: true,
             knows_firmware: true,
             turns: [3000.0; hs_cnc::FANS],
+            thick: [0.5; 2],
             turned: [0.0; hs_cnc::FANS],
             loses: None,
             frames: 0,
@@ -315,6 +337,11 @@ impl Sim {
                             own.analog[on.expect("it is there").1] = (share * 4095.0) as u16;
                         }
                     }
+                    Does::Gauges(which) => {
+                        if let Some((k, _)) = sensors.next() {
+                            own.analog[k] = (self.thick[usize::from(which)] * 4095.0) as u16;
+                        }
+                    }
                     Does::Reads(..) if let Some(converter) = &job.converter => {
                         let Some((k, at)) = sensors.next() else {
                             continue;
@@ -358,7 +385,8 @@ impl Sim {
                             None => (pressed[i], closes[i]),
                             Some(more_of) => (
                                 match more_of.checked_sub(MORE_MOTORS) {
-                                    Some(button) => inputs.buttons[button],
+                                    Some(button) if button < BUTTONS => inputs.buttons[button],
+                                    Some(feeler) => inputs.feels[feeler - BUTTONS],
                                     None => inputs.more[more_of],
                                 },
                                 more[more_of],
@@ -445,15 +473,20 @@ impl Sim {
     /// the bed.
     pub(crate) fn pushed(&mut self, grams: f64, high: f64) {
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
-            let (Some(weighs), Some(cell)) = (&mut own.weighs, &board.cell) else {
-                continue;
-            };
-            let counts = match cell {
+            let counts = match &board.cell {
                 // Pushing it up lowers what it says, as on Prusa's.
-                Is::Load(cell) => RESTS - grams * f64::from(cell.per_gram),
-                Is::Coil(coil) => (swings(high) + self.warmer) / coil.per_count(),
+                Some(Is::Load(_)) => Some(RESTS - (grams + self.taps) * self.per_gram),
+                Some(Is::Coil(coil)) => Some((swings(high) + self.warmer) / coil.per_count()),
+                None => None,
             };
-            *weighs = [weighs[1], counts.clamp(-8_388_608.0, 67_108_863.0)];
+            let on = scales_of(board).map(|cell| self.on[usize::from(cell.which)]);
+            let on = on.map(|grams| RESTS + grams * self.per_gram);
+            let all = counts
+                .into_iter()
+                .chain(on.skip(usize::from(matches!(board.cell, Some(Is::Load(_))))));
+            for (weighs, counts) in own.weighs.iter_mut().zip(all) {
+                *weighs = [weighs[1], counts.clamp(-8_388_608.0, 67_108_863.0)];
+            }
         }
     }
 
@@ -696,7 +729,7 @@ impl Sim {
                 let own = &mut self.own[i];
                 let from = own.ticks(start + at);
                 let until = own.ticks(start + end);
-                let weighs = own.weighs.map_or([0; 2], |[before, now]| {
+                let weighs = own.weighs.map(|[before, now]| {
                     [at, end].map(|at| (now + (now - before) * at / 1000.0) as i32)
                 });
                 let there = (self.powered, self.has_accelerometer);
@@ -823,7 +856,7 @@ impl Own {
                 arguments.push(format!("warm={is_htu},{}", pair.address));
                 sensors.push(usize::from(at));
             }
-            if job.range.is_some() {
+            if job.range.is_some() || matches!(job.does, Does::Gauges(_)) {
                 arguments.push(format!("adc={}", number(&job.pin.name)));
                 sensors.push(usize::MAX);
             }
@@ -880,16 +913,21 @@ impl Own {
             };
             arguments.push(format!("shakes={},{cs},{address}", one.kind));
         }
-        match &board.cell {
-            Some(Is::Load(cell)) => {
-                let pins = [&cell.data, &cell.clock].map(|pin| number(&pin.name));
-                arguments.push(format!("hx71={},{},{}", pins[0], pins[1], cell.hertz));
-            }
-            Some(Is::Coil(coil)) => {
-                let ready = coil.ready.as_ref().map_or(0, |pin| number(&pin.name));
-                arguments.push(format!("coil={},{ready}", coil.pair.address));
-            }
-            None => {}
+        if let Some(Is::Coil(coil)) = &board.cell {
+            let ready = coil.ready.as_ref().map_or(0, |pin| number(&pin.name));
+            arguments.push(format!("coil={},{ready}", coil.pair.address));
+        }
+        for cell in scales_of(board) {
+            let (kind, clock, inputs) = match &cell.chip {
+                Chip::Hx(_, clock, _) => (0, clock, 0),
+                Chip::Cs(_, clock, _) => (1, clock, 0),
+                Chip::Ads1220(Wires::Spi { cs, .. }, ..) => (2, cs, 0),
+                Chip::Ads131(Wires::Spi { cs, .. }, _, _, [_, inputs]) => (3, cs, *inputs),
+                _ => continue,
+            };
+            let [data, clock] = [cell.chip.data(), clock].map(|pin| number(&pin.name));
+            let hertz = cell.hertz as u32;
+            arguments.push(format!("cell={kind},{data},{clock},{hertz},{inputs}"));
         }
         let glows = board
             .glows
@@ -967,7 +1005,7 @@ impl Own {
             gives: [0; 8],
             rounds: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
-            weighs: board.cell.as_ref().map(|_| [RESTS; 2]),
+            weighs: [[RESTS; 2]; 4],
             prusa: board.behind.as_ref().map(|it| Prusa::new(it.set.bed)),
             says: VecDeque::new(),
             busy: [0.0; 2],
@@ -986,7 +1024,7 @@ impl Own {
         (from, until): (u64, u64),
         heard: &[Frame],
         (powered, has_accelerometer): (bool, bool),
-        (weighs, second): ([i32; 2], i32),
+        (weighs, second): ([[i32; 2]; 4], i32),
         comes: Option<Vec<u8>>,
     ) -> Said {
         let mut out = Vec::new();
@@ -1009,7 +1047,10 @@ impl Own {
         });
         let shook = shook.into_iter().flatten();
         shook.for_each(|is| out.extend(is.to_le_bytes()));
-        weighs.iter().for_each(|is| out.extend(is.to_le_bytes()));
+        weighs
+            .iter()
+            .flatten()
+            .for_each(|is| out.extend(is.to_le_bytes()));
         out.extend(second.to_le_bytes());
         out.push(comes.as_ref().map_or(255, |it| it.len() as u8));
         let mut comes = comes.unwrap_or_default();

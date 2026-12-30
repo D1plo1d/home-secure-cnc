@@ -14,14 +14,15 @@ use crate::driver::Driver;
 use crate::expander::Expander;
 use crate::fans::{Counter, Level};
 use crate::lights::{Lights, Shines};
+use crate::scale::Chip;
 use crate::shakes::Shakes;
 use crate::talk::Talk;
 use crate::wire::Text;
-use crate::wiring::{Accelerometer, Board, Glow, Motor, Pair, Pot, Wires};
+use crate::wiring::{self, Accelerometer, Board, Glow, Motor, Pair, Pot, Wires};
 use crate::words::{Form, Hear, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Does, Ohms, PRESSED, SWITCHES, Thermistor};
+use hs_cnc::{Does, Ohms, PRESSED, SWITCHES, Thermistor, Weather};
 
 /// In seconds. A heater goes off by itself if it is not told for so long: Klipper's.
 const HEATS: f32 = 3.0;
@@ -108,6 +109,8 @@ pub(crate) struct Sensor {
     pub anew: bool,
     /// What it is about to be told if it speaks by two wires, which `oid` is then.
     pub talk: Option<Talk>,
+    /// What that says besides how warm it is.
+    pub air: Weather,
 }
 
 /// What is known of a switch.
@@ -193,6 +196,8 @@ pub struct Program {
     pub(crate) ladders: Vec<Ladder>,
     pub(crate) shakes: Vec<Shakes>,
     pub(crate) cell: Option<Cell>,
+    /// The other load cells.
+    pub(crate) balances: Vec<Cell>,
     /// The pins that say how fast fans turn, and switches that say it by their voltage.
     pub(crate) counters: Vec<Counter>,
     pub(crate) levels: Vec<Level>,
@@ -255,6 +260,17 @@ impl Maker<'_> {
     }
 
     /// How something is spoken to by four wires.
+    /// Something that is spoken to by four wires.
+    fn four(&mut self, oid: u32, four: &Wires) -> Option<()> {
+        let Wires::Spi { cs, .. } = four else {
+            return None;
+        };
+        let pin = self.words.pin(&cs.name)?;
+        let parts = [(P::Oid, oid), (P::Pin, pin), (P::CsHigh, 0)];
+        self.tell(Say::ConfigSpi, &parts, &[])?;
+        self.wires(oid, four)
+    }
+
     fn wires(&mut self, oid: u32, wires: &Wires) -> Option<()> {
         let Wires::Spi {
             soft,
@@ -423,6 +439,15 @@ fn chip(name: &str) -> Option<(Reads, Option<Notes>)> {
     }
 }
 
+/// What a board calls each chip that reads a load cell: to know it, to have it stop something, to
+/// have it measure, and to ask how far it is.
+pub(crate) const CELLS: [[Say; 4]; 4] = [
+    [Say::ConfigCell, Say::JoinCell, Say::Weigh, Say::AskCell],
+    [Say::ConfigCell1, Say::JoinCell1, Say::Weigh1, Say::AskCell1],
+    [Say::ConfigCell2, Say::JoinCell2, Say::Weigh2, Say::AskCell2],
+    [Say::ConfigCell3, Say::JoinCell3, Say::Weigh3, Say::AskCell3],
+];
+
 impl Program {
     /// Puts together what a board is told that is wired like this and understands that. If its
     /// Klipper does not know how to do what it has to, or it has not got one of the pins, what
@@ -485,6 +510,7 @@ impl Program {
             ladders: Vec::new(),
             shakes: Vec::new(),
             cell: None,
+            balances: Vec::new(),
             counters: Vec::new(),
             levels: Vec::new(),
             behind: None,
@@ -543,6 +569,9 @@ impl Program {
         }
         for pot in &board.pots {
             maker.pot(pot)?;
+        }
+        for balance in &board.balances {
+            out.add_balance(&mut maker, balance)?;
         }
         for glow in &board.glows {
             out.add_glow(&mut maker, glow)?;
@@ -750,13 +779,7 @@ impl Program {
         let wires = maker.oid();
         match &one.wires {
             Ok(four) => {
-                let Wires::Spi { cs, .. } = four else {
-                    return None;
-                };
-                let pin = words.pin(&cs.name)?;
-                let parts = [(P::Oid, wires), (P::Pin, pin), (P::CsHigh, 0)];
-                maker.tell(Say::ConfigSpi, &parts, &[])?;
-                maker.wires(wires, four)?;
+                maker.four(wires, four)?;
             }
             Err(pair) => maker.pair(wires, pair)?,
         }
@@ -776,11 +799,69 @@ impl Program {
         Some(())
     }
 
+    /// Has the board know a load cell's chip, and what that is spoken to by, if it is not by its own
+    /// two pins.
+    fn make_scale(maker: &mut Maker<'_>, reads: u32, cell: &wiring::Cell) -> Option<u32> {
+        let words = maker.words;
+        let config = CELLS[cell.chip.which()][0];
+        let (four, ready) = match &cell.chip {
+            Chip::Hx(data, clock, how) | Chip::Cs(data, clock, how) => {
+                let parts = [
+                    (P::Oid, reads),
+                    (P::Gain, (*how).into()),
+                    (P::How, (*how).into()),
+                    (P::Dout, words.pin(&data.name)?),
+                    (P::Sclk, words.pin(&clock.name)?),
+                ];
+                maker.tell(config, &parts, &[])?;
+                return Some(0);
+            }
+            Chip::Ads1220(four, ready, _) | Chip::Ads131(four, ready, ..) => (four, ready),
+        };
+        let talks = words.can(Say::SpiSend) && words.can(Say::Spi) && words.tells(Hear::Spi);
+        talks.then_some(())?;
+        let wires = maker.oid();
+        maker.four(wires, four)?;
+        let [channel, channels] = match &cell.chip {
+            Chip::Ads131(.., channels) => channels.map(u32::from),
+            _ => [0; 2],
+        };
+        let parts = [
+            (P::Oid, reads),
+            (P::Wires, wires),
+            (P::New, words.pin(&ready.name)?),
+            (P::Channel, channel),
+            (P::Channels, channels),
+        ];
+        maker.tell(config, &parts, &[])?;
+        Some(wires)
+    }
+
+    /// A load cell that only weighs.
+    fn add_balance(&mut self, maker: &mut Maker<'_>, cell: &wiring::Cell) -> Option<()> {
+        let words = maker.words;
+        for say in [CELLS[cell.chip.which()][2], CELLS[cell.chip.which()][3]] {
+            words.can(say).then_some(())?;
+        }
+        for hear in [Hear::Shakes, Hear::Counted] {
+            words.tells(hear).then_some(())?;
+        }
+        let reads = maker.oid();
+        let wires = Self::make_scale(maker, reads, cell)?;
+        let oids = [reads, u32::MAX, u32::MAX, wires];
+        let new = Cell::new(oids, Is::Load(cell.clone()), words.speed);
+        self.balances.push(new);
+        Some(())
+    }
+
     /// A load cell or a coil, and what stops the motors for it, as this of the machine's switches.
-    fn add_cell(&mut self, maker: &mut Maker<'_>, at: u8, is: &Is, name: &str) -> Option<()> {
+    fn add_cell(&mut self, maker: &mut Maker<'_>, at: u8, is: &Is) -> Option<()> {
         let words = maker.words;
         let own = match is {
-            Is::Load(_) => [Say::Weigh, Say::AskCell, Say::Sync, Say::Sync],
+            Is::Load(cell) => {
+                let [_, _, weigh, ask] = CELLS[cell.chip.which()];
+                [weigh, ask, Say::Section, Say::State]
+            }
             Is::Coil(_) => [Say::Coil, Say::AskCoil, Say::Section, Say::State],
         };
         for say in own.into_iter().chain([
@@ -802,17 +883,13 @@ impl Program {
             words.can(Say::Both).then_some(())?;
         }
         let [reads, stops, filter, sync] = [(); 4].map(|()| maker.oid());
-        let mut wires = 0;
+        let wires;
         match is {
             Is::Load(cell) => {
-                let parts = [
-                    (P::Oid, reads),
-                    (P::Gain, cell.gain.into()),
-                    (P::Dout, words.pin(name)?),
-                    (P::Sclk, words.pin(&cell.clock.name)?),
-                ];
-                maker.tell(Say::ConfigCell, &parts, &[])?;
-                maker.tell(Say::ConfigFilter, &[(P::Oid, filter)], &[])?;
+                wires = Self::make_scale(maker, reads, cell)?;
+                let sections = cell.filter.parts.len() as u32;
+                let parts = [(P::Oid, filter), (P::Sections, sections)];
+                maker.tell(Say::ConfigFilter, &parts, &[])?;
             }
             Is::Coil(coil) => {
                 (words.can(Say::PairSend) && words.tells(Hear::Pair)).then_some(())?;
@@ -838,7 +915,7 @@ impl Program {
         maker.tell(Say::ConfigTrigger, &parts, &[])?;
         let parts = [(P::Oid, reads), (P::Trigger, stops)];
         let joins = match is {
-            Is::Load(_) => Say::JoinCell,
+            Is::Load(cell) => CELLS[cell.chip.which()][1],
             Is::Coil(_) => Say::JoinCoil,
         };
         maker.tell(joins, &parts, &[])?;
@@ -899,6 +976,7 @@ impl Program {
             first: Vec::new(),
             anew: false,
             talk: None,
+            air: Weather::default(),
         });
         Some(at)
     }
@@ -925,11 +1003,12 @@ impl Program {
                 first: Vec::new(),
                 anew: false,
                 talk: Some(Talk::new(*kind, *how)),
+                air: Weather::default(),
             });
             return Some(());
         }
         if let Does::Weighs(at) = job.does {
-            return self.add_cell(maker, at, board.cell.as_ref()?, &job.pin.name);
+            return self.add_cell(maker, at, board.cell.as_ref()?);
         }
         if let (Does::Reads(at, limits), Some(converter)) = (job.does, &job.converter) {
             maker.talks()?;
@@ -947,6 +1026,7 @@ impl Program {
                 first: Vec::new(),
                 anew: false,
                 talk: Some(Talk::measures(converter.how)),
+                air: Weather::default(),
             });
             return Some(());
         }
@@ -1011,6 +1091,20 @@ impl Program {
                     range: job.range?,
                     begun: false,
                     is: None,
+                    share: 0.0,
+                });
+            }
+            Does::Gauges(which) => {
+                maker.words.can(Say::Analog).then_some(())?;
+                let oid = maker.oid();
+                maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;
+                self.levels.push(Level {
+                    at: SWITCHES as u8 + which,
+                    oid,
+                    range: [0.0; 2],
+                    begun: false,
+                    is: None,
+                    share: 0.0,
                 });
             }
             Does::Turns(fan, pulses) => {
@@ -1102,6 +1196,7 @@ impl Program {
                     first: first.clone(),
                     anew: true,
                     talk: None,
+                    air: Weather::default(),
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
@@ -1140,6 +1235,7 @@ impl Program {
                     first: Vec::new(),
                     anew: false,
                     talk: None,
+                    air: Weather::default(),
                 });
             }
             Does::Chain(which, count, order) => {

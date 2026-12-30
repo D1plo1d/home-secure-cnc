@@ -4,10 +4,12 @@
 //! `printer.cfg`, by the core with the network.
 
 use crate::behind::{Behinds, Set};
+use crate::bosch::Bosch;
 use crate::cell::Is;
 use crate::eddy::{Drift, Eddy};
 use crate::lights::Shines;
-use crate::talk::Measures;
+use crate::scale::{self, Chip, Filter};
+use crate::talk::{How, Measures};
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -129,7 +131,7 @@ pub struct Job {
     pub scaled: Option<([Pin; 2], f32)>,
     /// Which of [`hs_cnc::PAIRED`] it is, if it is one, what it is told of how to measure, and how
     /// it is spoken to.
-    pub paired: Option<(u8, [u8; 2], Pair)>,
+    pub paired: Option<(u8, How, Pair)>,
     /// In which order each light of a chain wants its colours, if they are not all alike.
     pub orders: Vec<Order>,
     /// The chip that a sensor is on, if it is on one.
@@ -149,17 +151,17 @@ pub struct Accelerometer {
     pub wires: Result<Wires, Pair>,
 }
 
-/// A load cell that the nozzle is on, read by an HX711 or HX717.
+/// A load cell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
-    /// What that says it on.
-    pub data: Pin,
-    /// What it is asked by.
-    pub clock: Pin,
-    /// Which of its inputs, and how much stronger it makes that: 1 to 4.
-    pub gain: u8,
+    /// Which of [`hs_cnc::scales`] it is.
+    pub which: u8,
+    /// What reads it.
+    pub chip: Chip,
     /// Samples a second.
     pub hertz: f32,
+    /// What the board makes of what it says before it looks whether that is a push.
+    pub filter: Filter,
     /// What it counts more for a gram.
     pub per_gram: f32,
     /// How hard the nozzle is pushed, in grams, for the board to stop.
@@ -270,6 +272,8 @@ pub struct Board {
     pub crash: bool,
     /// What says how hard the nozzle is pushed, or how near the bed is.
     pub cell: Option<Is>,
+    /// Its other load cells.
+    pub balances: Vec<Cell>,
     /// What says how much its motors get.
     pub pots: Vec<Pot>,
     /// Its lights that are not in a chain on one wire.
@@ -462,7 +466,7 @@ fn driver(
 }
 
 /// Reads how something is spoken to by four wires.
-fn four(
+pub(crate) fn four(
     config: &Config<'_>,
     (section, kind): (&str, &'static str),
     pin: &dyn Fn(&'static str) -> Result<Option<Pin>, Wrong>,
@@ -513,6 +517,27 @@ fn two(
             }
         },
     })
+}
+
+/// Which of the machine's load cells one is.
+fn scale_number(config: &Config<'_>, section: &str) -> u8 {
+    let at = hs_cnc::scales(config).position(|name| name == section);
+    at.unwrap_or(0) as u8
+}
+
+/// What reads a load cell, which board that is on, and how often a second.
+fn scale_of<'a>(
+    config: &Config<'a>,
+    (section, kind): (&str, &'static str),
+) -> Result<(&'a str, Chip, f32), Wrong> {
+    let key = hs_cnc::scale_pin(config, section);
+    let text = config
+        .get(section, key)
+        .ok_or(wrong(kind, key, Why::Missing))?;
+    let pin = config.pin(text).ok_or(wrong(kind, key, Why::Unsupported))?;
+    let pins = pins_of(config, (section, kind), pin.board);
+    let (chip, hertz) = scale::read(config, (section, kind), &pins)?;
+    Ok((pin.board, chip, hertz))
 }
 
 /// The pins that the settings of something name that is on this board.
@@ -624,6 +649,7 @@ impl Wiring {
                 shakes: Vec::new(),
                 crash: false,
                 cell: None,
+                balances: Vec::new(),
                 pots: Vec::new(),
                 glows: Vec::new(),
                 expanders: Vec::new(),
@@ -662,6 +688,7 @@ impl Wiring {
             wiring.add(settings, does, &board, pin, how);
         }
         wiring.add_cell(&config, settings)?;
+        wiring.add_balances(&config)?;
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
         wiring.add_chips(&config)?;
@@ -786,12 +813,12 @@ impl Wiring {
             Does::Reads(at, _) => settings.sensors[usize::from(at)],
             _ => Thermistor::epcos(),
         };
-        const FIRST: usize = SWITCHES - hs_cnc::BUTTONS;
+        const FIRST: usize = hs_cnc::FIRST_SWITCHES + hs_cnc::MORE_MOTORS;
         let ohms = match does {
             Does::Feels(at) => usize::from(at).checked_sub(FIRST),
             _ => None,
         };
-        let ohms = ohms.and_then(|button| settings.ohms[button]);
+        let ohms = ohms.and_then(|button| *settings.ohms.get(button)?);
         if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
             if let Does::Selects(fan) = does {
                 // It comes right after the pin that it is for.
@@ -888,13 +915,57 @@ impl Wiring {
                 "SHT3X" => 0x44,
                 "LM75" => 0x48,
                 "AHT10" | "AHT1X" | "AHT2X" | "AHT3X" => 0x38,
+                "SGP40" => 0x59,
                 _ => 0x40,
             };
             let or = |key, usual, most| config.number_in(section, kind, key, usual, 0.0..=most);
-            let how = [
-                or("bme280_oversample_temp", 2.0, 5.0)? as u8,
-                or("bme280_iir_filter", 1.0, 7.0)? as u8,
-            ];
+            let how = match hs_cnc::PAIRED[which] {
+                "BME280" => How::Bosch(Bosch {
+                    temp: or("bme280_oversample_temp", 2.0, 5.0)? as u8,
+                    damp: or("bme280_oversample_hum", 2.0, 5.0)? as u8,
+                    press: or("bme280_oversample_pressure", 2.0, 5.0)? as u8,
+                    filter: or("bme280_iir_filter", 1.0, 7.0)? as u8,
+                    heats: [
+                        or("bme280_gas_target_temp", 320.0, 400.0)? as u16,
+                        or("bme280_gas_heat_duration", 150.0, 4032.0)? as u16,
+                    ],
+                }),
+                "SGP40" => {
+                    let mut which = [None; 2];
+                    let keys = ["sgp40_ref_temp_sensor", "sgp40_ref_humidity_sensor"];
+                    for (which, key) in which.iter_mut().zip(keys) {
+                        let Some(named) = config.get(section, key) else {
+                            continue;
+                        };
+                        // Such a chip can be called by its kind too.
+                        let is_it = |other: &&str| {
+                            let of =
+                                |name: &str| name.split_ascii_whitespace().last().map(str::len);
+                            *other == named
+                                || hs_cnc::is_extra(named).is_none()
+                                    && of(other).map(|n| &other[other.len() - n..])
+                                        == of(named).map(|n| &named[named.len() - n..])
+                                    && config.get(other, "sensor_type").is_some()
+                        };
+                        let other = config.extras().find(is_it);
+                        let other = other.ok_or(wrong(kind, key, Why::Missing))?;
+                        // The same board has to know what it says.
+                        let at = config
+                            .get(other, "sensor_pin")
+                            .and_then(|pin| config.pin(pin));
+                        let at = match at {
+                            Some(pin) => pin.board,
+                            None => config.get(other, "i2c_mcu").unwrap_or("mcu").trim(),
+                        };
+                        if at != name {
+                            return Err(wrong(kind, key, Why::Unsupported));
+                        }
+                        *which = Some(hs_cnc::sensor_of(config, other, kind)? as u8);
+                    }
+                    How::Air(which)
+                }
+                _ => How::Usual,
+            };
             let pair = two(config, (section, kind), &pin, (usual, 1e5))?;
             job.paired = Some((which as u8, how, pair));
         }
@@ -1357,52 +1428,16 @@ impl Wiring {
         if probe.eddy.is_some() {
             return self.add_coil(config, probe.height);
         }
-        let pin = |key: &'static str| {
-            let text = config.get(S, key).ok_or(wrong(S, key, Why::Missing))?;
-            config.pin(text).ok_or(wrong(S, key, Why::Clash))
-        };
-        let (data, clock) = (pin("dout_pin")?, pin("sclk_pin")?);
-        if data.board != clock.board {
-            return Err(wrong(S, "sclk_pin", Why::Clash));
-        }
-        // Each has its own, the usual first.
-        let (rates, gains): (&[f32], &[&str]) = match config.get(S, "sensor_type") {
-            Some("hx717") => (
-                &[320.0, 80.0, 20.0, 10.0],
-                &["A-128", "B-64", "A-64", "B-8"],
-            ),
-            Some("hx711") => (&[80.0, 10.0], &["A-128", "B-32", "A-64"]),
-            Some(_) => return Err(wrong(S, "sensor_type", Why::Unsupported)),
-            None => return Err(wrong(S, "sensor_type", Why::Missing)),
-        };
-        let hertz = config.number_or(S, "sample_rate", rates[0], 10.0..=320.0)?;
-        if !rates.contains(&hertz) {
-            return Err(wrong(S, "sample_rate", Why::Number));
-        }
-        let gain = config.get(S, "gain").unwrap_or(gains[0]);
-        let gain = gains.iter().position(|known| *known == gain);
-        let gain = gain.ok_or(wrong(S, "gain", Why::Unsupported))? as u8 + 1;
-        // It would not stop when it should without what these take away.
-        for key in [
-            "drift_filter_cutoff_frequency",
-            "buzz_filter_cutoff_frequency",
-            "notch_filter_frequencies",
-        ] {
-            if config.get(S, key).is_some() {
-                return Err(wrong(S, key, Why::Unsupported));
-            }
-        }
-        // Nobody knows how hard it is pushed otherwise.
-        if config.get(S, "counts_per_gram").is_none() {
-            return Err(wrong(S, "counts_per_gram", Why::Missing));
-        }
+        let (name, chip, hertz) = scale_of(config, (S, S))?;
+        let filter = scale::filter(config, (S, S), hertz)?;
         let from_rest = matches!(
             config.get(S, "force_safety_limit_from_tare"),
             Some("True" | "true" | "1" | "yes" | "on")
         );
         let rest = match config.get(S, "reference_tare_counts") {
             _ if from_rest => None,
-            None => return Err(wrong(S, "reference_tare_counts", Why::Missing)),
+            // Nothing is felt with it before that is known: `Probe::is_known`.
+            None => None,
             Some(_) => {
                 let most = 8_388_607.0;
                 Some(config.number_or(S, "reference_tare_counts", 0.0, -most..=most)? as i32)
@@ -1414,7 +1449,9 @@ impl Wiring {
         let looks = config.has(hs_cnc::STUCK);
         let second = match (sensor, looks) {
             (None, false) => None,
-            _ if rates.len() < 4 => return Err(wrong(S, "sensor_type", Why::Unsupported)),
+            _ if config.get(S, "sensor_type") != Some("hx717") => {
+                return Err(wrong(S, "sensor_type", Why::Unsupported));
+            }
             _ => {
                 let jump = match looks {
                     true => {
@@ -1432,20 +1469,47 @@ impl Wiring {
             }
         };
         let cell = Cell {
+            which: scale_number(config, S),
+            chip,
             second,
-            gain,
             hertz,
-            per_gram: config.number_or(S, "counts_per_gram", 0.0, 1.0..=100_000.0)?,
+            filter,
+            per_gram: config.number_or(S, "counts_per_gram", 1.0, 1.0..=100_000.0)?,
             force: config.number_or(S, "trigger_force", 75.0, 10.0..=250.0)?,
             limit: config.number_or(S, "force_safety_limit", 2000.0, 100.0..=10_000.0)?,
             rest,
             tare: config.number_or(S, "tare_time", 4.0 / 60.0, 0.01..=1.0)?,
-            clock: clock.into(),
-            data: data.into(),
         };
-        let on = data.board;
-        self.has_cell(on, Is::Load(cell))
+        self.has_cell(name, Is::Load(cell))
             .ok_or(wrong(S, "dout_pin", Why::Clash))
+    }
+
+    /// Finds the load cells that nothing is felt with: `[load_cell name]`.
+    fn add_balances(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const S: &str = "load_cell";
+        for section in hs_cnc::scales(config).filter(|name| *name != hs_cnc::LOAD_CELL) {
+            let (name, chip, hertz) = scale_of(config, (section, S))?;
+            let cell = Cell {
+                which: scale_number(config, section),
+                chip,
+                second: None,
+                hertz,
+                filter: Filter::default(),
+                per_gram: 1.0,
+                force: 0.0,
+                limit: 0.0,
+                rest: None,
+                tare: 0.0,
+            };
+            if usize::from(cell.which) >= hs_cnc::SCALES {
+                return Err(wrong(S, "sensor_type", Why::Unsupported));
+            }
+            let mut boards = self.boards.iter_mut();
+            let board = boards.find(|board| board.name == name);
+            let board = board.ok_or(wrong(S, "sensor_type", Why::Unsupported))?;
+            board.balances.push(cell);
+        }
+        Ok(())
     }
 
     /// A board has what feels the bed. `None` if it cannot stop what it has to: only what is on it.

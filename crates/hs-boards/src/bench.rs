@@ -61,6 +61,7 @@ impl Bench {
             behind: None,
             crash: false,
             cell: None,
+            balances: Vec::new(),
             pots: Vec::new(),
             glows: Vec::new(),
             expanders: Vec::new(),

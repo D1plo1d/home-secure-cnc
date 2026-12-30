@@ -10,8 +10,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, Colour, Drive, FIRST_SWITCHES, HEATERS, Heeds, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Outputs, SWITCHES, Shaken, Shaking, Weighed,
+    BUTTONS, BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
+    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Want, Weather, Weighed, Weight,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -57,6 +57,8 @@ pub struct Boards {
     arms: Option<u8>,
     /// What is measured by one of their accelerometers, and whether that has said anything yet.
     shaking: Option<Shaking>,
+    /// What is being found out.
+    wanted: Option<Want>,
     shakes: bool,
     /// See [`Self::rounds`].
     rounds: u32,
@@ -89,6 +91,7 @@ impl Boards {
             turn: 0,
             arms: None,
             shaking: None,
+            wanted: None,
             shakes: false,
         };
         for (i, board) in wiring.boards.iter().enumerate() {
@@ -184,7 +187,7 @@ impl Boards {
         let warm = warms.and_then(|sensor| self.reading(now, sensor));
         for board in &mut self.boards {
             board.set_near(now, near);
-            board.set_coil(warm, heeds.taps);
+            board.set_coil(warm, heeds);
             board.set_arms(arms);
             let calls = matches!(board.step, Step::Call(_));
             board.tend(now);
@@ -263,6 +266,12 @@ impl Boards {
         }
     }
 
+    /// What some of them know of the air besides, by which of the machine's sensors they are.
+    pub fn airs(&self) -> impl Iterator<Item = (usize, Weather)> {
+        let all = self.boards.iter().flat_map(Board::airs);
+        all.filter(|(_, air)| air.is_known())
+    }
+
     /// Has one of their accelerometers measure what `Controller::shakes` wants to know, and hands
     /// on what it says. Whether it does, for `Inputs::shakes`. To be called every millisecond or
     /// so, a little after what they have said was heard.
@@ -331,6 +340,37 @@ impl Boards {
     /// For how long the head has been held up in a print, for `Inputs::crash`.
     pub fn crash(&self, now: u64) -> Option<f32> {
         self.boards.iter().find_map(|board| board.crash(now))
+    }
+
+    /// What load cells have said of late, for `Controller::hear_scale`.
+    pub fn weights(&self) -> impl Iterator<Item = (u8, Weight)> {
+        self.boards.iter().flat_map(Board::weights)
+    }
+
+    /// What the pins that measure how thick filament is have of their supply, for
+    /// `Controller::hear_thickness`.
+    pub fn gauges(&self, now: u64) -> [Option<f32>; 2] {
+        let mut out = [None; 2];
+        for (which, share) in self.boards.iter().flat_map(|board| board.gauges(now)) {
+            out[which] = Some(share);
+        }
+        out
+    }
+
+    /// Finds out what `Controller::question`, for `Controller::gets`. To be called every millisecond
+    /// or so.
+    pub fn want(&mut self, wanted: Option<Want>) -> Option<Got> {
+        if wanted != self.wanted {
+            self.wanted = wanted;
+            let want = wanted?;
+            let mut any = false;
+            for board in &mut self.boards {
+                any |= board.wants(want);
+            }
+            return (!any).then_some(Got::Nothing);
+        }
+        let want = wanted?;
+        self.boards.iter_mut().find_map(|board| board.got(want))
     }
 
     /// For `Inputs::rounds`: where in a round of their magnets the motors of X, Y and Z stand, from the time on that
@@ -429,7 +469,8 @@ impl Boards {
             if let Some(felt) = felt {
                 let pressed = felt.low == closes_more[i];
                 match i.checked_sub(MORE_MOTORS) {
-                    Some(button) => inputs.buttons[button] = pressed,
+                    Some(button) if button < BUTTONS => inputs.buttons[button] = pressed,
+                    Some(feeler) => inputs.feels[feeler - BUTTONS] = pressed,
                     None => {
                         inputs.more[i] = pressed;
                         inputs.more_late[i] = late(*felt);

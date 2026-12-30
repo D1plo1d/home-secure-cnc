@@ -82,7 +82,7 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | What | |
 |---|---|
 | Motors | `[stepper_x]`, `_y`, `_z`, `[extruder]`, and up to eight [more](machine.md#more-motors-than-four). Those that go by the same line have to be on such boards, all of them or none |
-| What drives them | TMC2130, 2208, 2209, 2240, 2660 and 5160, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660's `idle_current_percent` is not used: it always gets all |
+| What drives them | TMC2130, 2208, 2209, 2240, 2660 and 5160, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660 gets its `idle_current_percent` half a second after the last thing moved |
 | Lights | in a chain on one wire (`[neopixel]`) or on two (`[dotstar]`), or behind a PCA9533 or PCA9632 |
 | Chips with more pins | an SX1509 (`[sx1509 name]`): `sx1509_name:PIN_3` switches something, and with `hardware_pwm` is on for a share of the time |
 | Chips that measure | an ADS1013 to ADS1115 (`[ads1x1x name]`): `name:AIN0` is a sensor's pin. Such a board does not see for itself that a heater gets too hot; this chip does |
@@ -90,7 +90,7 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | Pins for others | `[static_pwm_clock]` gives a chip its clock, and `[samd_sercom]` says which pins are which wires of an Atmel chip |
 | What says how much they get | on older boards an AD5206, MCP4451, MCP4728 or MCP4018 in place of a screw: `[ad5206 name]` and so on |
 | Heaters | with their sensor on the same board, which has to notice by itself when it is too hot |
-| Sensors | thermistors, amplifiers and platinum, and what a MAX31855, 31856, 31865 or 6675 reads. With `[adc_scaled]` those of a board that measures them beside a supply of their own. And chips on two wires that measure the air around them: `BME280` and its kin (BMP180, 280, 388, BME680), `HTU21D`, `SI7013`, `SI7020`, `SI7021`, `SHT21`, `SHT3X`, `LM75`, `AHT10` to `AHT3X`. How damp the air is, or how high its pressure, they are not asked |
+| Sensors | thermistors, amplifiers and platinum, and what a MAX31855, 31856, 31865 or 6675 reads. With `[adc_scaled]` those of a board that measures them beside a supply of their own. And chips on two wires that measure the air around them: `BME280` and its kin (BMP180, 280, 388, BME680), `HTU21D`, `SI7013`, `SI7020`, `SI7021`, `SHT21`, `SHT3X`, `LM75`, `AHT10` to `AHT3X`. How damp the air is and how high its pressure macros are told as Klipper tells them (`printer['bme280 name'].humidity`), and with an `SGP40` how good it is. That one can go by what other sensors on the same board say (`sgp40_ref_temp_sensor`, `sgp40_ref_humidity_sensor`) |
 | Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu`. Several chains of lights too |
 | Switches | also `probe:y_virtual_endstop` for a nozzle that feels what it touches, and `tmc2209_stepper_x:virtual_endstop` (below) |
 | `[bltouch]` | both of its pins on the same board |
@@ -123,8 +123,10 @@ Sovol's own macros as they come.
 
 ## A nozzle that weighs what it touches
 
-With `[load_cell_probe]` and `endstop_pin: probe:z_virtual_endstop` the nozzle finds the bed by itself, with an HX711 or
-HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings are Klipper's.
+With `[load_cell_probe]` and `endstop_pin: probe:z_virtual_endstop` the nozzle finds the bed by itself, with an HX711,
+HX717, CS1237, ADS1220 or ADS131M02 (M04) on the board that Z's motors are on, as on Prusa's CORE One. The settings are
+Klipper's, and so are the commands: `LOAD_CELL_CALIBRATE` finds out what it counts for a gram, and until somebody has done
+that Z does not home by it. `LOAD_CELL_TEST_TAP` has you tap the nozzle to see that it is felt.
 
 - Before each touch it is made out how the cell stands at rest. The board stops Z by itself once it is pushed by
   `trigger_force` more.
@@ -132,7 +134,13 @@ HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings 
   just gone is where the bed is. The sums are Klipper's.
 - If the cell says nothing, or it is pushed by more than `force_safety_limit`, everything stops. That counts from
   `reference_tare_counts`, or with `force_safety_limit_from_tare: True` from how it stands before each touch.
-- Klipper's filters (`drift_filter_cutoff_frequency` and the like) are not there: settings with them are refused.
+- What makes it drift, and what buzzes, the board takes away before it looks, with Klipper's settings
+  (`drift_filter_cutoff_frequency`, `buzz_filter_cutoff_frequency`, `notch_filter_frequencies`).
+- `PROBE TRIGGER_FORCE=50`, `FORCE_SAFETY_LIMIT` and `TARE_TIME` count for that command.
+
+`[load_cell name]` is a scale by itself: under a spool, say. `LOAD_CELL_READ`, `LOAD_CELL_TARE`, `LOAD_CELL_CALIBRATE` and
+`LOAD_CELL_DIAGNOSTIC` with `LOAD_CELL=name` are Klipper's, and macros see `printer['load_cell name'].force_g`. There can
+be four.
 
 In simulation, with Klipper's own code on the board, it finds the bed to within 0.01 mm.
 

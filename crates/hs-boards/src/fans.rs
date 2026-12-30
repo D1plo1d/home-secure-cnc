@@ -91,7 +91,7 @@ impl Counter {
 /// A switch that says it by its voltage.
 #[derive(Clone, Debug)]
 pub(crate) struct Level {
-    /// Which it is: `hs_cnc::SWITCHES`.
+    /// Which it is: `hs_cnc::SWITCHES`. What comes after those measures how thick filament is.
     pub at: u8,
     pub oid: u32,
     /// Between which shares of the supply it is pressed.
@@ -99,6 +99,7 @@ pub(crate) struct Level {
     pub begun: bool,
     /// Whether it is, and since when, and when that was heard last.
     pub is: Option<(bool, u64, u64)>,
+    pub share: f32,
 }
 
 impl Level {
@@ -110,6 +111,7 @@ impl Level {
             _ => now,
         };
         self.is = Some((pressed, since, now));
+        self.share = share;
     }
 }
 

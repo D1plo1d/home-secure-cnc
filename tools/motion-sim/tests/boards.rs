@@ -1173,10 +1173,13 @@ fn chips_say_how_warm_the_air_is() {
     let air = "[temperature_sensor air]\nsensor_type: LM75\ni2c_bus: i2c1\ni2c_address: 73\n\
                [temperature_sensor cabinet]\nsensor_type: HTU21D\ni2c_mcu: IR3\nmax_temp: 60\n\
                [heater_bed]";
-    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", air);
+    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", air)
+        + "[gcode_macro AIR]\ngcode:\n {% set it = printer['htu21d cabinet'] %}\n \
+           RESPOND MSG=\"{it.temperature} {it.humidity} {printer['lm75 air']}\"\n";
     let Some(mut machine) = with_boards(&text) else {
         return;
     };
+    machine.set_macros(&text).unwrap();
     assert!(machine.until(20, is_ready), "{:?}", status(&machine));
     // These two come first.
     let is = |machine: &Machine, wanted: f32| {
@@ -1192,6 +1195,24 @@ fn chips_say_how_warm_the_air_is() {
         all.any(|[reads, ..]| (reads - machine.blocks[5].now).abs() < 0.3 && reads > 26.0)
     };
     assert!(reads(&machine), "{:?}", status(&machine).extras);
+    // A macro is told the same, and how damp it is: these say the same bits for both.
+    machine.start("AIR\n");
+    machine.run(500);
+    let said = machine
+        .macros
+        .says()
+        .lines
+        .back()
+        .cloned()
+        .unwrap_or_default();
+    let mut parts = said
+        .split(' ')
+        .skip_while(|part| part.parse::<f32>().is_err());
+    let mut part = || parts.next().and_then(|n| n.parse::<f32>().ok());
+    let (temp, damp) = (part().expect(&said), part().expect(&said));
+    let raw = (temp + 46.85) / 175.72;
+    assert!((damp - (raw * 125.0 - 6.0)).abs() < 0.1, "{said}");
+    assert!(said.contains("{'temperature': 31"), "{said}");
     // It is warmer than it may be.
     machine.blocks[5].set(80.0);
     let hot = State::Stopped(Fault::Heat(5, HeatFault::TooHot));
@@ -1323,6 +1344,43 @@ fn chips_have_lights_pins_and_sensors() {
         // Which pins a chip has the board finds out.
         assert!(refused || right.ends_with("16"), "{right}");
     }
+}
+
+/// Several things feel filament, and one measures how thick it is.
+#[test]
+fn boards_feel_filament_in_many_places() {
+    let more = "[filament_switch_sensor spool]\nswitch_pin: ^PE4\n\
+        [filament_switch_sensor low]\nswitch_pin: !PE5\npause_on_runout: no\n\
+        [hall_filament_width_sensor]\nadc1: PA5\nadc2: PA6\nenable: True\n\
+        default_nominal_filament_diameter: 1.75\nmeasurement_delay: 70\n\
+        [heater_bed]";
+    let text = all_on_boards(WAYS[0].0);
+    let mut parts = text.split("[filament_");
+    let before = parts.next().unwrap().to_string();
+    let after = parts.next().and_then(|rest| rest.split_once("\n["));
+    let text = before + &after.map_or(String::new(), |(_, rest)| format!("[{rest}"));
+    let text = text.replace("[heater_bed]", more);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.thick = [0.49, 0.5];
+    machine.run(10_000);
+    let status = |machine: &Machine| machine.controller.status();
+    let thick = status(&machine).thick;
+    assert!(
+        thick.raw[0].abs_diff(4900) < 5 && thick.raw[1].abs_diff(5000) < 5,
+        "{thick:?}"
+    );
+    assert!((thick.is - 1.7).abs() < 0.006, "{thick:?}");
+    assert_eq!(status(&machine).feels, 0b111);
+    machine.no_filament = true;
+    machine.run(1000);
+    assert_eq!(status(&machine).feels, 0b110);
+    machine.feels[0] = false;
+    machine.thick = [0.2, 0.2];
+    machine.run(20_000);
+    assert_eq!(status(&machine).feels, 0);
 }
 
 /// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.

@@ -228,7 +228,21 @@ impl Driver {
         }
         self.was
             .get_or_insert_with(|| Box::new(self.registers.clone()));
-        for (register, value) in self.registers.change(says) {
+        let all = self.registers.change(says);
+        self.is_new(all);
+    }
+
+    /// Nothing has moved for a while, or something does again.
+    pub fn idles(&mut self, idles: bool) {
+        let all = self.registers.idles(idles);
+        if !all.is_empty() {
+            self.is_new(all);
+        }
+    }
+
+    /// These registers are others now.
+    fn is_new(&mut self, all: Vec<(u8, u32)>) {
+        for (register, value) in all {
             match self.changes.iter_mut().find(|(at, _)| *at == register) {
                 Some(told) => told.1 = value,
                 None => self.changes.push((register, value)),

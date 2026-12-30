@@ -135,6 +135,8 @@ a name (`crates/hs-cnc/src/extra.rs`). What they do, and the commands for them, 
 | `[heater_generic]` | `SET_HEATER_TEMPERATURE`, `TEMPERATURE_WAIT` |
 | `[temperature_sensor]` | `TEMPERATURE_WAIT` |
 | `[gcode_button]` | `QUERY_BUTTON`; runs its `press_gcode` and `release_gcode` |
+| `[filament_switch_sensor]`, `[filament_motion_sensor]` | `SET_FILAMENT_SENSOR`, `QUERY_FILAMENT_SENSOR`; [below](#what-feels-filament) |
+| `[hall_filament_width_sensor]`, `[tsl1401cl_filament_width_sensor]` | the same, and `QUERY_FILAMENT_WIDTH` and what goes with it |
 | `[z_thermal_adjust]` | `SET_Z_THERMAL_ADJUST`; the head goes lower or higher as the frame gets warm |
 
 Any of them can be on several pins (`[multi_pin]`). They can be switched in the app too, and macros
@@ -144,7 +146,19 @@ everything is stopped, pins go to their `shutdown_value`, fans that cool somethi
 can, and the rest is off.
 
 How many there can be is up to the board: [`setup.md`](setup.md#pins). There are 16 at most, two of
-them servos, and eight buttons besides.
+them servos, and six buttons besides.
+
+### What feels filament
+
+There can be four of these. A print comes to a pause as soon as one of them finds none, or a wheel does not turn, unless that has
+`pause_on_runout: False`. Then what its `runout_gcode` says is run, in a pause or in the middle of the print. `insert_gcode` is run once
+there is some again while nothing is printed, but not while somebody changes the filament with the app. For three seconds after that
+nothing more is run for the same one (`event_delay`).
+
+What measures how thick filament is has more pushed where that is thinner, and less where it is thicker, once it has gone from there
+to the nozzle (`measurement_delay`). `QUERY_FILAMENT_WIDTH` and `QUERY_RAW_FILAMENT_WIDTH` say what it measures,
+`ENABLE_FILAMENT_WIDTH_SENSOR FLOW_COMPENSATION=0` has it do nothing for that, and `ENABLE_FILAMENT_WIDTH_LOG` has it say each measurement.
+Up to 63 are on their way at once: with more than 630 mm to go they are further apart than Klipper's 10 mm.
 
 ## What stops the machine
 
@@ -218,9 +232,8 @@ Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/kl
 printer's own board. All are taken in but one board for a small computer. What is missing:
 
 - Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
-- **Scales and sensors of a new kind**: `[load_cell]` by itself (there is `[load_cell_probe]`),
-  `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
-- A DS18B20, how good the air is (SGP40), and how damp.
+- **Sensors of a new kind**: `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`.
+- **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
 - **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
   else.
@@ -427,6 +440,8 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
     `EXCLUDE_OBJECT` and what goes with it: see [below](#something-has-come-off);
   - asking the probe: `PROBE`, `PROBE_ACCURACY`, `SCREWS_TILT_CALCULATE` (`[screws_tilt_adjust]`),
     `BED_TILT_CALIBRATE`. All read `samples` and what goes with it. The app shows what came out;
+  - weighing: `LOAD_CELL_TARE`, `LOAD_CELL_READ`, `LOAD_CELL_CALIBRATE`, `LOAD_CELL_DIAGNOSTIC`, `LOAD_CELL_TEST_TAP`
+    ([load cells](boards.md#a-nozzle-that-weighs-what-it-touches));
   - asking what is pressed: `QUERY_ENDSTOPS`, `M119`, `QUERY_PROBE`, `QUERY_BUTTON`;
   - with somebody's hand in it, step by step: see [below](#with-a-sheet-of-paper);
   - what drives a motor, on boards of the printer's own: `SET_TMC_CURRENT`, `SET_TMC_FIELD`, `INIT_TMC`;

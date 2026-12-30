@@ -98,10 +98,39 @@ impl Combined {
 }
 
 /// Chips that measure how warm it is themselves and say so by two wires, as Klipper calls them.
-pub const PAIRED: [&str; 12] = [
+pub const PAIRED: [&str; 13] = [
     "BME280", "HTU21D", "SI7013", "SI7020", "SI7021", "SHT21", "SHT3X", "LM75", "AHT10", "AHT1X",
-    "AHT2X", "AHT3X",
+    "AHT2X", "AHT3X", "SGP40",
 ];
+
+/// What some of them know of the air besides how warm it is. It is not a number if it is not known.
+#[derive(Clone, Copy, Debug)]
+pub struct Weather([f32; 4]);
+
+impl Default for Weather {
+    fn default() -> Self {
+        Self([f32::NAN; 4])
+    }
+}
+
+impl Weather {
+    /// How damp it is, in percent of what it can be, how high its pressure is, in hPa, what is in
+    /// it, as the sensor says it, and how good it is, from 1 to 500: 100 is as usual, and less is
+    /// better.
+    pub fn new(all: [Option<f32>; 4]) -> Self {
+        Self(all.map(|is| is.unwrap_or(f32::NAN)))
+    }
+
+    /// Whether anything of that is known.
+    pub fn is_known(&self) -> bool {
+        self.0.iter().any(|is| !is.is_nan())
+    }
+
+    /// What of that is known, in the order of [`Self::new`].
+    pub fn all(&self) -> [Option<f32>; 4] {
+        self.0.map(|is| (!is.is_nan()).then_some(is))
+    }
+}
 
 /// Of each how many bits come before the temperature, how many are that, and how much one is, °C.
 const BITS: [(u32, u32, f32); 4] = [

@@ -10,10 +10,13 @@
 // (bme280.py, htu21d.py, lm75.py, aht10.py and sht3x.py, https://www.klipper3d.org), rewritten in
 // Rust.
 
-//! Chips that measure how warm it is and say so by two wires, through whichever board they are on.
-//! What some of them know of the air besides that nobody here asks for.
+//! Chips that measure how warm it is and say so by two wires, through whichever board they are on,
+//! and what some of them know of the air besides.
 
-use Say::{Again, Read, Write};
+use crate::bosch::{Bosch, Chip};
+use crate::voc::Voc;
+use Say::{Again, Long, Read, Write};
+use hs_cnc::Weather;
 
 /// How long they may be silent until nobody goes by what they have said, in microseconds, and how
 /// long one is left alone that does not answer.
@@ -24,25 +27,67 @@ const LATE: u64 = 1_000_000;
 
 /// What one is told next.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Say {
+pub(crate) enum Say {
     /// So many of these bytes, and then it needs so many milliseconds.
     Write([u8; 3], u8, u16),
+    /// The same of eight.
+    Long([u8; 8], u16),
     /// This many are told, and so many read.
     Read([u8; 2], u8, u8),
     /// It goes on from there after so many milliseconds.
     Again(u8, u16),
 }
 
-/// Which of Bosch's it is.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Bosch {
-    #[default]
-    Unknown,
-    Bmp180,
-    /// And a BME280.
-    Bmp280,
-    Bmp388,
-    Bme680,
+/// What one of them says, as it is: how warm (°C), damp (%) and dense (hPa) the air is, and what is in
+/// it. Nothing that is no number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Reading {
+    pub temp: f64,
+    pub damp: f64,
+    pub press: f64,
+    pub gas: f64,
+    /// From 1 to 500.
+    pub quality: f64,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        let none = f64::NAN;
+        Self {
+            temp: none,
+            damp: none,
+            press: none,
+            gas: none,
+            quality: none,
+        }
+    }
+}
+
+impl Reading {
+    fn warm(temp: f64) -> Self {
+        Self {
+            temp,
+            ..Self::default()
+        }
+    }
+
+    /// What there is of that but how warm it is.
+    pub fn air(&self) -> Weather {
+        let known = |is: f64| (!is.is_nan()).then_some(is as f32);
+        Weather::new([self.damp, self.press, self.gas, self.quality].map(known))
+    }
+}
+
+/// How one is told to measure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum How {
+    /// As it does by itself.
+    Usual,
+    /// One of Bosch's.
+    Bosch(Bosch),
+    /// An SGP40: whether it is told to begin anew first, and which of the machine's sensors say how
+    /// warm and how damp the air is.
+    Air([Option<u8>; 2]),
 }
 
 /// A talk with one of them.
@@ -50,10 +95,11 @@ enum Bosch {
 pub(crate) struct Talk {
     /// Which of [`hs_cnc::PAIRED`].
     kind: u8,
-    /// How often it takes a sample for one that it says, and how much that is smoothed, for those
-    /// that can be told: `bme280_oversample_temp` and `bme280_iir_filter`.
-    how: [u8; 2],
-    is: Bosch,
+    how: How,
+    bosch: Option<Chip>,
+    voc: Option<Voc>,
+    /// How warm and how damp the air is, for one that has to be told.
+    around: [f64; 2],
     at: u8,
     from: u64,
     asked: Option<u64>,
@@ -83,7 +129,7 @@ impl Talk {
     pub fn measures(how: Measures) -> Self {
         Self {
             measures: Some(how),
-            ..Self::new(0, [0; 2])
+            ..Self::new(0, How::Usual)
         }
     }
 
@@ -92,11 +138,16 @@ impl Talk {
         self.measures.is_some()
     }
 
-    pub fn new(kind: u8, how: [u8; 2]) -> Self {
+    pub fn new(kind: u8, how: How) -> Self {
         Self {
             kind,
             how,
-            is: Bosch::Unknown,
+            bosch: match how {
+                How::Bosch(how) => Some(Chip::new(how)),
+                _ => None,
+            },
+            voc: matches!(how, How::Air(_)).then(Voc::new),
+            around: [25.0, 50.0],
             at: 0,
             from: 0,
             asked: None,
@@ -107,11 +158,10 @@ impl Talk {
 
     /// The board has started anew, or it has not answered: from the beginning.
     pub fn forget(&mut self, from: u64) {
-        *self = Self {
-            from,
-            measures: self.measures,
-            ..Self::new(self.kind, self.how)
-        };
+        (self.at, self.from, self.asked, self.notes) = (0, from, None, [0.0; 4]);
+        if let Some(chip) = &mut self.bosch {
+            chip.forget();
+        }
     }
 
     fn says(&self) -> Say {
@@ -126,60 +176,55 @@ impl Talk {
                 _ => Again(0, 200),
             };
         }
-        let [often, smooth] = self.how;
+        if let Some(chip) = &self.bosch {
+            return chip.says(self.at);
+        }
         let name = hs_cnc::PAIRED[usize::from(self.kind)];
-        match (name, self.is, self.at) {
-            // Which of its kin it is. One of them says so elsewhere.
-            ("BME280", Bosch::Unknown, 0) => Read([0xd0, 0], 1, 1),
-            ("BME280", Bosch::Unknown, _) => Read([0x00, 0], 1, 1),
-            ("BME280", Bosch::Bmp388, 1) => Write([0x1b, 0x32, 0], 2, 2),
-            ("BME280", _, 1) => Write([0xe0, 0xb6, 0], 2, 500),
-            ("BME280", Bosch::Bmp180, 2) => Read([0xb2, 0], 1, 4),
-            ("BME280", Bosch::Bmp180, 3) => Read([0xbc, 0], 1, 4),
-            ("BME280", Bosch::Bmp180, 4) => Write([0xf4, 0x2e, 0], 2, 10),
-            ("BME280", Bosch::Bmp180, 5) => Read([0xf6, 0], 1, 2),
-            ("BME280", Bosch::Bmp280, 2) => Read([0x88, 0], 1, 6),
-            ("BME280", Bosch::Bmp280, 3) => Write([0xf5, 4 << 5 | (smooth & 7) << 2, 0], 2, 2),
-            // It goes on measuring from then on.
-            ("BME280", Bosch::Bmp280, 4) => Write([0xf4, often << 5 | 3, 0], 2, 50),
-            ("BME280", Bosch::Bmp280, 5) => Read([0xfa, 0], 1, 3),
-            ("BME280", Bosch::Bmp388, 2) => Read([0x31, 0], 1, 5),
-            ("BME280", Bosch::Bmp388, 3) => Write([0x1c, 0, 0], 2, 2),
-            ("BME280", Bosch::Bmp388, 4) => Write([0x1d, 2, 0], 2, 50),
-            ("BME280", Bosch::Bmp388, 5) => Read([0x07, 0], 1, 3),
-            ("BME280", Bosch::Bme680, 2) => Read([0xe9, 0], 1, 2),
-            ("BME280", Bosch::Bme680, 3) => Read([0x8a, 0], 1, 3),
-            ("BME280", Bosch::Bme680, 4) => Write([0x75, (smooth & 7) << 2, 0], 2, 2),
-            ("BME280", Bosch::Bme680, 5) => Write([0x74, often << 5 | 1, 0], 2, 50),
-            ("BME280", Bosch::Bme680, 6) => Read([0x22, 0], 1, 3),
-            // Those that are asked for each have to be told so.
-            ("BME280", Bosch::Bmp180, _) => Again(4, 800),
-            ("BME280", _, _) => Again(5, 800),
-            ("LM75", _, 0) => Read([0x00, 0], 1, 2),
-            ("LM75", _, _) => Again(0, 800),
-            ("SHT3X", _, 0) => Write([0x30, 0x93, 0], 2, 2),
-            ("SHT3X", _, 1) => Write([0x30, 0xa2, 0], 2, 2),
-            ("SHT3X", _, 2) => Write([0x22, 0x36, 0], 2, 20),
-            ("SHT3X", _, 3) => Read([0xe0, 0x00], 2, 6),
-            ("SHT3X", _, _) => Again(3, 1000),
-            ("AHT10" | "AHT1X", _, 0) => Write([0xe1, 0x08, 0x00], 3, 40),
-            ("AHT2X", _, 0) => Write([0xbe, 0x08, 0x00], 3, 100),
-            ("AHT3X", _, 0) => Again(1, 100),
-            ("AHT10" | "AHT1X" | "AHT2X" | "AHT3X", _, 1) => Write([0xac, 0x33, 0x00], 3, 110),
-            ("AHT10" | "AHT1X" | "AHT2X" | "AHT3X", _, 2) => Read([0, 0], 0, 6),
+        match (name, self.at) {
+            ("LM75", 0) => Read([0x00, 0], 1, 2),
+            ("LM75", _) => Again(0, 800),
+            ("SHT3X", 0) => Write([0x30, 0x93, 0], 2, 2),
+            ("SHT3X", 1) => Write([0x30, 0xa2, 0], 2, 2),
+            ("SHT3X", 2) => Write([0x22, 0x36, 0], 2, 20),
+            ("SHT3X", 3) => Read([0xe0, 0x00], 2, 6),
+            ("SHT3X", _) => Again(3, 1000),
+            ("AHT10" | "AHT1X", 0) => Write([0xe1, 0x08, 0x00], 3, 40),
+            ("AHT2X", 0) => Write([0xbe, 0x08, 0x00], 3, 100),
+            ("AHT3X", 0) => Again(1, 100),
+            ("AHT10" | "AHT1X" | "AHT2X" | "AHT3X", 1) => Write([0xac, 0x33, 0x00], 3, 110),
+            ("AHT10" | "AHT1X" | "AHT2X" | "AHT3X", 2) => Read([0, 0], 0, 6),
             // It gets warm itself if it is asked much more often.
-            ("AHT10" | "AHT1X" | "AHT2X" | "AHT3X", _, _) => Again(1, 2000),
+            ("AHT10" | "AHT1X" | "AHT2X" | "AHT3X", _) => Again(1, 2000),
+            ("SGP40", 0) => Write([0x36, 0x15, 0], 2, 2),
+            // It looks at itself.
+            ("SGP40", 1) => Write([0x28, 0x0e, 0], 2, 330),
+            ("SGP40", 2) => Read([0, 0], 0, 3),
+            // How good the air is goes by once a second, and by how warm and damp it is.
+            ("SGP40", 3) => {
+                let [temp, damp] = self.around;
+                let part = |share: f64| {
+                    let [a, b] = (libm::rint(share * 65_535.0) as u16).to_be_bytes();
+                    [a, b, check(0xff, &[a, b])]
+                };
+                let [a, b, c] = part(damp / 100.0);
+                let [d, e, f] = part((temp + 45.0) / 175.0);
+                Long([0x26, 0x0f, a, b, c, d, e, f], 950)
+            }
+            ("SGP40", 4) => Read([0, 0], 0, 3),
+            ("SGP40", _) => Again(3, 50),
             // An HTU21D and all that are like it.
-            (_, _, 0) => Write([0xfe, 0, 0], 1, 150),
-            (_, _, 1) => Write([0xf3, 0, 0], 1, 100),
-            (_, _, 2) => Read([0, 0], 0, 3),
+            (_, 0) => Write([0xfe, 0, 0], 1, 150),
+            (_, 1) => Write([0xf3, 0, 0], 1, 100),
+            (_, 2) => Read([0, 0], 0, 3),
+            (_, 3) => Write([0xf5, 0, 0], 1, 100),
+            (_, 4) => Read([0, 0], 0, 3),
             _ => Again(1, 2000),
         }
     }
 
     /// What it is told now, if it is time for that: how many of these bytes, and how many it is to
     /// answer with.
-    pub fn next(&mut self, now: u64) -> Option<([u8; 3], u8, u8)> {
+    pub fn next(&mut self, now: u64) -> Option<([u8; 8], u8, u8)> {
         if self.asked.is_some_and(|at| now.saturating_sub(at) > LATE) {
             self.forget(now + ALONE);
         }
@@ -201,22 +246,53 @@ impl Talk {
                 (self.at, self.from) = (at, after(ms));
                 None
             }
-            Write(bytes, len, ms) => {
+            Write([a, b, c], len, ms) => {
                 (self.at, self.from) = (self.at + 1, after(ms));
-                Some((bytes, len, 0))
+                Some(([a, b, c, 0, 0, 0, 0, 0], len, 0))
+            }
+            Long(bytes, ms) => {
+                (self.at, self.from) = (self.at + 1, after(ms));
+                Some((bytes, 8, 0))
             }
             Read([a, b], len, reads) => {
                 self.asked = Some(now);
-                Some(([a, b, 0], len, reads))
+                Some(([a, b, 0, 0, 0, 0, 0, 0], len, reads))
             }
         }
     }
 
-    /// It has answered, or nobody has: `is_there`. How warm it is, °C, if that is what it said.
-    pub fn hear(&mut self, now: u64, is_there: bool, bytes: &[u8]) -> Option<f32> {
+    /// Which of the machine's sensors say how warm and how damp the air is, if this one has to be
+    /// told.
+    pub fn needs(&self) -> Option<[Option<u8>; 2]> {
+        match self.how {
+            How::Air(which) => Some(which),
+            _ => None,
+        }
+    }
+
+    /// What those say. Without one for how damp it is that is worked out for air that is half as
+    /// damp as it can be at 25 °C.
+    pub fn is_around(&mut self, temp: Option<f32>, damp: Option<f32>) {
+        let vapour = |temp: f64| 17.62 * temp / (243.12 + temp);
+        if let Some(temp) = temp {
+            self.around[0] = f64::from(temp).clamp(-45.0, 130.0);
+        }
+        self.around[1] = match (temp, damp) {
+            (_, Some(damp)) => f64::from(damp).clamp(0.0, 100.0),
+            (Some(_), None) => {
+                let off = vapour(25.0) - vapour(self.around[0]);
+                (libm::exp(off.min(10.0)) * 50.0).clamp(0.0, 100.0)
+            }
+            _ => 50.0,
+        };
+    }
+
+    /// It has answered, or nobody has: `is_there`. What it said, if that is all of it.
+    pub fn hear(&mut self, now: u64, is_there: bool, bytes: &[u8]) -> Option<Reading> {
+        let name = hs_cnc::PAIRED[usize::from(self.kind)];
         if !is_there {
             // This one says so, too, if it has not measured anything new.
-            let waits = hs_cnc::PAIRED[usize::from(self.kind)] == "SHT3X" && self.at == 3;
+            let waits = name == "SHT3X" && self.at == 3 && self.bosch.is_none();
             match waits && self.notes[0] < 5.0 {
                 true => {
                     self.notes[0] += 1.0;
@@ -246,97 +322,81 @@ impl Talk {
                 return None;
             }
             let says = i32::from(high(0) >> if measures.is_short { 4 } else { 0 });
-            return Some(says as f32 * measures.share);
+            return Some(Reading::warm(f64::from(says) * f64::from(measures.share)));
         }
-        let low = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
-        let signed = |value: u16| f64::from(value as i16);
-        let temp = match (hs_cnc::PAIRED[usize::from(self.kind)], self.is, at) {
-            ("BME280", Bosch::Unknown, _) => {
-                self.at = 1;
-                self.is = match bytes[0] {
-                    0x55 => Bosch::Bmp180,
-                    0x58 | 0x60 => Bosch::Bmp280,
-                    0x61 => Bosch::Bme680,
-                    0x50 => Bosch::Bmp388,
-                    _ if at == 0 => return None,
-                    _ => {
-                        self.forget(now + ALONE);
-                        return None;
-                    }
-                };
+        if let Some(chip) = &mut self.bosch {
+            let Ok((goes_on, reading)) = chip.hears(at, bytes) else {
+                self.forget(now + ALONE);
                 return None;
+            };
+            if let Some(to) = goes_on {
+                // It is not done yet if that is the same again.
+                self.from = if to == at { now + 20_000 } else { self.from };
+                self.at = to;
             }
-            ("BME280", Bosch::Bmp180, 2) => {
-                (self.notes[0], self.notes[1]) = (high(0).into(), high(2).into());
-                return None;
-            }
-            ("BME280", Bosch::Bmp180, 3) => {
-                (self.notes[2], self.notes[3]) = (signed(high(0)), signed(high(2)));
-                return None;
-            }
-            ("BME280", Bosch::Bmp280, 2) => {
-                self.notes = [low(0).into(), signed(low(2)), signed(low(4)), 0.0];
-                return None;
-            }
-            ("BME280", Bosch::Bmp388, 2) => {
-                self.notes = [
-                    f64::from(low(0)) * 256.0,
-                    f64::from(low(2)) / 1_073_741_824.0,
-                    f64::from(bytes[4] as i8) / 281_474_976_710_656.0,
-                    0.0,
-                ];
-                return None;
-            }
-            ("BME280", Bosch::Bme680, 2) => {
-                self.notes[0] = low(0).into();
-                return None;
-            }
-            ("BME280", Bosch::Bme680, 3) => {
-                (self.notes[1], self.notes[2]) = (signed(low(0)), f64::from(bytes[2] as i8));
-                return None;
-            }
-            ("BME280", Bosch::Bmp180, _) => {
-                let [ac5, ac6, mc, md] = self.notes;
-                let one = (f64::from(high(0)) - ac6) * ac5 / 32768.0;
-                (one + mc * 2048.0 / (one + md) + 8.0) / 160.0
-            }
-            ("BME280", Bosch::Bmp388, _) => {
-                let raw = f64::from(low(0)) + f64::from(bytes[2]) * 65536.0;
-                // It has not measured anything yet.
-                if raw == 8_388_608.0 {
-                    return None;
-                }
-                let [t1, t2, t3, _] = self.notes;
-                let part = raw - t1;
-                (t2 * part + part * part * t3).clamp(-40.0, 85.0)
-            }
-            ("BME280", _, _) => {
-                let raw = u32::from(high(0)) << 4 | u32::from(bytes[2]) >> 4;
-                if raw == 0x80000 {
-                    return None;
-                }
-                let ([t1, t2, t3, _], raw) = (self.notes, f64::from(raw));
-                let part = raw / 131_072.0 - t1 / 8192.0;
-                ((raw / 16384.0 - t1 / 1024.0) * t2 + part * part * t3) / 5120.0
-            }
-            ("LM75", ..) => f64::from(bytes[0] as i8) + f64::from(bytes[1] >> 7) * 0.5,
-            ("SHT3X", ..) => {
+            return reading;
+        }
+        match name {
+            "LM75" => Some(Reading::warm(
+                f64::from(bytes[0] as i8) + f64::from(bytes[1] >> 7) * 0.5,
+            )),
+            "SHT3X" => {
                 self.notes[0] = 0.0;
-                (check(0xff, &bytes[..2]) == bytes[2])
-                    .then(|| -45.0 + 175.0 * f64::from(high(0)) / 65535.0)?
+                let damp = 100.0 * f64::from(high(3)) / 65_535.0;
+                let is_sound = |i: usize| check(0xff, &bytes[i..i + 2]) == bytes[i + 2];
+                is_sound(0).then(|| Reading {
+                    damp: if is_sound(3) { damp } else { f64::NAN },
+                    ..Reading::warm(-45.0 + 175.0 * f64::from(high(0)) / 65_535.0)
+                })
             }
-            ("AHT10" | "AHT1X" | "AHT2X" | "AHT3X", ..) => {
+            "AHT10" | "AHT1X" | "AHT2X" | "AHT3X" => {
                 // It is not done yet.
                 if bytes[0] & 0x80 != 0 {
                     return None;
                 }
                 let raw = u32::from(bytes[3] & 0x0f) << 16 | u32::from(high(4));
-                f64::from(raw) * 200.0 / 1_048_576.0 - 50.0
+                let damp = u32::from_be_bytes([0, bytes[1], bytes[2], bytes[3]]) >> 4;
+                Some(Reading {
+                    // Klipper has it in whole ones.
+                    damp: libm::floor(f64::from(damp) * 100.0 / 1_048_576.0),
+                    ..Reading::warm(f64::from(raw) * 200.0 / 1_048_576.0 - 50.0)
+                })
             }
-            _ => (check(0, &bytes[..2]) == bytes[2])
-                .then(|| 0.002_681 * f64::from(high(0)) - 46.85)?,
-        };
-        Some(temp as f32)
+            "SGP40" => {
+                let voc = self.voc.as_mut()?;
+                if at == 2 || check(0xff, &bytes[..2]) != bytes[2] {
+                    return None;
+                }
+                let [temp, damp] = self.around;
+                Some(Reading {
+                    damp,
+                    gas: high(0).into(),
+                    quality: voc.takes(high(0)),
+                    ..Reading::warm(temp)
+                })
+            }
+            _ => {
+                if check(0, &bytes[..2]) != bytes[2] {
+                    return None;
+                }
+                // How warm it is first, and then how damp.
+                let is = f64::from(high(0));
+                let part = if at == 2 { 0 } else { 1 };
+                self.notes[part] = match part {
+                    0 => 0.002_681 * is - 46.85,
+                    _ => (0.001_907 * f64::from(high(0) ^ 2) - 6.0).clamp(0.0, 100.0),
+                };
+                self.notes[2 + part] = 1.0;
+                let known = |part: usize| match self.notes[2 + part] > 0.0 {
+                    true => self.notes[part],
+                    false => f64::NAN,
+                };
+                (!known(0).is_nan()).then(|| Reading {
+                    damp: known(1),
+                    ..Reading::warm(known(0))
+                })
+            }
+        }
     }
 }
 
@@ -352,20 +412,44 @@ mod tests {
     use super::*;
     use alloc::vec::Vec;
 
+    const HOW: How = How::Bosch(Bosch {
+        temp: 2,
+        damp: 2,
+        press: 2,
+        filter: 1,
+        heats: [320, 150],
+    });
+
+    fn talk(kind: usize) -> Talk {
+        Talk::new(
+            kind as u8,
+            match hs_cnc::PAIRED[kind] {
+                "BME280" => HOW,
+                "SGP40" => How::Air([None; 2]),
+                _ => How::Usual,
+            },
+        )
+    }
+
     /// What `tools/klipper/paired.py` has Klipper's own code make of the same.
     #[test]
     fn klipper_makes_the_same_of_it() {
         let mut count = 0;
         for line in include_str!("paired.txt").lines() {
             let mut parts = line.split(' ');
-            let (Some(name), Some(hex), Some(wanted)) = (parts.next(), parts.next(), parts.next())
-            else {
+            let (Some(name), Some(hex)) = (parts.next(), parts.next()) else {
                 panic!("{line}");
             };
+            let wanted: Vec<f64> = parts.map(|part| part.parse().unwrap()).collect();
+            if name == "VOC" {
+                is_as_good(hex.parse().unwrap(), &wanted);
+                count += 1;
+                continue;
+            }
             let digit = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
             let inside: Vec<u8> = (0..hex.len()).step_by(2).map(digit).collect();
             let kind = hs_cnc::PAIRED.iter().position(|it| *it == name).unwrap();
-            let mut talk = Talk::new(kind as u8, [2, 1]);
+            let mut talk = talk(kind);
             let mut found = Vec::new();
             for ms in 0..20_000 {
                 let now = ms * 1000;
@@ -380,21 +464,48 @@ mod tests {
             }
             // It goes on saying so.
             assert!(found.len() > 7, "{name} {found:?}");
-            let wanted: f64 = wanted.parse().unwrap();
-            let is = f64::from(found[0]);
-            assert!(
-                (is - wanted).abs() <= wanted.abs() * 1e-6 + 1e-5,
-                "{name} {is} {wanted}"
-            );
+            // The first may not have measured all.
+            let Reading {
+                temp,
+                damp,
+                press,
+                gas,
+                ..
+            } = found[4];
+            for (is, wanted) in [temp, damp, press, gas].into_iter().zip(&wanted) {
+                assert!(
+                    is.is_nan() && wanted.is_nan() || crate::bosch::is_close(is, *wanted),
+                    "{name} {:?} {wanted:?}",
+                    found[4]
+                );
+            }
             count += 1;
         }
-        assert_eq!(count, 72);
+        assert_eq!(count, 76);
+    }
+
+    fn is_as_good(seed: u32, wanted: &[f64]) {
+        let mut at = seed;
+        let mut chance = || {
+            at = at.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff;
+            at >> 16
+        };
+        let (mut voc, mut base) = (Voc::new(), 0);
+        for second in 0..20_000 {
+            if second % 700 == 0 {
+                base = 24_000 + chance() % 9000;
+            }
+            let is = voc.takes((base + chance() % 200) as u16);
+            if second % 100 == 99 {
+                assert_eq!(is, wanted[second / 100], "{seed}: {second}");
+            }
+        }
     }
 
     #[test]
     fn what_does_not_answer_is_asked_again() {
-        for kind in 0..hs_cnc::PAIRED.len() as u8 {
-            let mut talk = Talk::new(kind, [2, 1]);
+        for kind in 0..hs_cnc::PAIRED.len() {
+            let mut talk = talk(kind);
             // Nobody is there; or what it says gets lost.
             for is_there in [Some(false), None] {
                 let mut tells = 0;
