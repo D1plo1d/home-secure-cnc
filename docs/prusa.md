@@ -43,6 +43,23 @@ SHA-256 of some salt and that firmware, which is in Prusa's `.bbf`. Its owner pu
 on the card of this chip, as `PRUSA/FIRMWARE.BBF`. With another version the extension board would want to flash the controller,
 which it cannot from here: the bed stays off, until the printer has been off and the right file is there.
 
+## The main board
+
+**Nobody has done this yet**, neither with the file that is made here nor back again. What is certain is only that the file is built, that it
+is one that Prusa's bootloader would take by what Prusa's own tools say of it, and what that Klipper does on a simulated board.
+
+1. Have Prusa's `.bbf` of the version that is on the printer now: it is the way back. With an L or an INDX it goes on this chip's card
+   too, as `PRUSA/FIRMWARE.BBF`.
+2. `tools/printers/prusa/xbuddy/make.sh one` makes `firmware.bbf`; `one-indx`, `l` or `l-indx` for the others. It wants
+   `arm-none-eabi-gcc` 14.2.1, fetches that Klipper at the commit that all of this was tried with, and adds PrintSpool's file. For a printer with an MMU3
+   take the one without INDX.
+3. With an INDX the image is for an xBuddy of a newer kind (its BOM id is 37 or higher): on an older one the pins of the head's reset and
+   of a fan are the other way round.
+4. Switch the printer off and break the appendix of the xBuddy, as Prusa describes it for firmware of one's own. That cannot be undone.
+5. Put `firmware.bbf` on a USB stick with FAT32, put it into the printer, and switch it on. Prusa's bootloader asks about firmware that is not signed.
+6. Take the stick out, connect this chip with the printer's USB socket, and add the printer in the app: "Which one do you have?", then
+   CORE One. What comes next is said there.
+
 ## Everything that Prusa's firmware does
 
 From `ProjectOptions.cmake` of [Prusa-Firmware-Buddy](https://github.com/prusa3d/Prusa-Firmware-Buddy) 9.2.0: each `HAS_…` that is on for one of these four.
@@ -89,7 +106,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
 | `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | ✓ | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. How long the filter has had air through it is counted, and said when it has 100 of its 600 hours left |
 | `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | part | the hotend for 400 °C: [`high-temp.cfg`](../tools/printers/prusa/high-temp.cfg) says that it is there. If it is not said, the app asks once the printer is on, and nothing heats after "It is cold". With the door open and 290 °C the app says not to reach in. Prusa's changes the setting by itself |
-| `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | ✓ | `SELF_TEST`: how fast each fan turns, and how fast nozzle and bed get warm. Motors and switches: the app's check of a new machine |
+| `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | ✓ | `SELF_TEST`: how far X and Y get (not with an INDX, where docks are in the way), how fast each fan turns, and how fast nozzle and bed get warm |
 | `COLDPULL` | ✓ | `COLD_PULL` leads somebody through it |
 | `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | ✓ | [`EMPTY_NOZZLE`](macros.md#without-a-job) after every print, also one that was given up, and after filament was loaded. It is pushed in again before the first that is to come out, also after a restart, and is known for each tool. What is soft stays. Without that macro it is off. What is back is unloaded without heat |
 | `NOZZLE_CLEANER_LITE` | ✓ | `CLEANER_INSTALLED ON=1`, and then it is used before each print, and by `G12` |
@@ -148,7 +165,7 @@ Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), [`service.cfg`]
 [`indx.cfg`](../tools/printers/prusa/indx.cfg), [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg) and
 [`indx-find.cfg`](../tools/printers/prusa/indx-find.cfg), or with an MMU3 [`mmu.cfg`](../tools/printers/prusa/mmu.cfg), in this order; and last, if it is there, the hotend for 400 °C. With them, and with
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
-print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app does not offer it yet: without what hangs on the extension board it is not finished.
+print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app offers them in its list of printers, and asks what is on the printer.
 
 ## In which order
 

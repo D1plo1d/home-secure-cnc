@@ -153,7 +153,7 @@ globalThis.hsRelay = (() => {
     const size = printer ? printer.size : ["wide", "deep", "high"].map((k) => Number(trim(k).replace(",", ".")));
     const lines = { speaks: made.speaks, way: made.way, host: made.way === "cable" ? "" : trim("host"), port: isPrusa() ? made.port : "", serial: isBambu() ? trim("serial").toUpperCase() : "", code: trim("code"), key: isPrusa() ? made.key : "", certificate: isPrusa() ? made.certificate : "", files: printer?.files || "", size: size.join(", "), nozzle_diameter: made.nozzle };
     const settings = `[relay]\n${Object.entries(lines).filter(([, v]) => v !== "").map(([k, v]) => `${k}: ${v}\n`).join("")}`;
-    const answer = await ask("setUp", { machine: made.i ?? undefined, name: short(trim("name") || trim("model")), model: short(trim("model")), cura: "", slicing: "", settings });
+    const answer = await setUp({ machine: made.i ?? undefined, name: short(trim("name") || trim("model")), model: short(trim("model")), cura: "", slicing: "", settings });
     if (answer?.why) { made.wrong = wrong(answer); return false; }
     made.i ??= answer; made.since = Date.now();
     await look();

@@ -94,8 +94,8 @@ fn shop(files: Store<Card>) -> Shop<Store<Card>> {
         signed: hs_shop_device::signed,
         first: hs_slicer::RELEASES,
     });
-    // What `hs_device::Machine::keep` has room for.
-    shop.set_most_kept(64_000);
+    // What there is room for in the flash: 192 kB, by `firmware/partitions`.
+    shop.set_most_kept(190_000);
     shop
 }
 

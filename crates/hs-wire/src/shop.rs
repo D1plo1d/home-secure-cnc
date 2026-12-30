@@ -2349,11 +2349,15 @@ pub struct SetUp {
     pub slicing: String,
     /// As in Klipper's `printer.cfg`.
     pub settings: String,
+    /// These are not all of its settings: the rest comes with others. One like this has no name, and nothing is done yet.
+    pub more: bool,
+    /// How many bytes of them came before, with those that said so.
+    pub before: u32,
 }
 
 impl SetUp {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 6;
+    pub const LAST: u32 = 8;
 }
 
 impl Owned for SetUp {
@@ -2365,6 +2369,8 @@ impl Owned for SetUp {
             34 => To::Text(&mut self.cura),
             42 => To::Text(&mut self.slicing),
             50 => To::Text(&mut self.settings),
+            56 => To::Bool(&mut self.more),
+            64 => To::U32(&mut self.before),
             _ => return None,
         })
     }
@@ -2376,6 +2382,8 @@ impl Owned for SetUp {
         some_bytes(out, 4, self.cura.as_bytes());
         some_bytes(out, 5, self.slicing.as_bytes());
         some_bytes(out, 6, self.settings.as_bytes());
+        some_u64(out, 7, u64::from(self.more));
+        some_u64(out, 8, u64::from(self.before));
     }
 }
 

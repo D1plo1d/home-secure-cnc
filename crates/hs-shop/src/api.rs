@@ -338,7 +338,26 @@ impl<F: Files> Shop<F> {
                 })))
             }
             What::ForgetAway => no(self.forget_away(), "gone"),
-            What::SetUp(it) => {
+            // A request is not as long as settings may be.
+            What::SetUp(it) if it.more => {
+                if it.before == 0 {
+                    self.typed.clear();
+                }
+                let len = self.typed.len();
+                if len != it.before as usize || len + it.settings.len() > crate::LONGEST_SETTINGS {
+                    return None;
+                }
+                self.typed.push_str(&it.settings);
+                Some(Ok(DONE))
+            }
+            What::SetUp(mut it) => {
+                let before = core::mem::take(&mut self.typed);
+                if it.before > 0 {
+                    if before.len() != it.before as usize {
+                        return None;
+                    }
+                    it.settings.insert_str(0, &before);
+                }
                 let (name, model) = (wire::short(it.name)?, wire::short(it.model)?);
                 let cura = wire::short(it.cura)?;
                 if name.trim().is_empty()

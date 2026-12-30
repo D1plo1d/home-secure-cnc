@@ -37,6 +37,18 @@ function heard(bytes) {
 // Asks this device something, whatever device it is about.
 const askHere = async (what, about = {}) => heard(new Uint8Array(await send(joined([[MACHINE], encode(messages.Request, { [what]: about })]))));
 /** Asks the device that it is about: a `Request` of `proto/shop.proto`, by the name of its field. */
+/** Tells a device what a machine is. Settings that are longer than a request may be go there in pieces. */
+async function setUp(all) {
+  const PIECE = 24000, bytes = new TextEncoder().encode(all.settings), whole = new TextDecoder();
+  let before = 0;
+  // A letter may be several bytes: what is cut off of one goes with the next piece.
+  for (let at = 0; bytes.length - at > PIECE; at += PIECE) {
+    const settings = whole.decode(bytes.subarray(at, at + PIECE), { stream: true });
+    await ask("setUp", { machine: all.machine, settings, more: true, before });
+    before += new TextEncoder().encode(settings).length;
+  }
+  return ask("setUp", { ...all, settings: before ? new TextDecoder().decode(bytes.subarray(before)) : all.settings, before });
+}
 async function ask(what, about = {}) {
   const [device, exact] = addressed(about);
   if (!device) return askHere(what, exact);
@@ -1191,7 +1203,7 @@ function stationSheet(i) {
     ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${picks && shop.slicer && !station.at.device ? `<button style="width:100%;text-align:left" data-act="jig" data-i="${i}">Tapes and boards<p class="muted small">Where the needle finds them</p></button>` : ""}${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${prints ? "Name, size, nozzle, motors and heaters" : "Name, size and motors"}. A print head, a laser or a spindle can be added</p></button>
-      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
+      ${station.model.startsWith("COREONE") && station.macros ? "" : `<button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>`}
       <button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
     ${live.state === "stopped" ? "" : `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>`}`;
 }
@@ -2173,7 +2185,7 @@ async function serve(mine, m, going) {
   if (typeof m.keep === "string" && machine !== undefined) {
     const { name, model, cura, slicing, sheets } = shop.stations[machine], settings = await ask("settings", { machine });
     // What each slicer knows of a machine is its own.
-    await ask("setUp", { machine, name, model, cura, slicing: slicingWith(mine.what !== "print" ? { slicing, sheets: m.keep } : { slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
+    await setUp({ machine, name, model, cura, slicing: slicingWith(mine.what !== "print" ? { slicing, sheets: m.keep } : { slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
     return look();
   }
   throw new Error("The app does not know what that is");

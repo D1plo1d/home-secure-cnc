@@ -368,7 +368,9 @@ jobs:
       - name: Set up printers in the app, scan spools, and slice for each its own way
         run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Rolls of filament that are counted, known again, and run out
-        run: timeout 400 node tools/shop-sim/rolls.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+        run: |
+          timeout 400 node tools/shop-sim/rolls.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+          timeout 400 node tools/shop-sim/takeover.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Prints in several colours, with two print heads and by hand
         run: timeout 500 node tools/shop-sim/several.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: From models to prints in several colours, with print heads, a changer and by hand

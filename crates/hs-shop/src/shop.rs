@@ -822,6 +822,8 @@ pub struct Shop<F> {
     /// What others can do something about, and have not been told.
     pub(crate) happened: Vec<&'static str>,
     pub(crate) people: Option<alloc::boxed::Box<hs_access::People>>,
+    /// What has come so far of settings that are too long for one request.
+    pub(crate) typed: String,
     /// Somebody at what a board of this machine wants to know: `see_to_stock`.
     stock: Option<(usize, Stock)>,
     /// The machines.
@@ -922,6 +924,7 @@ impl<F: Files> Shop<F> {
         Self {
             people: None,
             happened: Vec::new(),
+            typed: String::new(),
             stock: None,
             most_machines: count,
             relays: false,

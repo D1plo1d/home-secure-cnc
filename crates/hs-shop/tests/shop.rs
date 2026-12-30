@@ -1115,6 +1115,43 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
     assert_eq!(small.stations.len(), 1);
 }
 
+/// Settings may be longer than a request.
+#[test]
+fn long_settings_come_in_pieces() {
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    let mut say = |what: What| works.with(|shop, drives| ask(shop, drives, what));
+    let half = ENDER.len() / 2;
+    let piece = |settings: &str, before: usize| {
+        What::SetUp(w::SetUp {
+            settings: settings.into(),
+            more: true,
+            before: before as u32,
+            ..w::SetUp::default()
+        })
+    };
+    let last = |settings: &str, before: usize| {
+        What::SetUp(w::SetUp {
+            name: "Ada".into(),
+            settings: settings.into(),
+            before: before as u32,
+            ..w::SetUp::default()
+        })
+    };
+    let done = say(piece(&ENDER[..half], 0));
+    // Something got lost: it begins again.
+    assert_ne!(say(piece(&ENDER[half..], half + 1)), done);
+    assert_eq!(say(piece(&ENDER[..9], 0)), done);
+    assert_eq!(say(piece(&ENDER[9..half], 9)), done);
+    assert_eq!(say(last(&ENDER[half..], half)), Said::Number(0));
+    let settings = What::Settings(w::OfMachine { machine: 0 });
+    assert_eq!(say(settings), Said::Text(ENDER.into()));
+    // What came before is gone, and nobody can have more kept than there may be.
+    assert!(!matches!(say(last(&ENDER[half..], half)), Said::Number(_)));
+    let long = "#".repeat(60_000);
+    assert_eq!(say(piece(&long, 0)), done);
+    assert_ne!(say(piece(&long, 60_000)), done);
+}
+
 #[test]
 fn setting_up_as_the_app_asks_for_it() {
     let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
@@ -1127,6 +1164,7 @@ fn setting_up_as_the_app_asks_for_it() {
             cura: "creality_ender3".into(),
             slicing: "{}".into(),
             settings: settings.into(),
+            ..w::SetUp::default()
         })
     };
     let mut say = |what: What| works.with(|shop, drives| ask(shop, drives, what));
@@ -1195,6 +1233,7 @@ gcode:
             cura: "creality_ender3".into(),
             slicing: "{}".into(),
             settings: settings.into(),
+            ..w::SetUp::default()
         })
     };
     let mut say = |what: What| works.with(|shop, drives| ask(shop, drives, what));
@@ -1272,6 +1311,7 @@ gcode:
         cura: "creality_ender3".into(),
         slicing: "{}".into(),
         settings: format!("{asks}{ENDER}"),
+        ..w::SetUp::default()
     });
     let said = works.with(|shop, drives| ask(shop, drives, set_up));
     assert_eq!(said, Said::Number(0));
@@ -1311,6 +1351,7 @@ gcode:
         cura: "creality_ender3".into(),
         slicing: "{}".into(),
         settings: format!("{macros}{ENDER}"),
+        ..w::SetUp::default()
     });
     assert_eq!(
         works.with(|shop, drives| ask(shop, drives, set_up)),

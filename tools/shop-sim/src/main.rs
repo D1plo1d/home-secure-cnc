@@ -886,7 +886,7 @@ fn main() {
         signed: hs_shop_device::signed,
         first: hs_slicer::RELEASES,
     });
-    shop.set_most_kept(64_000);
+    shop.set_most_kept(190_000);
     let camera = setting("SHOP_CAMERA").map(|of| camera::Camera::new(&of));
     shop.set_camera(camera.as_ref().map(camera::Camera::is));
     shop.has_screen = setting("SHOP_SCREEN").as_deref() != Some("none");

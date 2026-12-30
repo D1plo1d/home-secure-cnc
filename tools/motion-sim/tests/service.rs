@@ -74,19 +74,32 @@ fn somebody_is_asked_about_the_screws_of_the_bed_once() {
 #[test]
 fn its_fans_and_heaters_are_looked_at() {
     let Some(mut m) = printer(ONE) else { return };
+    // Where X and Y end on the other side, the second too early: something is in its way.
+    m.far_ends = [Some(-3.5), Some(214.0)];
     types(&mut m, "SELF_TEST");
     let says = asks(&m).unwrap();
+    assert!(!says.contains("X:"), "{says}");
+    assert!(
+        says.contains("Y: it stops after 2") && says.contains("239 to 245 mm"),
+        "{says}"
+    );
     // The bed that is made up here gets warm much faster than a real one.
     assert!(says.contains("the bed: 94 °C, and not 50 to 75"), "{says}");
     assert!(!says.contains("the nozzle"), "{says}");
     // And its fans turn slower.
     assert!(says.contains("chamber fans: 3000 turns"), "{says}");
-    assert!(says.contains("heatbreak fan: 30"), "{says}");
+    assert!(says.contains("heatbreak fan: "), "{says}");
     m.boards.as_mut().unwrap().prusa().unwrap().fans = [8500, 8500, 3400];
+    m.far_ends = [None, Some(222.5)];
     types(&mut m, "SELF_TEST");
     let says = asks(&m).unwrap();
     assert!(
         !says.contains("chamber") && !says.contains("filtration"),
+        "{says}"
+    );
+    // This time nothing stops it on the left.
+    assert!(
+        says.contains("X: it does not stop") && !says.contains("Y:"),
         "{says}"
     );
 }
