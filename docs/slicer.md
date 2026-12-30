@@ -205,7 +205,7 @@ A machine is found by its place in the list:
 | `heat` | the hottest that the nozzle and the bed may be, in °C; 0 for none |
 | `loaded` | what is in it, if known: `{ kind, colour, called }`, such as `PLA`, `#2f6fc4`, `blue` |
 | `places` | if there are several that filament comes from: a list of `{ name, loaded }`, such as `Head 2` |
-| `rests` | how warm its bed stays when a print has waited for 10 minutes, in °C: 0 if it goes off |
+| `rests` | how warm its bed stays when a print has waited for 10 minutes, in °C, but never warmer than the print has it: 0 if it goes off, 1000 for as warm as the print has it |
 | `shares` | all of those end in one nozzle, as with a changer; otherwise each has its own |
 | `idle` | it is doing nothing now |
 | `profile` | the text that this slicer has kept for it, or empty |

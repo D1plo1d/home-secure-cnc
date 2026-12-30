@@ -30,12 +30,12 @@ been compared with what Klipper does: [below](#beside-klipper).
 - Filament is not pushed through a nozzle below `min_extrude_temp` (170 °C).
 - Nobody can ask for more than `max_temp`.
 - After 10 minutes with nothing to do (`[idle_timeout] timeout`), also in a pause, the heaters go off. A
-  paused print heats up again before it goes on. While a print waits for filament the
-  bed can rest at a temperature that a person has set for the printer (0 at first: it
-  goes off as well), so that the print does not come loose. That has no end, and is
-  never hotter than the print had it. It warms up again as soon as somebody starts to
-  change the filament. A print that waits because the power went has its bed rest at the
-  same temperature, if it was heated ([below](#after-a-power-cut)).
+  paused print heats up again before it goes on. The bed stays as warm as the print had it, so that
+  the print does not come loose, or cooler or off if a person has said so for the printer
+  (`BedRests`). Klipper lets it go off. It goes off 24 hours after the nozzle, so whoever comes
+  back the next day finds the print where it was. If it rested cooler, it warms up again as soon as
+  somebody starts to change the filament. A print that waits because the power went has its bed rest
+  at the same temperature, if it was heated ([below](#after-a-power-cut)).
 - One reading that makes no sense is passed over, and may be a plug that comes loose. They are
   counted from when a job begins, and at three the app says whose thermistor's wiring to look at.
 - The nozzle's own fan runs while the nozzle is on or above 50 °C, or as `[heater_fan]` says.
@@ -406,7 +406,7 @@ is done, the heat, the fan and the speed as they are now, where zero was, and ho
 bed is, which nobody can measure with a print on it. The shop keeps that once a second
 ([`shop.md`](shop.md#a-print-that-was-cut-short)). `Controller::return_to` goes back to there.
 It is never called before a person has said so. Until then the nozzle and the motors are off;
-the bed too, or it rests as while a print waits for filament, if that is set for the printer
+the bed stays warm as in a pause, for 24 hours, unless that is switched off for the printer
 (`BedRests`). Then, in this order:
 
 1. It **reads the file** from the beginning up to the place, without doing any of it. So it

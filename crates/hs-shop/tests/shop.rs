@@ -4,8 +4,8 @@
 
 use hs_cnc::{Command, Ended, Kind, NOZZLE, Reason, Refusal, State, Trouble};
 use hs_shop::{
-    Drive, END, Files, Fit, Material, Memory, Never, NewRoll, NotSetUp, NotTaken, RollId, Shape,
-    Shop, Size, StationConfig, Step, Store, Which, Work, roll_id,
+    AS_PRINTED, Drive, END, Files, Fit, Material, Memory, Never, NewRoll, NotSetUp, NotTaken,
+    RollId, Shape, Shop, Size, StationConfig, Step, Store, Which, Work, roll_id,
 };
 
 mod works;
@@ -535,14 +535,20 @@ fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
 }
 
 #[test]
-fn the_bed_rests_while_a_print_waits_for_filament() {
+fn the_bed_stays_warm_while_a_print_waits() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let (old, new) = (red(&mut works, None), red(&mut works, None));
     assert!(works.shop.is_loaded(0, 0, Some(old)));
     let rests = |works: &mut Works, to: f32| {
         works.with(|shop, d| ask(shop, d, filament(0, On::BedRests(to))))
     };
+    // Nobody has chosen, also not on one that was set up before there was a choice.
+    assert_eq!(works.shop.stations[0].bed_rests, AS_PRINTED);
     assert_eq!(rests(&mut works, 900.0), refused("too hot"));
+    assert_eq!(rests(&mut works, 0.0), DONE);
+    let mut again = Works::new(vec![printer("Ada", 250.0, 100)]);
+    assert!(again.shop.restore_bytes(&works.shop.to_bytes()));
+    assert_eq!(again.shop.stations[0].bed_rests, 0.0);
     assert_eq!(rests(&mut works, 45.0), DONE);
     // It is kept.
     let mut again = Works::new(vec![printer("Ada", 250.0, 100)]);
@@ -563,21 +569,34 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
         }
     };
     works.until(600, "it prints", |w| w.rigs[0].status().used > 1.0);
-    // In any other pause it goes off as ever.
-    assert_eq!(
-        works.with(|shop, d| ask(shop, d, command(0, Do::Pause))),
-        DONE
-    );
-    wait(&mut works, 11);
-    assert_eq!(works.rigs[0].status().heat_target, [0.0; 2]);
-    assert_eq!(
-        works.with(|shop, d| ask(shop, d, command(0, Do::Resume))),
-        DONE
-    );
-    works.until(600, "it goes on", |w| {
-        w.rigs[0].status().state == State::Running
-    });
-    assert_eq!(bed(&works), 60.0);
+    // Whatever it waits for, here because somebody has paused it.
+    let tell = |works: &mut Works, what: Do| {
+        let answer = works.with(|shop, d| ask(shop, d, command(0, what)));
+        assert_eq!(answer, DONE);
+    };
+    for (to, is) in [(45.0, 45.0), (0.0, 0.0), (AS_PRINTED, 60.0)] {
+        assert_eq!(rests(&mut works, to), DONE);
+        tell(&mut works, Do::Pause);
+        wait(&mut works, 11);
+        let status = works.rigs[0].status();
+        assert_eq!(status.heat_target, [0.0, is], "{to}");
+        assert_eq!(status.bed_is_off(), is == 0.0);
+        // For a day, until whoever comes the next day has seen it.
+        works.rigs[0].0.sleep(23);
+        wait(&mut works, 1);
+        assert_eq!(bed(&works), is, "{to}");
+        works.rigs[0].0.sleep(1);
+        wait(&mut works, 1);
+        assert_eq!(bed(&works), 0.0, "{to}");
+        assert!(works.rigs[0].status().bed_is_off());
+        // It is as warm as before when it goes on.
+        tell(&mut works, Do::Resume);
+        works.until(900, "it goes on", |w| {
+            w.rigs[0].status().state == State::Running
+        });
+        assert_eq!(bed(&works), 60.0, "{to}");
+    }
+    assert_eq!(rests(&mut works, 45.0), DONE);
 
     works.rigs[0].0.no_filament = true;
     works.until(20, "it stops", |w| {

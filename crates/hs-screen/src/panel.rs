@@ -12,8 +12,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{BED, Ended, Kind, NOZZLE, Reason, State, Status};
 use hs_shop::{
-    Drive, END, Files, Keeps, Material, Names, Shape, Shop, Spot, Station, Step, Want, Work,
-    roll_name,
+    AS_PRINTED, Drive, END, Files, Keeps, Material, Names, Shape, Shop, Spot, Station, Step, Want,
+    Work, roll_name,
 };
 use hs_wire::{self as w, CommandWhat, FilamentWhat, RequestWhat};
 
@@ -949,13 +949,22 @@ impl<F: Files> On<'_, F> {
     fn waiting(&mut self, reason: Reason) {
         let (station, status) = (self.station, self.status);
         let waits = match station.bed_rests {
-            rests if rests > 0.0 => {
-                format!(
-                    "After 10 minutes the nozzle goes off, and the bed rests at {} °C.",
-                    rests as u32
-                )
+            // What becomes of it is up to the printer's own firmware.
+            _ if station.config.reach.is_some() => String::new(),
+            _ if status.bed_is_off() => {
+                "The bed has gone off. Does the print still stick to it?".into()
             }
-            _ => "After 10 minutes the nozzle goes off, and the bed with it.".into(),
+            _ if station.config.can.heat[BED] == 0.0 => {
+                "After 10 minutes the nozzle goes off.".into()
+            }
+            0.0 => "After 10 minutes the nozzle goes off, and the bed with it.".into(),
+            AS_PRINTED => {
+                "After 10 minutes the nozzle goes off. The bed stays warm for 24 hours.".into()
+            }
+            rests => format!(
+                "After 10 minutes the nozzle goes off, and the bed rests at {} °C.",
+                rests as u32
+            ),
         };
         let change = (Look::Main, "New filament", Act::Show(Page::Filament));
         let resume = self.command(CommandWhat::Resume);

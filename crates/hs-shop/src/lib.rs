@@ -62,8 +62,8 @@ pub use reach::{Beyond, Reach, Speaks, Way};
 pub use rolls::{END, NewRoll, Roll, RollId, Size, roll_id, roll_name};
 pub use scan::Scanner;
 pub use shop::{
-    Drive, Files, Keeps, LONGEST, LONGEST_SETTINGS, Memory, NameFile, NotSetUp, NotTaken, PARKS,
-    Random, Shop, Station, StationConfig, Store, Work, corner,
+    AS_PRINTED, Drive, Files, Keeps, LONGEST, LONGEST_SETTINGS, Memory, NameFile, NotSetUp,
+    NotTaken, PARKS, Random, Shop, Station, StationConfig, Store, Work, corner,
 };
 pub use sight::{By, Eye, Learned, Seeks, Sight};
 pub use slicer::{BESIDE, Interface, Release, Role, Slicer, runs};

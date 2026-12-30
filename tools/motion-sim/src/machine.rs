@@ -902,6 +902,11 @@ impl<const N: usize> Machine<N> {
         (shows > 0 || says || self.pin_hangs) && !self.pin_is_off
     }
 
+    /// Lets so much time go by at once in which nothing changes, in hours.
+    pub fn sleep(&mut self, hours: u32) {
+        self.ms = self.ms.wrapping_add(hours * 3_600_000);
+    }
+
     /// Goes on by a millisecond.
     pub fn step(&mut self) {
         let at = self.position();

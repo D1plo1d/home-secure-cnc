@@ -26,6 +26,8 @@ use hs_cnc::{
 use hs_macro::{Finding, Macros, PaletteWants, While};
 use hs_shake::Finder;
 
+/// [`Station::bed_rests`] until somebody chooses: hotter than any bed, so as hot as the print had it.
+pub const AS_PRINTED: f32 = 1000.0;
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
 
@@ -603,9 +605,9 @@ pub struct Station {
     /// A person puts another roll on in the middle of a print, so one that will not do for
     /// all of it does not have to come off before.
     pub swaps: bool,
-    /// How hot the bed stays while a print waits for filament and the heaters have gone
-    /// off, or for somebody to say whether it goes on after the power went, °C. Zero for not
-    /// at all.
+    /// How hot the bed stays while a print waits for somebody and the heaters have gone off,
+    /// or for somebody to say whether it goes on after the power went, °C, for a day. Never
+    /// hotter than the print had it: [`AS_PRINTED`]. Zero for not at all.
     pub bed_rests: f32,
     /// When the power comes back in the middle of a print, the nozzle goes off that by itself
     /// if it is at most so many °C below what it was meant to be. Zero for never.
@@ -697,7 +699,7 @@ impl Station {
             turns: Vec::new(),
             config,
             swaps: false,
-            bed_rests: 0.0,
+            bed_rests: AS_PRINTED,
             parks: PARKS,
             by_hand: false,
             films: false,
@@ -1467,20 +1469,13 @@ impl<F: Files> Shop<F> {
         }
         if let State::Waiting(why) = status.state {
             let station = &self.stations[i];
-            // On the way back to where the power went, too, a print is easily lost.
-            let for_filament = matches!(
-                why,
-                Reason::RanOut
-                    | Reason::Stuck
-                    | Reason::Low
-                    | Reason::Filament
-                    | Reason::Feed(_)
-                    | Reason::Height
-                    | Reason::Returned
-                    | Reason::Crashed
-            ) || station.guide.is_some()
-                || self.has_none(i, drive);
-            let rests = if for_filament { station.bed_rests } else { 0.0 };
+            // Whatever it waits for, a print comes loose from a cold bed. Only while the power goes is nothing warmed.
+            let has_bed = station.config.can.heat[1] > 0.0;
+            let rests = match why {
+                Reason::Power => 0.0,
+                _ if has_bed => station.bed_rests,
+                _ => 0.0,
+            };
             if status.bed_rests != rests {
                 let _ = drive.command(Command::BedRests(rests));
             }

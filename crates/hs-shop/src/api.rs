@@ -8,7 +8,7 @@ use crate::group::{Apart, hex};
 use crate::json::Json;
 use crate::line::Listed;
 use crate::share::number_of;
-use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
+use crate::shop::{AS_PRINTED, Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
 use crate::slicer::{Release, Role};
 use crate::{
     Beyond, By, Can, Fit, HERE, Holds, Job, Key, Material, Names, Needs, Never, NewRoll, Package,
@@ -571,7 +571,7 @@ impl<F: Files> Shop<F> {
             }
             What::BedRests(to) => {
                 let station = self.stations.get_mut(i)?;
-                if !(0.0..=station.config.can.heat[1]).contains(&to) {
+                if to != AS_PRINTED && !(0.0..=station.config.can.heat[1]).contains(&to) {
                     return Some(Err("too hot"));
                 }
                 station.bed_rests = to;
@@ -1907,6 +1907,7 @@ fn write_live(
         status.heat_target.iter().for_each(|h| j.number("", *h));
     });
     j.yes("heating", status.heating);
+    j.yes("cooled", status.bed_is_off());
     let has = |all: &[f32; 3]| *all != [0.0; 3];
     if let Some(last) = status.extras.iter().rposition(has) {
         j.list("things", |j| {
