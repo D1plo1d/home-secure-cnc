@@ -337,6 +337,9 @@ impl Shakes {
         let Some(tape) = &mut self.tape else { return };
         tape.samples.drain(..).for_each(&mut tell);
         if !on {
+            if tape.lost > 0 {
+                tell(Taped::Skips(tape.lost));
+            }
             tell(tape.ends(usual));
             self.tape = None;
         }
