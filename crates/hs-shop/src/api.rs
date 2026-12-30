@@ -615,12 +615,15 @@ impl<F: Files> Shop<F> {
                     j.yes("cut", tape.is_cut);
                     j.yes("ready", tape.is_ready());
                     if let Some((hertz, from)) = tape.ends {
-                        j.number("hertz", hertz);
-                        // As text, as it is longer than a number may be here.
+                        // As text, as both are longer than a number may be here.
+                        j.text("hertz", &format!("{hertz}"));
                         j.text(
                             "from",
                             &format!("{}.{:06}", from / 1_000_000, from % 1_000_000),
                         );
+                    }
+                    if let Some(calibrate) = &tape.of.calibrate {
+                        j.text("calibrate", calibrate);
                     }
                     if let Some(map) = tape.of.map {
                         j.list("map", |j| {

@@ -30,6 +30,8 @@ const PARTS: &[(&str, &[u8])] = &[
     #[cfg(feature = "drives")]
     part!("macros.js"),
     #[cfg(feature = "drives")]
+    part!("tapes.js"),
+    #[cfg(feature = "drives")]
     part!("klipper.json"),
     #[cfg(feature = "relay")]
     part!("relay.js"),

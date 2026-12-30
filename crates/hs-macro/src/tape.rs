@@ -33,7 +33,9 @@ pub struct Records {
     /// Its section.
     pub section: String,
     /// What it says of X, Y and Z, and how much one of its steps is, in mm/s². Nothing of the kind for an angle.
-    pub map: Option<[(u8, f32); 3]>,
+    pub map: Option<[(u8, f64); 3]>,
+    /// What `ANGLE_CALIBRATE` has found out about it.
+    pub calibrate: Option<String>,
 }
 
 /// Whether Klipper would take that for the end of a file's name.
@@ -117,12 +119,18 @@ impl Macros {
     pub fn records_of(&self, which: u8) -> Option<Records> {
         if let Some(which) = which.checked_sub(ANGLE_TAPE) {
             let section = self.known.angles.get(usize::from(which))?.section.clone();
-            return Some(Records { section, map: None });
+            let its = self.sections.iter().find(|it| it.name == section);
+            return Some(Records {
+                calibrate: its.and_then(|it| it.get("calibrate")).map(String::from),
+                section,
+                map: None,
+            });
         }
         let shaker = self.known.shakers.get(usize::from(which))?;
         Some(Records {
             section: shaker.section.clone(),
-            map: Some(shaker.map.map(|(at, step)| (at as u8, step as f32))),
+            map: Some(shaker.map.map(|(at, step)| (at as u8, step))),
+            calibrate: None,
         })
     }
 }

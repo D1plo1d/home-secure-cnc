@@ -142,7 +142,7 @@ const TAKES = {
   "printer.add": ["add-done"],
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "wish-each", "by-hand", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
-  "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
+  "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget", "recording-forget"],
   "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through", "sight"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
@@ -1194,7 +1194,7 @@ function stationSheet(i) {
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
     ${sightRows(station, i)}${!station.at.device && i === 0 || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${prints && !station.at.device && watched(station, i) ? filmed(station, i) : ""}${prints || shop.lapses ? `<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button>` : ""}</div>` : ""}
     ${shop.slicer && !station.at.device ? `<div class="group">${[!mill && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], (picks || has(station, "mill")) && ["board", "Circuit boards"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
-    ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button></div>` : ""}
+    ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button>${shop.recordings && !station.at.device ? `<button style="width:100%;text-align:left" data-act="recordings">Recordings<p class="muted small">What its sensors measured, for another computer</p></button>` : ""}</div>` : ""}
     ${station.own ? `<div class="group">${picks && shop.slicer && !station.at.device ? `<button style="width:100%;text-align:left" data-act="jig" data-i="${i}">Tapes and boards<p class="muted small">Where the needle finds them</p></button>` : ""}${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${mill ? "Name, size and motors" : "Name, size, nozzle, motors and heaters"}. A print head, a laser or a spindle can be added</p></button>
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
@@ -1307,6 +1307,48 @@ async function getLapses() {
   // This printer's first, and of each the newest.
   lapses = [...list.filter((l) => !l.device), ...list.filter((l) => l.device)];
   sheet?.();
+}
+/** What sensors have measured, sample by sample, until the device restarts: crates/hs-shop/src/tape.rs. */
+let tapes = null, saving = null; // The list, and what is being fetched: { id, part, tables, problem, over }.
+async function getTapes() { tapes = (await askHere("recordings")).map((t) => ({ ...t, hertz: +t.hertz })); sheet?.(); }
+const tapeWords = (t) => (!t.ready ? t.hertz ? "One moment…" : "Goes on until it is told to end" : `${esc(t.of)} · ${t.count / t.hertz < 90 ? `${Math.round(t.count / t.hertz)} s` : duration(t.count / t.hertz)} · ${figure(Math.round(t.hertz))} a second${t.cut ? " · there was no room for the rest" : ""}`);
+function tapesSheet() {
+  const row = (t) => `<button style="width:100%;text-align:left" data-act="recording" data-id="${t.id}" ${t.ready ? "" : "disabled"}>${esc(t.name)}<p class="muted small">${tapeWords(t)}</p></button>`;
+  return `${heading("Recordings")}${!tapes ? `<p class="empty">One moment…</p>` : tapes.length ? `<div class="group">${tapes.map(row).join("")}</div>` : `<p class="empty">None. ACCELEROMETER_MEASURE begins one and ends it, and TEST_RESONANCES makes one of each test.</p>`}
+    <p class="muted small" style="margin-top:.6rem">What its sensors measured, for programs on another computer. They are gone when the printer restarts.</p>`;
+}
+function tapeSheet(id) {
+  const t = tapes?.find((t) => t.id === id), mine = saving?.id === id ? saving : null;
+  if (!t) return tapesSheet();
+  const save = (what, words) => `<button class="${what === "table" ? "main" : "side"}" data-act="recording-save" data-id="${id}" data-what="${what}">${words}</button>`;
+  return `${heading(esc(t.name), "Close")}<p class="muted small">${esc(t.machine)} · ${tapeWords(t)}</p>
+    ${mine?.problem ? `<p class="danger small">${esc(mine.problem)}</p>` : !mine?.tables ? `<p class="muted small figures">Getting it${mine?.part ? ` · ${Math.floor(100 * mine.part)}%` : "…"}</p>` : `<div class="actions">${save("table", "Save every sample")}${mine.tables.spectrum ? save("spectrum", "Save its frequencies") : ""}</div>
+    <p class="muted small" style="margin-top:.6rem">Tables (CSV) as Klipper writes them${t.map ? ", for its calibrate_shaper.py and others" : ": how far the motor had turned, in 65,536ths of a turn"}.</p>`}
+    <div class="actions"><button class="side danger" data-act="recording-forget" data-id="${id}">Delete</button></div>`;
+}
+async function openTape(id) {
+  open(() => tapeSheet(id));
+  if (saving?.id === id && saving.tables) return;
+  const mine = saving = { id, part: 0 }, t = tapes.find((t) => t.id === id), REEL = 262144;
+  try {
+    const file = new Uint8Array(t.len);
+    let next = 0, got = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (next < file.length && saving === mine) {
+        const at = next;
+        next += 32768;
+        const { data } = await askHere("readFile", { file: t.files[Math.floor(at / REEL)], at: at % REEL });
+        if (!data?.length) throw new Error("The printer cannot read it");
+        file.set(data.subarray(0, file.length - at), at);
+        mine.part = (got += data.length) / file.length;
+        sheet?.();
+      }
+    }));
+    if (saving !== mine) return;
+    const { table, spectrum } = await script("tapes.js", "hsTapes");
+    mine.tables = { table: table(t, file), spectrum: t.map && t.count > t.hertz ? spectrum(t, file) : null };
+  } catch (error) { mine.problem = REFUSAL[error.message] || error.message; }
+  if (saving === mine) sheet?.();
 }
 const lapseName = (l) => esc(plain(l.name) || "A print");
 function lapsesSheet() {
@@ -2379,6 +2421,15 @@ const ACTS = {
   "sight-none": async (d) => { await tellSight(d, { none: {} }); leaveEye(); close(); }, "sight-touch": async (d) => { await tellSight(d, { touches: {} }); touched = true; },
   "sight-learn": async (d) => { await tellSight(d, { learn: lengthIn("dot") }); again = false; }, "sight-exact": (d) => tellSight(d, { exact: lengthIn("thick") }),
   eye: (d) => openEye(+d.i), "look-through": (d) => lookThrough(+d.i), films: (d) => filament(d.i, { films: !shop.stations[d.i].films }),
+  recordings: () => { open(tapesSheet); return getTapes(); }, recording: (d) => { openTape(+d.id); },
+  "recording-save": async (d) => {
+    const { name } = tapes.find((t) => t.id === +d.id), of = d.what === "table" ? name : name.replace(/^raw_data/, "resonances");
+    // A page of before the end of 2026 knows no tables.
+    const old = (error) => { throw /picture/.test(error.message) ? new Refused("old page") : error; };
+    const answer = await askPage({ picture: saving.tables[d.what], name: of === name && d.what !== "table" ? `resonances_${name}` : of, how: "save" }).catch(old);
+    if (answer?.length) throw new Refused("old page");
+  },
+  "recording-forget": async (d) => { await askHere("forgetRecording", +d.id); saving = null; tapes = tapes.filter((t) => t.id !== +d.id); open(tapesSheet); },
   lapses: () => { open(lapsesSheet); return getLapses(); }, lapse: (d) => { openLapse(+d.id); },
   "lapse-save": async (d) => { const { machine, name } = lapses.find((l) => l.id === +d.id); const answer = await askPage({ picture: film.video, name: `${plain(name)} on ${machine}`, how: "save" }); if (answer?.length) throw new Refused("old page"); },
   "lapse-forget": async (d) => {
@@ -2465,7 +2516,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["let-watch", "strand", "farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "sight", "sight-is", "sight-again", "sight-other", "sight-keep", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["let-watch", "strand", "farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "sight", "sight-is", "sight-again", "sight-other", "sight-keep", "look-through", "lapses", "lapse", "lapse-save", "recordings", "recording", "recording-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");
