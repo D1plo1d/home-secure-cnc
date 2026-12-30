@@ -280,7 +280,12 @@ fn two_arms() {
     let at = m.position();
     assert!((at[0] - 30.0).abs() < 0.05 && at[1] < 6.0, "{at:?}");
     assert_eq!(m.controller.status().homed, [false, true, false]);
-    assert_eq!(does(&mut m, "G28 X\n"), Some(Ended::Done));
+    assert_eq!(
+        does(&mut m, "G28 X\n"),
+        Some(Ended::Done),
+        "{:?}",
+        m.controller.status()
+    );
     assert_eq!(m.controller.status().homed, [true; 3]);
 }
 
@@ -289,7 +294,7 @@ fn a_bed_that_turns() {
     // Which way the bed is turned at first nobody knows: that is where it counts from.
     for start in [20.0, 295.0, 300.5] {
         let mut m = homed(TURNS, [start, 0.0, 30.0]);
-        near(&m, [295.0, 0.0, 5.5], 0.03);
+        near(&m, [300.0, 0.0, 0.5], 0.03);
         goes(
             &mut m,
             &[
@@ -345,7 +350,7 @@ fn cables() {
 #[test]
 fn each_motor_says_what_it_goes_by() {
     let mut m = homed(GENERIC, [100.0, 100.0, 30.0]);
-    near(&m, [5.0, 235.0, 5.0], 0.03);
+    near(&m, [0.0, 240.0, 0.0], 0.03);
     let start = m.motors.height(4);
     goes(
         &mut m,
@@ -353,7 +358,7 @@ fn each_motor_says_what_it_goes_by() {
         &[[251.0, 0.0, 20.0], [0.0, 0.0, -1.0]],
     );
     assert_eq!(does(&mut m, "G1 Y100\n"), Some(Ended::Done));
-    assert!((m.motors.height(4) - start + 135.0).abs() < 0.03);
+    assert!((m.motors.height(4) - start + 140.0).abs() < 0.03);
     prints(&mut m, [40.0, 60.0]);
 }
 
@@ -415,19 +420,19 @@ safe_distance: 40
 ";
     for text in [hybrid, &generic] {
         let mut m = machine(text, [100.0, 100.0, 30.0]);
-        m.second = 200.0;
+        m.others[0] = 200.0;
         m.controller.command(ALL).unwrap();
         assert!(m.finish(300), "{:?}", m.controller.status());
         let is = |m: &Machine, first: f64, second: f64, y: f64| {
             let at = m.position();
-            let other = m.second + m.motors.gone()[3];
+            let other = m.others[0] + m.motors.gone()[3];
             let right = [(at[0], first), (other, second), (at[1], y)];
             assert!(
                 right.iter().all(|(is, should)| (is - should).abs() < 0.03),
                 "{right:?}"
             );
         };
-        is(&m, 5.0, 285.0, 235.0);
+        is(&m, 0.0, 290.0, 240.0);
         let job = "G1 X100 Y50 F6000\nSET_DUAL_CARRIAGE CARRIAGE=1\nG1 X200 Y80\n\
                    SET_DUAL_CARRIAGE CARRIAGE=0\nG1 X120 Y70\n";
         assert_eq!(does(&mut m, job), Some(Ended::Done));
@@ -439,7 +444,7 @@ safe_distance: 40
         assert_eq!(does(&mut m, job), Some(Ended::Done));
         is(&m, 40.0, 160.0, 30.0);
         assert_eq!(does(&mut m, "G28\n"), Some(Ended::Done));
-        is(&m, 5.0, 285.0, 235.0);
+        is(&m, 0.0, 290.0, 240.0);
     }
 }
 
@@ -595,7 +600,7 @@ fn everything_has_its_name() {
             [30.0, 40.0, 60.0]
         };
         let mut m = machine(text, start);
-        m.second = 200.0;
+        m.others[0] = 200.0;
         let text = format!("{text}{HOT}");
         let sections = hs_cnc::motors_of(&hs_cnc::Config::new(&text));
         let named =
@@ -615,7 +620,7 @@ fn everything_has_its_name() {
     }
     let says = "[gcode_macro SAY]\ngcode:\n    RESPOND MSG=\"{printer.dual_carriage.carriages}\"\n";
     let mut m = machine(&second, [30.0, 40.0, 60.0]);
-    m.second = 200.0;
+    m.others[0] = 200.0;
     m.set_macros(&format!("{second}{HOT}{says}")).unwrap();
     let job = "G28\nG1 X20 F6000\nSET_DUAL_CARRIAGE CARRIAGE=other\nSAY\n";
     assert_eq!(does(&mut m, job), Some(Ended::Done));
@@ -623,4 +628,260 @@ fn everything_has_its_name() {
         m.macros.says().lines.back().map(|line| &**line),
         Some("{'x': 'INACTIVE', 'other': 'PRIMARY'}")
     );
+}
+
+/// A printer with four heads, two on each of two gantries, as in Klipper's `generic_cartesian_iqex.cfg`; all of it is on
+/// a board of its own.
+fn four_heads() -> String {
+    let mut out = String::from(
+        "[mcu]\nserial: uart1\n[printer]\nkinematics: generic_cartesian\nmax_velocity: 300\nmax_accel: 3000\n\
+         max_z_velocity: 25\nmax_z_accel: 300\n",
+    );
+    let mut pins = (0..99).map(|i| format!("P{}{}", (b'A' + i / 16) as char, i % 16));
+    let mut pin = || pins.next().unwrap();
+    for (kind, more, end, most) in [
+        ("carriage t0", "axis: x", 0, 300),
+        (
+            "dual_carriage t1",
+            "primary_carriage: t0\nsafe_distance: 70",
+            300,
+            300,
+        ),
+        ("dual_carriage t2", "axis: x", 0, 300),
+        (
+            "dual_carriage t3",
+            "primary_carriage: t2\nsafe_distance: 70",
+            300,
+            300,
+        ),
+        ("carriage near", "axis: y", 0, 200),
+        (
+            "dual_carriage far",
+            "primary_carriage: near\nsafe_distance: 50",
+            200,
+            200,
+        ),
+        ("carriage z", "axis: z", 0, 100),
+    ] {
+        out += &format!(
+            "[{kind}]\n{more}\nposition_endstop: {end}\nposition_max: {most}\nhoming_speed: {}\nendstop_pin: {}\n",
+            if most == 100 { 8 } else { 50 },
+            pin()
+        );
+    }
+    for first in ["near", "far", "z"] {
+        out += &format!(
+            "[extra_carriage {first}_right]\nprimary_carriage: {first}\nendstop_pin: {}\n",
+            pin()
+        );
+    }
+    for name in [
+        "t0",
+        "t1",
+        "t2",
+        "t3",
+        "near",
+        "near_right",
+        "far",
+        "far_right",
+        "z",
+        "z_right",
+    ] {
+        let turn = if name.starts_with('z') { 8 } else { 40 };
+        out += &format!(
+            "[stepper of_{name}]\ncarriages: {name}\nstep_pin: {}\ndir_pin: {}\nenable_pin: !{}\nmicrosteps: 16\n\
+             rotation_distance: {turn}\n",
+            pin(),
+            pin(),
+            pin()
+        );
+    }
+    out
+}
+
+#[test]
+fn four_heads_on_two_gantries() {
+    let mut m = machine(&four_heads(), [100.0, 60.0, 30.0]);
+    // Where the others are: `t1`, `t2`, `t3` and `far`.
+    m.others = [200.0, 120.0, 260.0, 150.0];
+    m.controller.command(ALL).unwrap();
+    assert!(m.finish(300), "{:?}", m.controller.status());
+    // Its motors with a switch each have gone by themselves, so they are not as far as their line.
+    let does = |m: &mut Machine, job: &str| {
+        m.start(job);
+        m.finish(3000);
+        m.controller.status().ended
+    };
+    let is = |m: &Machine, x: [f64; 4], y: [f64; 2]| {
+        let at = m.position();
+        let gone = m.motors.gone();
+        let other = |i: usize| m.others[i] + gone[3 + i];
+        let all = [at[0], other(0), other(1), other(2), at[1], other(3)];
+        let wanted = [x[0], x[1], x[2], x[3], y[0], y[1]];
+        let near = all
+            .iter()
+            .zip(wanted)
+            .all(|(is, wanted)| (is - wanted).abs() < 0.05);
+        assert!(near, "{all:?}, not {wanted:?}");
+    };
+    is(&m, [0.0, 300.0, 0.0, 300.0], [0.0, 200.0]);
+    // Each goes where it is told, and the others stay.
+    let job = "G1 X50 Y20 Z5 F6000\nSET_DUAL_CARRIAGE CARRIAGE=t1\nG1 X220 Y30\nSET_DUAL_CARRIAGE CARRIAGE=far\n\
+               SET_DUAL_CARRIAGE CARRIAGE=t2\nG1 X70 Y150\nSET_DUAL_CARRIAGE CARRIAGE=t3\nG1 X250 Y160\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    is(&m, [50.0, 220.0, 70.0, 250.0], [30.0, 160.0]);
+    // Whoever begins anew goes by the first ones. All follow: some as a mirror image.
+    let job = "SAVE_DUAL_CARRIAGE_STATE\nSET_DUAL_CARRIAGE CARRIAGE=t1 MODE=MIRROR\nSET_DUAL_CARRIAGE CARRIAGE=t2 MODE=COPY\n\
+               SET_DUAL_CARRIAGE CARRIAGE=t3 MODE=MIRROR\nSET_DUAL_CARRIAGE CARRIAGE=far MODE=COPY\nG1 X80 Y35 F6000\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    is(&m, [80.0, 190.0, 100.0, 220.0], [35.0, 165.0]);
+    // One may stand while the others go on without it, and then all go back.
+    let job = "SAVE_DUAL_CARRIAGE_STATE\nSET_DUAL_CARRIAGE CARRIAGE=t1 MODE=COPY\nSET_DUAL_CARRIAGE CARRIAGE=t0 MODE=INACTIVE\n\
+               G91\nG1 X-20 F6000\nG90\nRESTORE_DUAL_CARRIAGE_STATE\nG1 Y40\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    is(&m, [80.0, 190.0, 100.0, 220.0], [40.0, 165.0]);
+    // Two of a pair keep away from each other.
+    does(&mut m, "SET_DUAL_CARRIAGE CARRIAGE=t1\nG1 X140 F6000\n");
+    is(&m, [80.0, 150.0, 100.0, 220.0], [40.0, 165.0]);
+    let job = "SET_DUAL_CARRIAGE CARRIAGE=t1\nG1 X160 F6000\nG28\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    is(&m, [0.0, 300.0, 0.0, 300.0], [0.0, 200.0]);
+}
+
+/// Klipper's `sample-corexyuv.cfg`: two heads, each of which has two belts of its own.
+#[test]
+fn two_heads_with_two_belts_each() {
+    let text = "
+[mcu]
+serial: uart1
+[printer]
+kinematics: generic_cartesian
+max_velocity: 300
+max_accel: 3000
+max_z_velocity: 25
+max_z_accel: 300
+[carriage carriage_x]
+axis: x
+position_endstop: 0
+position_max: 300
+homing_speed: 50
+endstop_pin: ^PE5
+[carriage carriage_y]
+axis: y
+position_endstop: 0
+position_max: 200
+homing_speed: 50
+endstop_pin: ^PJ1
+[dual_carriage carriage_u]
+primary_carriage: carriage_x
+safe_distance: 70
+position_endstop: 300
+position_max: 300
+homing_speed: 50
+endstop_pin: ^PE4
+[dual_carriage carriage_v]
+primary_carriage: carriage_y
+safe_distance: 50
+position_endstop: 200
+position_max: 200
+homing_speed: 50
+endstop_pin: ^PD4
+[carriage z]
+position_endstop: 0
+position_max: 100
+homing_speed: 8
+endstop_pin: ^PB7
+[stepper a]
+carriages: carriage_x+carriage_y
+step_pin: PF0
+dir_pin: PF1
+microsteps: 16
+rotation_distance: 40
+[stepper b]
+carriages: carriage_u-carriage_v
+step_pin: PH1
+dir_pin: PH0
+microsteps: 16
+rotation_distance: 40
+[stepper c]
+carriages: carriage_x-carriage_y
+step_pin: PF6
+dir_pin: !PF7
+microsteps: 16
+rotation_distance: 40
+[stepper d]
+carriages: carriage_u+carriage_v
+step_pin: PE3
+dir_pin: !PH6
+microsteps: 16
+rotation_distance: 40
+[stepper z]
+carriages: z
+step_pin: PL3
+dir_pin: PL1
+microsteps: 16
+rotation_distance: 8
+[input_shaper]
+[delayed_gcode init_shaper]
+initial_duration: 0.1
+gcode:
+  SET_DUAL_CARRIAGE CARRIAGE=carriage_u
+  SET_INPUT_SHAPER SHAPER_TYPE_X=mzv SHAPER_FREQ_X=40
+  SET_DUAL_CARRIAGE CARRIAGE=carriage_x
+  SET_INPUT_SHAPER SHAPER_TYPE_X=ei SHAPER_FREQ_X=60
+[gcode_macro SAY]
+gcode:
+  RESPOND MSG=\"{printer.dual_carriage.carriages}\"
+";
+    let mut m = machine(text, [100.0, 60.0, 30.0]);
+    m.set_macros(text).unwrap();
+    m.others = [200.0, 150.0, 0.0, 0.0];
+    m.controller.command(ALL).unwrap();
+    assert!(m.finish(300), "{:?}", m.controller.status());
+    let is = |m: &Machine, wanted: [f64; 4]| {
+        let (at, gone) = (m.position(), m.motors.gone());
+        let all = [at[0], m.others[0] + gone[3], at[1], m.others[1] + gone[4]];
+        let near = all
+            .iter()
+            .zip(wanted)
+            .all(|(is, wanted)| (is - wanted).abs() < 0.05);
+        assert!(near, "{all:?}, not {wanted:?}");
+    };
+    is(&m, [0.0, 300.0, 0.0, 200.0]);
+    // What comes a moment after it is switched on.
+    m.run(1000);
+    let job = "G1 X10 Y20 Z5 F6000\nSET_DUAL_CARRIAGE CARRIAGE=carriage_u\nSET_DUAL_CARRIAGE CARRIAGE=carriage_v\n\
+               G1 X170 Y190\nSET_DUAL_CARRIAGE CARRIAGE=carriage_x\nG1 X20\nSAVE_DUAL_CARRIAGE_STATE\nG1 Y150\n\
+               SET_DUAL_CARRIAGE CARRIAGE=carriage_y\nG1 X10 Y50\nRESTORE_DUAL_CARRIAGE_STATE\nSAY\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    is(&m, [20.0, 170.0, 20.0, 190.0]);
+    let said = m.macros.says().lines.back().unwrap().clone();
+    assert_eq!(
+        said,
+        "{'carriage_x': 'PRIMARY', 'carriage_y': 'INACTIVE', 'carriage_u': 'INACTIVE', 'carriage_v': 'PRIMARY'}"
+    );
+    // Its motors go another way round from here on, and back in the next job.
+    let turns = "SET_STEPPER_CARRIAGES STEPPER=a CARRIAGES=carriage_x-carriage_y DISABLE_CHECKS=1\n\
+                 SET_STEPPER_CARRIAGES STEPPER='stepper c' CARRIAGES=carriage_x+carriage_y\n";
+    let before = m.motors.steps();
+    assert_eq!(
+        does(&mut m, &format!("{turns}G91\nG1 X10 Y30 F6000\n")),
+        Some(Ended::Done)
+    );
+    let after = m.motors.steps();
+    assert_eq!(
+        [after[0] - before[0], after[1] - before[1]].map(|by| (by as f64 / 80.0).round() as i64),
+        [-20, 40]
+    );
+    assert_eq!(does(&mut m, "G91\nG1 X10 Y30 F6000\n"), Some(Ended::Done));
+    let again = m.motors.steps();
+    assert_eq!(
+        [again[0] - after[0], again[1] - after[1]].map(|by| (by as f64 / 80.0).round() as i64),
+        [40, -20]
+    );
+    // One that goes nowhere then is not taken.
+    let no = "SET_STEPPER_CARRIAGES STEPPER=a CARRIAGES=carriage_x-carriage_y\nG1 X30\n";
+    assert_ne!(does(&mut m, no), Some(Ended::Done));
+    let no = "SET_STEPPER_CARRIAGES STEPPER=a CARRIAGES=carriage_u+carriage_y\nG1 X30\n";
+    assert_ne!(does(&mut m, no), Some(Ended::Done));
 }

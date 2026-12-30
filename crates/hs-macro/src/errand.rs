@@ -8,7 +8,7 @@ use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
 
-use hs_cnc::Stands;
+use hs_cnc::{Config, Stands};
 
 use crate::config::Section;
 use crate::value::{Error, fail};
@@ -356,26 +356,59 @@ impl Macros {
         }
     }
 
-    /// What the two carriages of an axis are called, if there is one with two.
-    pub(crate) fn carriages(&self) -> Option<[String; 2]> {
-        let is = |section: &&Section| section.name.split(' ').next() == Some("dual_carriage");
-        let second = self.sections.iter().find(is)?;
-        let Some((_, name)) = second.name.split_once(' ') else {
-            let axis = second.get("axis").unwrap_or("x").trim();
-            return Some([format!("stepper_{axis}"), second.name.clone()]);
+    /// `SET_STEPPER_CARRIAGES`, as the machine itself understands it.
+    pub(crate) fn regears(&self, line: &str) -> Result<String, Error> {
+        let (name, text) = (
+            told(line, "STEPPER")?,
+            told(line, "CARRIAGES")?.to_lowercase(),
+        );
+        let is = |section: &&Section| {
+            section.name == name
+                || section.name.strip_prefix("stepper ").map(str::trim) == Some(&*name)
         };
-        // Which one it is beside is said, or it is on an axis.
-        let axis = || {
-            ["x", "y"]
-                .iter()
-                .position(|axis| second.get("axis") == Some(axis))
+        let mut all = self
+            .sections
+            .iter()
+            .filter(|one| one.name.starts_with("stepper "));
+        let Some(section) = all.find(is) else {
+            return fail(format!("Invalid STEPPER '{name}' specified"));
         };
-        let of = |section: &String| section.split_once(' ').map(|(_, name)| name.trim().into());
-        let first = match second.get("primary_carriage") {
-            Some(first) => first.trim().into(),
-            None => of(&self.ends[axis()?])?,
+        let settings = self
+            .sections
+            .iter()
+            .filter(|one| one.name.contains("carriage "));
+        let settings: String = settings
+            .map(|one| {
+                let own = ["axis", "primary_carriage"];
+                let own = own.map(|key| {
+                    let value = one.get(key);
+                    value.map_or(String::new(), |value| format!("{key}: {value}\n"))
+                });
+                format!("[{}]\n{}", one.name, own.concat())
+            })
+            .collect();
+        let by = hs_cnc::shares_of(&Config::new(&settings), &text);
+        let Some(by) = by.filter(|by| by.iter().any(|by| *by != 0.0)) else {
+            return fail(format!(
+                "A valid string that references at least one carriage must be provided for '{name}'"
+            ));
         };
-        Some([first, name.trim().into()])
+        let names = |text: &str| {
+            let all = text.split(['+', '-']).filter(|one| !one.trim().is_empty());
+            let all = all.map(|one| one.rsplit('*').next().unwrap_or("").trim().to_string());
+            all.collect::<alloc::vec::Vec<_>>()
+        };
+        if names(&text) != names(section.get("carriages").unwrap_or("")) {
+            return fail(
+                "SET_STEPPER_CARRIAGES cannot add or remove carriages that the stepper controls",
+            );
+        }
+        let by = by.map(|by| format!("{by}")).join(",");
+        let unchecked = told(line, "DISABLE_CHECKS").unwrap_or("0".into());
+        Ok(format!(
+            "SET_STEPPER_CARRIAGES STEPPER=\"{}\" BY={by} DISABLE_CHECKS={unchecked}",
+            section.name
+        ))
     }
 
     /// Says which switches are pressed, or whether the probe feels something.

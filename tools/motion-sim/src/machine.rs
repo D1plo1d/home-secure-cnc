@@ -9,9 +9,10 @@ use crate::rings::{RINGS_US, Rings};
 use crate::{Printer, printer_config};
 use hs_boards::Moves;
 use hs_cnc::{
-    Answer, Block, Colour, Command, Controller, Driven, Extras, FanConfig, FilamentSensor, HEATERS,
-    HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, PinSays, Place, Probe,
-    Profile, Reason, Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
+    Answer, Block, CARRIAGES, Colour, Command, Controller, Driven, Extras, FanConfig,
+    FilamentSensor, HEATERS, HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs,
+    PinSays, Place, Probe, Profile, Reason, Refusal, Role, SENSORS, Settings, Shaken, State,
+    TICK_MS, Tools, Verify, What,
 };
 use hs_macro::{Macros, While};
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
@@ -445,8 +446,8 @@ pub struct Machine<const N: usize = 128> {
     pub lifts: Vec<([f64; 2], f64)>,
     /// Which of its buttons somebody presses.
     pub buttons: [bool; hs_cnc::BUTTONS],
-    /// Where the second of two carriages on an axis was then.
-    pub second: f64,
+    /// Where the other carriages of an axis with several were then.
+    pub others: [f64; CARRIAGES - 3],
     /// Whether the switches of `[manual_stepper]`s are pressed, by how far their motors have gone.
     pub ends_of: fn(f64) -> bool,
     /// The boards that it has of its own, if it has any. What is wired to those this chip knows
@@ -551,7 +552,7 @@ impl<const N: usize> Machine<N> {
             lifts: Vec::new(),
             // The door is shut.
             buttons: core::array::from_fn(|i| i == hs_cnc::DOOR),
-            second: 0.0,
+            others: [0.0; CARRIAGES - 3],
             ends_of: |_| false,
             boards: None,
             rings: None,
@@ -891,12 +892,21 @@ impl<const N: usize> Machine<N> {
                 continue;
             }
             if motor.role == Role::Carriage {
-                let home = self.profile.carriages.expect("it has one").home[1];
-                let gone = match self.motors.rows {
-                    Some(_) => self.motors.gone()[3],
-                    None => self.motors.height(i + 4),
+                let shared = self.profile.carriages.expect("it has one");
+                let mut all = shared.in_order().map(|(at, _)| at);
+                let its = all.find(|at| shared.all[*at].unwrap().motor == Some(i as u8 + 4));
+                // Or it has a switch of its own, where that of the other motors is that move the same.
+                let moves = || {
+                    let by = self.profile.rows.unwrap().more[line - 4].unwrap();
+                    (3..CARRIAGES).find(|at| by[*at] != 0.0).unwrap()
                 };
-                let (at, end) = (self.second + gone, f64::from(home.at));
+                let gone = match (self.motors.rows, its) {
+                    (Some(_), Some(its)) => self.motors.gone()[its],
+                    _ => self.motors.height(i + 4),
+                };
+                let its = its.unwrap_or_else(moves);
+                let home = shared.all[its].unwrap().home;
+                let (at, end) = (self.others[its - 3] + gone, f64::from(home.at));
                 inputs.more[i] = if home.at_max { at >= end } else { at <= end };
                 continue;
             }

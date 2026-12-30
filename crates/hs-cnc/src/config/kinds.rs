@@ -9,6 +9,7 @@
 //! `winch` and `generic_cartesian`.
 
 use super::*;
+use crate::motor::{ByCarriage, CARRIAGES};
 use hs_motion::{Elbows, Narrows, Pair, Swing};
 use libm::{ceilf, floorf, sqrtf};
 
@@ -55,11 +56,11 @@ const STEPPER: &str = "stepper";
 const SECOND: &str = "dual_carriage";
 const EXTRA: &str = "extra_carriage";
 
-/// One of its motors: the section, and how much of X, Y, Z and the second carriage it goes by.
+/// One of its motors: the section, and how much of each carriage it goes by.
 #[derive(Clone, Copy)]
 struct Own<'a> {
     section: &'a str,
-    by: [f32; 4],
+    by: ByCarriage<f32>,
     line: u8,
     /// The section that has its own switch.
     ends: Option<&'a str>,
@@ -69,9 +70,22 @@ struct Own<'a> {
 pub(super) struct Generic<'a> {
     all: [Option<Own<'a>>; STEPPERS],
     pub rows: Rows,
-    /// The sections of the carriages of X, Y and Z, and the second one's with its axis.
+    /// The sections of the carriages of X, Y and Z.
     pub carriages: [&'a str; 3],
-    pub second: Option<(&'a str, usize)>,
+    /// Those of the others, in the order in which they are written.
+    pub more: [Option<Beside<'a>>; CARRIAGES - 3],
+    /// Which of the first three is written first.
+    firsts: [u8; 3],
+}
+
+/// Another carriage: its section, its axis, and which it is beside, as places in [`ByCarriage`].
+#[derive(Clone, Copy)]
+pub(super) struct Beside<'a> {
+    pub section: &'a str,
+    pub axis: usize,
+    beside: Option<usize>,
+    /// The motor whose switch it has.
+    motor: &'a str,
 }
 
 /// The sections of a kind, with their own names.
@@ -97,10 +111,12 @@ fn axis_of(config: &Config<'_>, section: &str, name: &str) -> Option<usize> {
     ["x", "y", "z"].iter().position(|is| *is == axis)
 }
 
-/// What `carriages` says, as `x+0.5*y-u`: how much of X, Y, Z and the second carriage. And the last
-/// extra carriage that it has.
-pub(crate) fn shares<'a>(config: &Config<'a>, text: &str) -> Option<([f32; 4], Option<&'a str>)> {
-    let mut by = [0.0; 4];
+/// What `carriages` says, as `x+0.5*y-u`: how much of each. And the last extra carriage that it has.
+pub(crate) fn shares<'a>(
+    config: &Config<'a>,
+    text: &str,
+) -> Option<(ByCarriage<f32>, Option<&'a str>)> {
+    let mut by = [0.0; CARRIAGES];
     let mut extra = None;
     let mut rest = text.trim();
     let mut any = false;
@@ -125,7 +141,8 @@ pub(crate) fn shares<'a>(config: &Config<'a>, text: &str) -> Option<([f32; 4], O
             if let Some((section, name)) = first {
                 return axis_of(config, section, name);
             }
-            named(config, SECOND).any(|(_, is)| is == name).then_some(3)
+            let at = named(config, SECOND).position(|(_, is)| is == name)?;
+            (3 + at < CARRIAGES).then_some(3 + at)
         };
         let at = match place(name) {
             Some(at) => at,
@@ -135,7 +152,28 @@ pub(crate) fn shares<'a>(config: &Config<'a>, text: &str) -> Option<([f32; 4], O
                 place(config.get(section, "primary_carriage")?.trim())?
             }
         };
-        by[at] += sign * factor;
+        let axis = |at: usize| match at.checked_sub(3) {
+            None => Some(at),
+            Some(at) => {
+                let (section, name) = named(config, SECOND).nth(at)?;
+                let first = config.get(section, "primary_carriage");
+                match first.map(str::trim) {
+                    None => axis_of(config, section, name),
+                    Some(first) => place(first).and_then(|at| {
+                        let (section, name) = match at.checked_sub(3) {
+                            None => return Some(at),
+                            Some(at) => named(config, SECOND).nth(at)?,
+                        };
+                        axis_of(config, section, name)
+                    }),
+                }
+            }
+        };
+        // Klipper has none go by an axis twice.
+        if (0..CARRIAGES).any(|other| by[other] != 0.0 && axis(other) == axis(at)) {
+            return None;
+        }
+        by[at] = sign * factor;
     }
     any.then_some((by, extra))
 }
@@ -153,25 +191,51 @@ impl<'a> Generic<'a> {
         let [Some(x), Some(y), Some(z)] = carriages else {
             return Err(wrong(CARRIAGE, "axis", Why::Missing));
         };
-        let mut second = None;
-        for (section, name) in named(config, SECOND) {
-            let axis = match config.get(section, "primary_carriage") {
+        let mut firsts = [0; 3];
+        for (at, (section, name)) in named(config, CARRIAGE).take(3).enumerate() {
+            firsts[at] = axis_of(config, section, name).unwrap_or(at) as u8;
+        }
+        let mut more = [None; CARRIAGES - 3];
+        let mut axes = Rows::AXES;
+        for (at, (section, name)) in named(config, SECOND).enumerate() {
+            let no = wrong(SECOND, "axis", Why::Unsupported);
+            let (axis, beside) = match config.get(section, "primary_carriage") {
                 Some(first) => {
                     let first = first.trim();
                     let is = named(config, CARRIAGE).find(|(_, name)| *name == first);
-                    is.and_then(|(section, name)| axis_of(config, section, name))
+                    let is = is.and_then(|(section, name)| axis_of(config, section, name));
+                    let is = is.map(|axis| (axis, axis)).or_else(|| {
+                        // It may be beside another one of these.
+                        let mut others = named(config, SECOND).enumerate();
+                        let (other, (section, name)) =
+                            others.find(|(_, (_, name))| *name == first)?;
+                        let is_first = config.get(section, "primary_carriage").is_none();
+                        let axis = axis_of(config, section, name).filter(|_| is_first)?;
+                        Some((axis, 3 + other))
+                    });
+                    let (axis, beside) =
+                        is.ok_or(wrong(SECOND, "primary_carriage", Why::Unsupported))?;
+                    (Some(axis), Some(beside))
                 }
-                None => axis_of(config, section, name),
+                None => (axis_of(config, section, name), None),
             };
-            let axis = axis.filter(|axis| *axis < 2);
-            let axis = axis.ok_or(wrong(SECOND, "axis", Why::Unsupported))?;
-            // Two of them, one on each axis, are for heads that go by themselves altogether.
-            if second.replace((section, axis)).is_some() {
-                return Err(wrong(SECOND, "axis", Why::Unsupported));
+            let axis = axis.filter(|axis| *axis < 2).ok_or(no)?;
+            let is_same = |one: &Option<Beside<'_>>| {
+                one.is_some_and(|one| beside.is_some() && one.beside == beside)
+            };
+            if more.iter().any(is_same) {
+                return Err(wrong(SECOND, "primary_carriage", Why::Clash));
             }
+            *more.get_mut(at).ok_or(no)? = Some(Beside {
+                section,
+                axis,
+                beside,
+                motor: "",
+            });
+            axes[3 + at] = axis as u8;
         }
         let mut all: [Option<Own<'a>>; STEPPERS] = [None; STEPPERS];
-        let mut kinds: [Option<[f32; 4]>; STEPPERS] = [None; STEPPERS];
+        let mut kinds: [Option<ByCarriage<f32>>; STEPPERS] = [None; STEPPERS];
         for (i, (section, _)) in named(config, STEPPER).enumerate() {
             let missing = wrong(STEPPER, "carriages", Why::Missing);
             let text = config.get(section, "carriages").ok_or(missing)?;
@@ -203,8 +267,8 @@ impl<'a> Generic<'a> {
                     }
                     let is = |i: usize| kinds[i].unwrap_or_default();
                     let [p, q, r] = [is(a), is(b), is(c)];
-                    // A second carriage's motor is none of them.
-                    if [p, q, r].iter().any(|by| by[3] != 0.0) {
+                    // Another carriage's motor is none of them.
+                    if [p, q, r].iter().any(is_other) {
                         continue;
                     }
                     let whole = p[0] * (q[1] * r[2] - q[2] * r[1])
@@ -223,6 +287,7 @@ impl<'a> Generic<'a> {
         let mut rows = Rows {
             first: first.map(|i| kinds[i].unwrap_or_default()),
             more: [None; LINES],
+            axes,
         };
         let mut lines = [0_u8; STEPPERS];
         let mut others = 0;
@@ -240,15 +305,73 @@ impl<'a> Generic<'a> {
         for own in all.iter_mut().flatten() {
             own.line = lines[usize::from(own.line)];
         }
-        if second.is_some() && !kinds.iter().flatten().any(|by| by[3] != 0.0) {
-            return Err(wrong(SECOND, "primary_carriage", Why::Clash));
+        // Each has the switch of a motor that moves it, and those that have the least of those first.
+        let moves = |own: &Own<'_>, at: usize| own.by[3 + at] != 0.0;
+        let count = |at: usize| all.iter().flatten().filter(|own| moves(own, at)).count();
+        let mut order = [0, 1, 2, 3];
+        order.sort_unstable_by_key(|at| (count(*at), *at));
+        for at in order {
+            let Some(mut one) = more[at] else { continue };
+            // One that has a switch of its own besides has that.
+            let taken = |own: &Own<'_>| more.iter().flatten().any(|one| one.motor == own.section);
+            let mut free = all
+                .iter()
+                .flatten()
+                .filter(|own| moves(own, at) && !taken(own) && own.ends.is_none());
+            let motor = free.next();
+            one.motor = motor
+                .ok_or(wrong(SECOND, "primary_carriage", Why::Clash))?
+                .section;
+            more[at] = Some(one);
         }
         Ok(Self {
             all,
             rows,
             carriages: [x, y, z],
-            second,
+            more,
+            firsts,
         })
+    }
+
+    /// The carriages of axes with more than one, once all motors are there. Nothing if there are none.
+    pub fn shared(
+        &self,
+        config: &Config<'_>,
+        motors: &[Option<Motor>; MORE_MOTORS],
+    ) -> Result<Option<Carriages>, Wrong> {
+        let more = || {
+            self.more
+                .iter()
+                .enumerate()
+                .filter_map(|(i, one)| Some((3 + i, (*one)?)))
+        };
+        if more().next().is_none() {
+            return Ok(None);
+        }
+        let mut out = Carriages {
+            all: [None; CARRIAGES],
+            order: [None; CARRIAGES],
+        };
+        for axis in (0..2).filter(|axis| more().any(|(_, one)| one.axis == *axis)) {
+            let section = self.carriages[axis];
+            out.all[axis] = Some(super::carriage(config, (section, CARRIAGE), axis, None)?);
+        }
+        for (at, one) in more() {
+            let mark = Words::mark(one.motor.as_bytes());
+            let is_its = |motor: &Option<Motor>| motor.is_some_and(|motor| motor.marks[0] == mark);
+            let motor = motors.iter().position(is_its);
+            let motor = motor.ok_or(wrong(STEPPER, "carriages", Why::Clash))?;
+            let motor = Some((motor + 4) as u8);
+            let own = super::carriage(config, (one.section, SECOND), one.axis, motor)?;
+            out.all[at] = Some(own);
+        }
+        out.order = self.places().map(|at| at.map(|at| at as u8));
+        for (at, one) in more() {
+            if let Some(first) = one.beside {
+                super::go_beside(config, (one.section, SECOND), &mut out, [first, at])?;
+            }
+        }
+        Ok(Some(out))
     }
 
     /// The first motor of a line.
@@ -258,9 +381,42 @@ impl<'a> Generic<'a> {
             .map_or("", |own| own.section)
     }
 
-    /// All motors but the first of X's, Y's and Z's lines. The one of a second carriage's.
-    pub fn add(&self, motors: &mut Motors<'_, '_>) -> Result<Option<u8>, Wrong> {
-        let mut second = None;
+    /// In which order Klipper has the carriages of axes with several: the first of each pair, and then the second of
+    /// each.
+    fn places(&self) -> ByCarriage<Option<usize>> {
+        let more = || {
+            let all = self.more.iter().enumerate();
+            all.filter_map(|(i, one)| Some((3 + i, (*one)?)))
+        };
+        let firsts = || {
+            let all = self.firsts.iter().map(|at| usize::from(*at));
+            all.filter(move |axis| more().any(|(_, one)| one.axis == *axis))
+        };
+        let alone = || {
+            more()
+                .filter(|(_, one)| one.beside.is_none())
+                .map(|(at, _)| at)
+        };
+        let heads = || firsts().chain(alone());
+        let seconds = heads().filter_map(|first| {
+            let mut all = more();
+            all.find(|(_, one)| one.beside == Some(first))
+                .map(|(at, _)| at)
+        });
+        let mut all = heads().chain(seconds);
+        core::array::from_fn(|_| all.next())
+    }
+
+    /// The sections of those.
+    pub fn order(&self) -> ByCarriage<Option<&'a str>> {
+        self.places().map(|at| match at? {
+            at @ 0..3 => Some(self.carriages[at]),
+            at => self.more[at - 3].map(|one| one.section),
+        })
+    }
+
+    /// All motors but the first of X's, Y's and Z's lines.
+    pub fn add(&self, motors: &mut Motors<'_, '_>) -> Result<(), Wrong> {
         for own in self.all.iter().flatten() {
             let line = usize::from(own.line);
             let is_first = self.first(line) == own.section;
@@ -276,17 +432,14 @@ impl<'a> Generic<'a> {
             if fabsf(steps / main - 1.0) > 1e-5 {
                 return Err(wrong(STEPPER, "rotation_distance", Why::Clash));
             }
-            let role = match own.by[3] != 0.0 {
+            let role = match is_other(&own.by) {
                 true => Role::Carriage,
                 false => Role::Joins,
             };
             let ends = self.ends(own);
-            let motor = motors.add(own.section, STEPPER, own.line, role, (ends, None))?;
-            if role == Role::Carriage && second.is_none() {
-                second = Some(motor);
-            }
+            motors.add(own.section, STEPPER, own.line, role, (ends, None))?;
         }
-        Ok(second)
+        Ok(())
     }
 
     /// The sections of all motors but the first of X's, Y's and Z's lines, and those with the
@@ -299,10 +452,9 @@ impl<'a> Generic<'a> {
 
     /// The section with the switch that a motor stops at, which is its own if there is none.
     fn ends(&self, own: &Own<'a>) -> &'a str {
-        match self.second {
-            Some((section, _)) if own.by[3] != 0.0 => section,
-            _ => own.ends.unwrap_or(own.section),
-        }
+        let mut others = self.more.iter().flatten();
+        let its = others.find(|one| one.motor == own.section);
+        its.map_or(own.ends.unwrap_or(own.section), |one| one.section)
     }
 
     /// The motors of lines of their own.
@@ -313,16 +465,17 @@ impl<'a> Generic<'a> {
                 let steps = steps_of(config, self.first(4 + i), STEPPER)?;
                 *to = Some(Line {
                     stepper: motor(4 + i as u8, steps, false),
-                    goes: Goes::By(self.rows.share(by, [1.0, 0.0], self.axis())),
+                    goes: Goes::By(self.rows.share(by, &Rows::FIRST)),
                 });
             }
         }
         Ok(out)
     }
+}
 
-    fn axis(&self) -> usize {
-        self.second.map_or(0, |(_, axis)| axis)
-    }
+/// Whether a motor moves a carriage that is none of the first three.
+fn is_other(by: &ByCarriage<f32>) -> bool {
+    by[3..].iter().any(|by| *by != 0.0)
 }
 
 /// How many steps such a motor makes for a millimetre.
@@ -750,8 +903,7 @@ impl Settings {
         }
         steppers[3] = stepper(config, "extruder", 3)?;
         let first = generic.rows.first;
-        let kinematics =
-            Kinematics::Mix(first.map(|by| generic.rows.share(&by, [1.0, 0.0], generic.axis())));
+        let kinematics = Kinematics::Mix(first.map(|by| generic.rows.share(&by, &Rows::FIRST)));
         let frame = Frame {
             kinematics,
             steppers,

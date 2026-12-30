@@ -526,9 +526,14 @@ impl<const N: usize> Engine<N> {
     /// Has the motors go by X, Y and Z in another way from now on, on a machine with
     /// [`Kinematics::Mix`](crate::Kinematics), and those of
     /// [`MachineConfig::more`](crate::MachineConfig). Nothing moves for that; it has to be done with
-    /// every move. `false` if the head could not go everywhere then.
-    pub fn set_shares(&mut self, first: [Share; 3], more: [Option<Share>; LINES]) -> bool {
-        let is_sound = self.renderer.set_shares(first, more);
+    /// every move. `false` if the head could not go everywhere then, unless that is to be so `anyhow`.
+    pub fn set_shares(
+        &mut self,
+        first: [Share; 3],
+        more: [Option<Share>; LINES],
+        anyhow: bool,
+    ) -> bool {
+        let is_sound = self.renderer.set_shares(first, more, anyhow);
         let [x, y, z, _] = self.renderer.position();
         self.set_position([x, y, z].map(millimetres));
         is_sound

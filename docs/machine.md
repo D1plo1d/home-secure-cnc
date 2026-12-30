@@ -52,8 +52,8 @@ end, and while a print that lost its power waits.
 ## More motors than four
 
 There are eight lines of pulses. The first four are those of X, Y and Z, or what stands for them, and of the filament.
-The others are for motors that go by neither of these: a fourth cable, or a second carriage whose belt goes by Y as well. Any number of motors can go by
-one line, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
+The others are for motors that go by neither of these: a fourth cable, or another carriage. Any number of motors can go by
+one line, up to twelve besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
 
 | Section | What it is for | Commands |
 |---|---|---|
@@ -61,7 +61,7 @@ one line, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Whi
 | `[z_tilt]`, `[quad_gantry_level]` | puts a gantry or a bed straight that hangs from several motors | `Z_TILT_ADJUST`, `QUAD_GANTRY_LEVEL` |
 | `[extruder1]` to `[extruder3]` | more print heads, each with its heater | `T0` to `T3`, `ACTIVATE_EXTRUDER`, `M104 T1` and the like |
 | `[extruder_stepper]` | another motor that pushes the same filament | `SYNC_EXTRUDER_MOTION` |
-| `[dual_carriage]` | two carriages on X, or on Y | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
+| `[dual_carriage]` | [several carriages](#several-carriages-on-an-axis) on X, or on Y, or on both | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
 | `[manual_stepper]` | a motor that goes where a line says, or [by itself](#motors-that-go-by-themselves) while a print goes on, or with the head as another axis | `MANUAL_STEPPER` |
 
 ### Motors that go by themselves
@@ -117,7 +117,22 @@ the app they are pasted: it asks nothing about them but what the filament's way 
 - After the power was gone a print goes on by itself on arms, but not on a turning bed or on cables: nobody knows how
   they were left.
 - `DELTA_CALIBRATE` finds a `rotary_delta`'s settings too. On the same heights it comes to the numbers that Klipper comes to.
-- Two carriages (`[dual_carriage]`) may be on X of `hybrid_corexy` and `hybrid_corexz`, and on X or Y of `generic_cartesian`.
+- Two carriages (`[dual_carriage]`) may be on X of `hybrid_corexy` and `hybrid_corexz`, and [up to four besides the first ones](#several-carriages-on-an-axis) on X and Y of
+  `generic_cartesian`.
+
+### Several carriages on an axis
+
+A `generic_cartesian` may have up to four `[dual_carriage]` besides the carriages of X, Y and Z: two heads with two belts each (Klipper's
+`sample-corexyuv.cfg`), or four heads on two gantries. Klipper's own test printers of that kind are read as they are.
+
+- Each homes by itself, in Klipper's order, and one that has motors with a switch each has them all touch. Any of them can be a copy or a mirror
+  image of the one in use, several at once, and `MODE=INACTIVE` has one stand while others go on.
+- `RESTORE_DUAL_CARRIAGE_STATE` takes them to their places one after the other, and Klipper all at once.
+- Each keeps the input shaper that `SET_INPUT_SHAPER` gave it while it was in use, as Klipper's documents tell to do it, in a
+  `[delayed_gcode]` for instance. What is said while nothing is made stays until a restart. Copies are shaped as the one that they
+  follow, and with Klipper each as it was told.
+- `SET_STEPPER_CARRIAGES` is Klipper's, for a job, or until a restart if nothing is made. Of several motors that go by the same pulses one alone
+  can only be turned round.
 
 ## What not every machine has
 
@@ -234,7 +249,6 @@ What was different by accident, and is as with Klipper now:
 Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
 printer's own board. All are taken in but one board for a small computer. What is missing:
 
-- Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
 - **Sensors of a new kind**: `[angle]`.
 - **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
@@ -420,7 +434,7 @@ and where. The place says how hot each print head was, and where the filaments c
 - All print heads that were hot enough to stick let go before anything lifts, as they may be on the
   same carriage. Only the one in use is filled again; the others get their heat back, and a slicer's
   prime tower or skirt does the rest.
-- Two carriages home, each at its end, and go back to what they did, a copy or a mirrored one too.
+- Several carriages home, each at its end, and go back to what they did, a copy or a mirrored one too.
 - Where one nozzle serves for several filaments, by hand or with a changer, the machine cannot see
   which one is in it. It says which one **has to come out** when it has filled the nozzle, and
   waits. If the power went while a person was changing it, it asks for the same one again.

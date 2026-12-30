@@ -29,13 +29,13 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, CUT, Carriages, Combined, Control, Cooling, DOOR,
-    Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FAULTS, FEELERS, FIRST_SWITCHES,
-    FanConfig, Faults, Feeder, Feeler, FilamentSensor, Filter, Gantry, Gauge, HEATERS,
-    HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MESH, MORE_MOTORS, More, Motor, NOZZLE, Names,
-    NozzleFan, Ohms, Order, PRESSED, Pin, PinHow, Presses, Probe, Profile, Retraction, Role, Rule,
-    SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling,
-    TILTS, Takes, Thermistor, Tools, Twist, Verify, What, Words,
+    Air, BED, BEHIND, BUTTONS, BedArea, ByCarriage, CARRIAGES, COMBINED, CUT, Carriage, Carriages,
+    Combined, Control, Cooling, DOOR, Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS,
+    FAULTS, FEELERS, FIRST_SWITCHES, FanConfig, Faults, Feeder, Feeler, FilamentSensor, Filter,
+    Gantry, Gauge, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MESH, MORE_MOTORS, More,
+    Motor, NOZZLE, Names, NozzleFan, Ohms, Order, PRESSED, Pin, PinHow, Presses, Probe, Profile,
+    Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping,
+    Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Curve, Delta, EngineConfig, Kinematics, Limits, MEASURED, MachineConfig, Round,
@@ -539,9 +539,9 @@ impl Settings {
             let steps = stepper(config, OTHER, 0)?.steps_per_mm;
             more[0] = Some(Line {
                 stepper: motor(4, steps, false),
-                goes: Goes::By(own.share(&own.more[0].unwrap_or_default(), [1.0, 0.0], 0)),
+                goes: Goes::By(own.share(&own.more[0].unwrap_or_default(), &Rows::FIRST)),
             });
-            kinematics = Kinematics::Mix(own.first.map(|by| own.share(&by, [1.0, 0.0], 0)));
+            kinematics = Kinematics::Mix(own.first.map(|by| own.share(&by, &Rows::FIRST)));
             rows = Some(own);
         }
         let tools = tools(config);
@@ -752,14 +752,8 @@ impl Settings {
         };
         let carriages = match &frame.generic {
             Some(generic) => {
-                let motor = generic.add(&mut motors)?;
-                let second = generic.second.zip(motor);
-                second
-                    .map(|((section, axis), motor)| {
-                        let first = generic.carriages[axis];
-                        two_on(config, axis, [(first, CARRIAGE), (section, OTHER)], motor)
-                    })
-                    .transpose()?
+                generic.add(&mut motors)?;
+                generic.shared(config, &motors.all)?
             }
             None => {
                 motors.add_joining(frame.firsts.map(|(section, _)| section))?;
@@ -2438,6 +2432,35 @@ pub fn firsts_of<'a>(config: &Config<'a>) -> [&'a str; 3] {
     }
 }
 
+/// What the carriages of axes with several are called, in the order of [`Carriages::order`]. None if there are none.
+pub fn carriages_of<'a>(config: &Config<'a>) -> ByCarriage<Option<&'a str>> {
+    let mut out = [None; CARRIAGES];
+    let bare = |section: &'a str| {
+        section
+            .split_once(' ')
+            .map_or(section, |(_, name)| name.trim())
+    };
+    if config.get("printer", "kinematics") == Some("generic_cartesian") {
+        if let Ok(generic) = kinds::Generic::read(config) {
+            for (to, section) in out.iter_mut().zip(generic.order()) {
+                *to = section.map(bare);
+            }
+        }
+    } else if config.has(OTHER) {
+        let axis = match config.get(OTHER, "axis") {
+            Some("y" | "Y") => 1,
+            _ => 0,
+        };
+        (out[0], out[1]) = (Some(AXES[axis]), Some(OTHER));
+    }
+    out
+}
+
+/// What a motor goes by if that is what `carriages` says of it, as `SET_STEPPER_CARRIAGES` has it: so much of each.
+pub fn shares_of(config: &Config<'_>, carriages: &str) -> Option<ByCarriage<f32>> {
+    kinds::shares(config, carriages).map(|(by, _)| by)
+}
+
 /// The sections of [`Profile::motors`], in their order, and those with the switches that they stop
 /// at.
 pub fn motors_of<'a>(config: &Config<'a>) -> [Option<[&'a str; 2]>; MORE_MOTORS] {
@@ -2913,50 +2936,60 @@ fn carriages(
     if !same {
         return Err(wrong(OTHER, "rotation_distance", Why::Clash));
     }
-    two_on(
-        config,
-        axis,
-        [(AXES[axis], AXES[axis]), (OTHER, OTHER)],
-        motor,
-    )
-    .map(Some)
+    let mut out = Carriages {
+        all: [None; CARRIAGES],
+        order: [None; CARRIAGES],
+    };
+    out.all[axis] = Some(carriage(config, (AXES[axis], AXES[axis]), axis, None)?);
+    out.all[3] = Some(carriage(config, (OTHER, OTHER), axis, Some(motor))?);
+    (out.order[0], out.order[1]) = (Some(axis as u8), Some(3));
+    go_beside(config, (OTHER, OTHER), &mut out, [axis, 3])?;
+    Ok(Some(out))
 }
 
-/// Two carriages on an axis, of which the second has this motor: their sections, and what these are
-/// called if one is wrong.
-fn two_on(
+/// One of several carriages of an axis, with this motor's switch if that is not the axis's own: its section, and what
+/// that is called if it is wrong.
+fn carriage(
     config: &Config<'_>,
+    (section, known): (&str, &'static str),
     axis: usize,
-    [first, second]: [(&str, &'static str); 2],
-    motor: u8,
-) -> Result<Carriages, Wrong> {
-    let of = |(section, known): (&str, &'static str)| {
-        let (low, high) = reach_of(config, section, known)?;
-        let (home, _) = switch_of(config, section, known, [low, high], false)?;
-        match home.by_hand {
-            true => Err(wrong(known, "endstop_pin", Why::NoSwitch)),
-            false => Ok((home, [low, high])),
-        }
-    };
-    let names = [first.0, second.0];
-    let ((of_first, first), (home, own)) = (of(first)?, of(second)?);
-    let (section, known) = second;
-    let usual = fabsf(first[0] - own[0]).min(fabsf(first[1] - own[1]));
+    motor: Option<u8>,
+) -> Result<Carriage, Wrong> {
+    let (low, high) = reach_of(config, section, known)?;
+    let (home, _) = switch_of(config, section, known, [low, high], false)?;
+    if home.by_hand {
+        return Err(wrong(known, "endstop_pin", Why::NoSwitch));
+    }
     // As Klipper has it: without `stepper_`, or the name behind the kind.
-    let name = |section: &str| {
-        let bare = section
-            .split_once(' ')
-            .map_or(section, |(_, name)| name.trim());
-        Words::mark(bare.strip_prefix("stepper_").unwrap_or(bare).as_bytes())
-    };
-    Ok(Carriages {
-        marks: [name(names[0]), name(names[1])],
+    let bare = section
+        .split_once(' ')
+        .map_or(section, |(_, name)| name.trim());
+    Ok(Carriage {
+        mark: Words::mark(bare.strip_prefix("stepper_").unwrap_or(bare).as_bytes()),
         axis: axis as u8,
         motor,
-        reach: [first, own],
-        home: [of_first, home],
-        apart: config.number_in(section, known, "safe_distance", usual, 0.0..=FAR)?,
+        reach: [low, high],
+        home,
+        beside: None,
     })
+}
+
+/// The second of these two, whose section this is, may run into the first.
+fn go_beside(
+    config: &Config<'_>,
+    (section, known): (&str, &'static str),
+    all: &mut Carriages,
+    [first, second]: [usize; 2],
+) -> Result<(), Wrong> {
+    let reach = |at: usize| all.all[at].map_or([0.0; 2], |one| one.reach);
+    let [low, high] = [0, 1].map(|end| fabsf(reach(first)[end] - reach(second)[end]));
+    let apart = config.number_in(section, known, "safe_distance", low.min(high), 0.0..=FAR)?;
+    for (at, other) in [(first, second), (second, first)] {
+        if let Some(one) = &mut all.all[at] {
+            one.beside = Some((other as u8, apart));
+        }
+    }
+    Ok(())
 }
 
 /// How filament is pushed into each nozzle but the first, of which this is.
@@ -3441,13 +3474,11 @@ fn shaping(
     let name = config
         .get(section, kind)
         .or_else(|| config.get(section, "shaper_type"));
+    let known = Shaping::NONE.as_said(name.unwrap_or(Shaping::NONE.name));
     let shaping = Shaping {
-        name: match name {
-            None => Shaping::NONE.name,
-            Some(name) => Shaping::known(name).ok_or(wrong(section, kind, Why::Unsupported))?,
-        },
         hertz: config.number_or(section, hertz, 0.0, 0.0..=200.0)?,
         damping: config.number_or(section, damping, Shaping::NONE.damping, 0.0..=0.5)?,
+        ..known.ok_or(wrong(section, kind, Why::Unsupported))?
     };
     match shaping.shaper() {
         Some(_) => Ok(shaping),

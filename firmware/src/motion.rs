@@ -364,8 +364,10 @@ impl Can<'_> {
 /// Starts the motion on the second core. The scheduler has to be running.
 pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
-    static STACK: StaticCell<Stack<{ 78 * 1024 }>> = StaticCell::new();
-    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
+    static STACK: StaticCell<Stack<{ 64 * 1024 }>> = StaticCell::new();
+    // To read even that takes more of a stack than all that comes after it.
+    let nothing = &outside(core::iter::once(Profile::nothing()))[0];
+    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link, nothing));
 }
 
 /// So many of something in the memory outside the chip, for good.
@@ -943,7 +945,7 @@ fn become_another(controller: &mut Controller<128>, settings: &Settings) -> bool
     true
 }
 
-fn run(parts: MotionParts, link: &'static Link) {
+fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
     // The scheduler puts the radio's tasks on whichever core is doing less. It is
     // never this one.
     CurrentThreadHandle::get().set_priority(PRIORITY);
@@ -964,7 +966,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 (off(parts.nozzle_fan), Share::new(QUICK)),
             ]
         },
-        spare: Spare::new(twins, &mut spare, parts.servos, &Profile::nothing()),
+        spare: Spare::new(twins, &mut spare, parts.servos, nothing),
         wanted: Outputs::default(),
         since: Instant::now(),
     };
@@ -1029,7 +1031,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     // No machine, and so no heat, until somebody has said what this drives.
     static SPACE: ConstStaticCell<Space<MOVES>> = ConstStaticCell::new(Space::NEW);
     let rooms = SPACE.take().lend().and(owns(), notes());
-    let mut controller = Controller::with(rooms, &Profile::nothing(), delay(&ways));
+    let mut controller = Controller::with(rooms, nothing, delay(&ways));
     controller.wake();
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.

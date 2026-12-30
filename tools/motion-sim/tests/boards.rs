@@ -898,7 +898,7 @@ safe_distance: 40
     let Some(mut machine) = with_boards(&text) else {
         return;
     };
-    machine.second = 200.0;
+    machine.others[0] = 200.0;
     assert!(machine.until(30, is_ready), "{:?}", status(&machine));
     let mut does = |job: &str, first: f64, second: f64, y: f64| {
         machine.start(job);
@@ -906,7 +906,7 @@ safe_distance: 40
         machine.run(150);
         assert_eq!(status(&machine).ended, Some(Ended::Done), "{job}");
         let at = machine.position();
-        let other = machine.second + machine.motors.gone()[3];
+        let other = machine.others[0] + machine.motors.gone()[3];
         let right = [(at[0], first), (other, second), (at[1], y)];
         assert!(
             right.iter().all(|(is, should)| (is - should).abs() < 0.05),

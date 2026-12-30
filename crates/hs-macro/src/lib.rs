@@ -160,6 +160,8 @@ pub struct Macros {
     meshes: mesh::Meshes,
     /// Where in a round of their magnets its motors are when their switches close.
     phases: Option<phase::Phases>,
+    /// What the carriages of axes with several are called, as Klipper has them.
+    carriages: Vec<String>,
     effector: [Option<f64>; 2],
 }
 
@@ -310,6 +312,8 @@ impl Macros {
         new.known = look::known(text)?;
         new.meshes = mesh::Meshes::of(text, &sections);
         new.phases = phase::Phases::of(&settings);
+        let names = hs_cnc::carriages_of(&settings);
+        new.carriages = names.into_iter().flatten().map(String::from).collect();
         new.later = errand::laters(&sections)?;
         show::check(&sections)?;
         new.sections = sections;
@@ -619,6 +623,7 @@ impl Macros {
             | "TEMPERATURE_PROBE_CALIBRATE"
             | "TEMPERATURE_PROBE_NEXT"
             | "TEMPERATURE_PROBE_COMPLETE" => self.see_to_coil(&name, line.trim(), stands)?,
+            "SET_STEPPER_CARRIAGES" => give(&self.regears(line.trim())?)?,
             "ENDSTOP_PHASE_CALIBRATE" => self.calibrates_phase(line.trim())?,
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),

@@ -46,7 +46,9 @@ pub use kinds::{Elbows, Pair, Share, Swing};
 pub use mesh::{Bed, Crooked, Curve, FOLLOWED, MEASURED, Mesh, WIDEST};
 pub use own::{Along, AxisLimits, Motors, Owns, Plans};
 pub use plan::{Beam, FASTEST, Limits, Move, Pace, Planner, Refused};
-pub use render::{Faults, Goes, Kinematics, LINES, Line, MachineConfig, Renderer};
+pub use render::{
+    Faults, Goes, Kinematics, LINES, Line, MachineConfig, Renderer, moves_everywhere,
+};
 #[cfg(feature = "lent")]
 pub use room::Space;
 pub use room::{Filters, Room, Rooms};

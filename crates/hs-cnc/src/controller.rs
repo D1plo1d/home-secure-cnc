@@ -6,13 +6,14 @@ mod feel;
 mod motors;
 mod pin;
 
-use self::motors::{Adjust, GcodeAxis, Manual, Riders, Rides, Train};
+pub use self::motors::RIDES;
+use self::motors::{Adjust, GcodeAxis, Manual, Regear, Riders, Rides, Train};
 use crate::air::{self, Climate, Turning as Fans};
 use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
 use crate::feeds::{Says, renumber};
 use crate::gcode::{Value, Words};
-use crate::motor::Tries;
+use crate::motor::{ByCarriage, Tries};
 use crate::motor::{Drive, Drives};
 use crate::script::{LINE, LINES, Script};
 use spots::{Grid, Spot};
@@ -21,11 +22,11 @@ pub use spots::{bed_spots, fill};
 use crate::shake::{Rang, Rings, ShakePlan, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
-    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, CUT, Colour, DOOR, Driven, EXTRAS,
-    EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, FEELERS, Fan, Feeds, FilamentSensor, Got, HEAT_STEP,
-    HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MESH, MORE_MOTORS, NOZZLE, Names, PRESSED,
-    Probe, Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS,
-    UNKNOWN, Want, Weather, Weight, What, command,
+    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, CARRIAGES, CUT, Colour, DOOR, Driven,
+    EXTRAS, EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, FEELERS, Fan, Feeds, FilamentSensor, Got,
+    HEAT_STEP, HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MESH, MORE_MOTORS, NOZZLE,
+    Names, PRESSED, Probe, Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set, Shaping,
+    Stands, TILTS, UNKNOWN, Want, Weather, Weight, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -933,7 +934,9 @@ enum Then {
     Activate(u8),
     /// A motor goes by the filament of a print head, or of none.
     Sync(usize, Option<u8>),
-    /// One of two carriages does something else.
+    /// A motor goes by its carriages in another way: `regear`.
+    Regear,
+    /// One of several carriages does something else.
     Ride(u8, Rides),
     /// Both go back to where they were, the other one next.
     Rides(u8, f32),
@@ -1148,7 +1151,7 @@ struct Homing {
     step: HomeStep,
     /// Which of its motors, if they have a switch each: see [`Controller::switched`].
     group: u8,
-    /// How many carriages of an axis with two have homed.
+    /// How many carriages of an axis with several have homed.
     riders: u8,
     /// How much further the axis is than its switch says: see [`Controller::turned`].
     turned: Option<f32>,
@@ -1621,6 +1624,9 @@ macro_rules! switched_on {
         turning_fans: Fans::NEW,
         skips: false,
         cut: Cut::NONE,
+        regear: None,
+        geared: None,
+        shaped: [[None; CARRIAGES]; 2],
         phases: Turns::NEW,
         rounds: 0,
         hall: None,
@@ -1828,7 +1834,7 @@ pub struct Controller<const N: usize> {
     how_felt: How,
     straight: bool,
     /// Which switches of [`Profile::motors`] are pressed, as bits, and which buttons.
-    pressed_too: u8,
+    pressed_too: u16,
     buttons: u8,
     /// The chamber, and whether what is made gives off fumes.
     climate: Climate,
@@ -1840,6 +1846,12 @@ pub struct Controller<const N: usize> {
     skips: bool,
     /// What becomes of it when the power goes.
     cut: Cut,
+    /// What a line says that a motor goes by, and what all do as the settings have it, if that is something else, with
+    /// [`Driven::turned`].
+    regear: Option<Regear>,
+    geared: Option<(crate::Rows, u16)>,
+    /// How each of several carriages of an axis is shaped, if somebody has said so: always, and in this job.
+    shaped: [ByCarriage<Option<crate::Shaping>>; 2],
     phases: Turns,
     rounds: u32,
     hall: Option<i32>,
@@ -3425,6 +3437,7 @@ impl<const N: usize> Controller<N> {
         let advance = engine.machine.pressure_advance;
         self.press(advance, self.modes.smooth);
         self.shape();
+        self.shaped[1] = [None; CARRIAGES];
         self.first_again();
         // One of a part of the bed was for what was on it.
         self.measures = false;
@@ -4323,6 +4336,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Activate(_)
                 | Then::Sync(..)
                 | Then::Ride(..)
+                | Then::Regear
                 | Then::RestoreRiders(..)
                 | Then::Manual(_)
                 | Then::Axis(..)
@@ -4492,6 +4506,7 @@ impl<const N: usize> Controller<N> {
             | Then::Sync(..)
             | Then::Ride(..)
             | Then::Rides(..)
+            | Then::Regear
             | Then::SaveRiders(_)
             | Then::RestoreRiders(..)
             | Then::Manual(_) => {
@@ -4500,6 +4515,10 @@ impl<const N: usize> Controller<N> {
                     Then::Sync(at, extruder) => self.sync(at, extruder),
                     Then::Ride(which, rides) => self.ride(which.into(), rides),
                     Then::Rides(which, speed) => self.restore_on(which, speed),
+                    Then::Regear => match self.regear.take() {
+                        Some(new) => self.regear(new),
+                        None => Ok(()),
+                    },
                     Then::SaveRiders(mark) => self.save_riders(mark),
                     Then::RestoreRiders(mark, moves) => self.restore_riders(mark, moves),
                     Then::Manual(manual) => self.manual_on(manual),
@@ -4516,7 +4535,10 @@ impl<const N: usize> Controller<N> {
                     self.hold = Some(Hold::Alone(then));
                 }
             }
-            Then::Shape => self.shape(),
+            Then::Shape => {
+                self.shapes_carriages(!self.job);
+                self.shape();
+            }
             Then::Filament(at, steps) => {
                 let before = core::mem::replace(&mut self.train.pushers[at].steps, steps);
                 if self.gear().is_err() {
@@ -4556,6 +4578,36 @@ impl<const N: usize> Controller<N> {
             0.0 => 0.0,
             _ => smooth,
         });
+    }
+
+    /// An axis goes by this carriage of several, and rings as that does.
+    fn shape_as(&mut self, axis: usize, which: usize) {
+        let [always, now] = &self.shaped;
+        let own = now[which].or(always[which]);
+        let own = own.or(self.profile.shaping.map(|shaping| shaping[axis]));
+        if let (Some(shaping), Some(own)) = (&mut self.modes.shaping, own)
+            && shaping[axis] != own
+        {
+            shaping[axis] = own;
+            // While a job is only read, and before the first, that comes later.
+            if self.engine.is_done() {
+                self.shape();
+            }
+        }
+    }
+
+    /// The carriages that go now are shaped so: from now on, or in this job. What is said while nothing is made counts
+    /// always, as they have no place of their own in the settings.
+    fn shapes_carriages(&mut self, always: bool) {
+        let (Some(shared), Some(shaping)) = (&self.profile.carriages, self.modes.shaping) else {
+            return;
+        };
+        let to = &mut self.shaped[usize::from(!always)];
+        for (at, one) in shared.in_order() {
+            if self.train.riders[at].rides != Rides::Not {
+                to[at] = Some(shaping[usize::from(one.axis)]);
+            }
+        }
     }
 
     /// Shapes the axes as the job says, or the machine's settings. The machine rests.
@@ -4911,7 +4963,10 @@ impl<const N: usize> Controller<N> {
             straight: self.straight,
             extruder: self.train.extruder,
             press: self.train.presses(),
-            rides: self.profile.carriages.map(|_| self.train.rides()),
+            rides: match &self.profile.carriages {
+                Some(shared) => self.train.rides(shared),
+                None => [None; CARRIAGES],
+            },
             pressed: self.pressed,
             pressed_too: self.pressed_too,
             felt: match self.profile.probe_is_z() {
@@ -5047,9 +5102,9 @@ impl<const N: usize> Controller<N> {
                 ];
                 for (axis, [kind, hertz, damping]) in shaping.iter_mut().zip(keys) {
                     if let Some(kind) = words.value("SHAPER_TYPE").or(words.value(kind)) {
-                        let mut room = [0; 12];
+                        let mut room = [0; 48];
                         let kind = kind.text(&mut room).map_err(|_| Trouble::CannotDo)?;
-                        axis.name = Shaping::known(kind).ok_or(Trouble::CannotDo)?;
+                        *axis = axis.as_said(kind).ok_or(Trouble::CannotDo)?;
                     }
                     axis.hertz = number(hertz)?.unwrap_or(axis.hertz);
                     axis.damping = number(damping)?.unwrap_or(axis.damping);
@@ -5497,14 +5552,17 @@ impl<const N: usize> Controller<N> {
             b"SET_DUAL_CARRIAGE" if self.profile.carriages.is_some() => {
                 sound()?;
                 let which = words.value("CARRIAGE").ok_or(Trouble::CannotDo)?;
-                let marks = self.profile.carriages.map(|shared| shared.marks);
-                let named = marks.and_then(|marks| marks.iter().position(|m| *m == which.mark()));
-                let which = match named {
-                    Some(named) => named,
-                    None if which.is("0") => 0,
-                    None if which.is("1") => 1,
-                    None => return Err(Trouble::CannotDo),
+                let shared = self.profile.carriages.as_ref();
+                let all = || shared.into_iter().flat_map(|shared| shared.in_order());
+                let named = all().find(|(_, one)| one.mark == which.mark());
+                // They have numbers only if there are two.
+                let nth = match all().count() {
+                    2 if which.is("0") => Some(0),
+                    2 if which.is("1") => Some(1),
+                    _ => None,
                 };
+                let named = named.or_else(|| all().nth(nth?));
+                let (which, _) = named.ok_or(Trouble::CannotDo)?;
                 let mode = match words.value("MODE") {
                     None => Rides::First,
                     Some(mode) => {
@@ -5521,6 +5579,25 @@ impl<const N: usize> Controller<N> {
                     }
                 };
                 self.after(Then::Ride(which as u8, mode));
+            }
+            // What its carriages are called only the macros' core knows.
+            b"SET_STEPPER_CARRIAGES" if self.profile.rows.is_some() => {
+                sound()?;
+                let motor = words.value("STEPPER").ok_or(Trouble::CannotDo)?;
+                let motor = self.motor_named(motor).ok_or(Trouble::CannotDo)?;
+                let mut room = [0; 96];
+                let by = words.value("BY").ok_or(Trouble::CannotDo)?;
+                let by = by.text(&mut room).map_err(|_| Trouble::CannotDo)?;
+                let mut new = [0.0; CARRIAGES];
+                for (to, by) in new.iter_mut().zip(by.split(',')) {
+                    *to = by.parse().map_err(|_| Trouble::Unreadable)?;
+                }
+                self.regear = Some(Regear {
+                    motor: motor as u8,
+                    by: new,
+                    unchecked: number("DISABLE_CHECKS")?.is_some_and(|is| is != 0.0),
+                });
+                self.after(Then::Regear);
             }
             b"SAVE_DUAL_CARRIAGE_STATE" | b"RESTORE_DUAL_CARRIAGE_STATE"
                 if self.profile.carriages.is_some() =>
@@ -6292,7 +6369,11 @@ impl<const N: usize> Controller<N> {
                     }
                 }
                 // Which print head is in use, and what goes by it.
-                Then::Activate(_) | Then::Sync(..) | Then::Ride(..) | Then::SaveRiders(_) => {
+                Then::Activate(_)
+                | Then::Sync(..)
+                | Then::Ride(..)
+                | Then::Regear
+                | Then::SaveRiders(_) => {
                     self.then(then);
                 }
                 Then::RestoreRiders(mark, _) => self.then(Then::RestoreRiders(mark, None)),
@@ -8053,6 +8134,13 @@ impl<const N: usize> Controller<N> {
         self.arms = None;
     }
 
+    /// Whether one of those is pressed that belong to what hangs from each other: another axis may rest at its own.
+    fn hung_pressed(&self, pressed: [bool; 3]) -> bool {
+        let hangs = self.profile.engine.machine.kinematics.hangs();
+        let hangs = hangs.unwrap_or([true; 3]);
+        (0..3).any(|i| hangs[i] && pressed[i])
+    }
+
     /// Goes towards (`away` false) or away from an axis's switch.
     fn home_move(&mut self, axis: usize, by: f32, speed: f32) {
         let mut to = self.engine.end();
@@ -8178,7 +8266,7 @@ impl<const N: usize> Controller<N> {
             }
             HomeStep::Together => {
                 self.part();
-                if self.pressed == [false; 3] {
+                if !self.hung_pressed(self.pressed) {
                     self.seek = Some(Seek {
                         axis: 0,
                         feels: Feels::Any,
@@ -8219,10 +8307,8 @@ impl<const N: usize> Controller<N> {
                     .into_iter()
                     .find(|&axis| homing.axes[axis]);
                 let Some(axis) = next else {
-                    // With two on an axis the first is in use again.
-                    if self.train.riders[0].rides != Rides::First {
-                        let _ = self.ride(0, Rides::First);
-                    }
+                    // With several on an axis the first is in use again.
+                    self.ride_first();
                     let more = hop > 0.0 || homing.back.is_some();
                     if homing.z && self.homed[up] && more && !self.apart {
                         homing.step = HomeStep::Stay;
@@ -8245,22 +8331,16 @@ impl<const N: usize> Controller<N> {
                     let at = self.profile.home[0].at;
                     self.engine.set_position([at.max(1.0), 0.0, z]);
                 }
-                // Of two carriages each homes by itself, and it ends with the first.
-                let first = self.homes_first(axis);
-                let which = first.map(|first| match homing.riders {
-                    0 => first,
-                    _ => 1 - first,
-                });
-                homing.riders = match which {
-                    Some(which) => {
-                        let _ = self.ride(which, Rides::First);
-                        (homing.riders + 1) % 2
-                    }
-                    None => 0,
-                };
-                homing.axes[axis] = homing.riders != 0;
-                if first.is_some() && homing.riders == 0 {
-                    homing.axes[axis] = false;
+                // Of several carriages each homes by itself, and it ends with the first.
+                let which = self.homes_as(axis, homing.riders);
+                homing.axes[axis] = false;
+                if let Some(which) = which {
+                    let _ = self.ride(which, Rides::First);
+                    homing.riders += 1;
+                    homing.axes[axis] = self.homes_as(axis, homing.riders).is_some();
+                }
+                if !homing.axes[axis] {
+                    homing.riders = 0;
                 }
                 if axis == 2 && self.profile.home_z_over.is_some() {
                     HomeStep::GoOver
@@ -8359,7 +8439,7 @@ impl<const N: usize> Controller<N> {
                 let mut feels = Feels::Switch;
                 let mut all = 2.0 * config.back_off;
                 if more && let Some((motors, its)) = self.switched(axis, homing.group.into()) {
-                    self.drive_only(axis, motors);
+                    self.drive_only(self.line_on(axis), motors);
                     feels = its;
                     all += ASKEW;
                 }
@@ -9201,7 +9281,7 @@ impl<const N: usize> Controller<N> {
             }
         }
         self.pressed = inputs.home;
-        self.pressed_too = (0..MORE_MOTORS).fold(0, |all, i| all | u8::from(inputs.more[i]) << i);
+        self.pressed_too = (0..MORE_MOTORS).fold(0, |all, i| all | u16::from(inputs.more[i]) << i);
         self.buttons = (0..BUTTONS).fold(0, |all, i| all | u8::from(inputs.buttons[i]) << i);
         self.felt = inputs.probe;
         self.armed = inputs.armed;
@@ -9233,8 +9313,8 @@ impl<const N: usize> Controller<N> {
         if let Some(mut seek) = self.seek
             && seek.hit.is_none()
         {
-            // The second of two carriages has a switch of its own.
-            let own = match self.rides_second(seek.axis) {
+            // Another carriage of an axis has a switch of its own.
+            let own = match self.rides_other(seek.axis) {
                 Some(motor) if seek.axis < 2 => inputs.more_late[motor],
                 _ => inputs.late[seek.axis],
             };
@@ -9243,7 +9323,7 @@ impl<const N: usize> Controller<N> {
                 Feels::Switch => (self.is_pressed(seek.axis, Feels::Switch), own),
                 Feels::Not(_) => (self.is_pressed(seek.axis, seek.feels), 0.0),
                 Feels::Pressed => inputs.presses,
-                Feels::Any => (inputs.home != [false; 3], 0.0),
+                Feels::Any => (self.hung_pressed(inputs.home), 0.0),
                 // How late is no matter: it is touched again.
                 Feels::Line => (self.is_pressed(seek.axis, Feels::Line), own),
                 Feels::Own(motor) => {

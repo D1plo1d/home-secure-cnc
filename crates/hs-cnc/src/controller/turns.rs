@@ -191,13 +191,8 @@ impl<const N: usize> Controller<N> {
             true if axis == 0 => 1,
             _ => axis,
         };
-        // The other one of two carriages has a motor of its own.
-        let is_first = self
-            .homes_first(axis)
-            .is_none_or(|first| match homing.riders {
-                0 => first == 1,
-                _ => first == 0,
-            });
+        // The others of several carriages have motors of their own.
+        let is_first = self.rides_other(axis).is_none();
         let turn = self.profile.more.turns.and_then(|turns| turns[line]);
         let Some(turn) = turn.filter(|_| is_first) else {
             return Some(Ok(0.0));

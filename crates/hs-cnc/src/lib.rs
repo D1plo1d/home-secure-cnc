@@ -40,13 +40,13 @@ pub use ahead::Ahead;
 pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, bed_area, digipots,
-    eddy, ends_of, feelers, feels_itself, firsts_of, motors_of, scale_pin, scales, sensor_of,
-    setting, steps_per_mm, thermistor_of,
+    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, bed_area, carriages_of,
+    digipots, eddy, ends_of, feelers, feels_itself, firsts_of, motors_of, scale_pin, scales,
+    sensor_of, setting, shares_of, steps_per_mm, thermistor_of,
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,
-    Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
+    RIDES, Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
     Thickness, Told, Trouble, Turn, TurnGoes, Turned, Weighed, bed_part, bed_spots, fill,
 };
 #[cfg(feature = "lent")]
@@ -65,8 +65,8 @@ pub use hs_motion::{Bed, Curve, FOLLOWED, MEASURED, Mesh, WIDEST};
 /// The most places in a row at which somebody measures something by hand, and at which a gantry is twisted.
 pub const MESH: usize = 9;
 pub use motor::{
-    Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor,
-    Role, Rows,
+    ByCarriage, CARRIAGES, Carriage, Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry,
+    LIFTS, MORE_MOTORS, MOTORS, Motor, Role, Rows,
 };
 pub use pin::{
     BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,

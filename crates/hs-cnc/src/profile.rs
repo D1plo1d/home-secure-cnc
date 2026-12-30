@@ -466,6 +466,8 @@ pub struct Laser {
 pub struct Shaping {
     /// One of [`Shaper::NAMES`].
     pub name: &'static str,
+    /// What stands behind that in brackets, as [`Shaper::named`] takes it.
+    pub tells: Option<[f32; 2]>,
     /// The frequency that it is there for, in Hz. Zero for no shaping.
     pub hertz: f32,
     /// How soon that dies down by itself, 0.1 for most machines.
@@ -476,14 +478,55 @@ impl Shaping {
     /// Of an axis nobody has said anything about.
     pub const NONE: Self = Self {
         name: "mzv",
+        tells: None,
         hertz: 0.0,
         damping: 0.1,
     };
 
-    /// The name as [`Self::name`] has it, however it is written.
-    pub(crate) fn known(name: &str) -> Option<&'static str> {
-        let names = Shaper::NAMES.iter().map(|(name, _)| *name);
-        names.into_iter().find(|n| n.eq_ignore_ascii_case(name))
+    /// The same with this name, however it is written, and what stands behind it: `ei(v_tol=0.02)`, `mzv(n=4, t=1.1)`.
+    pub(crate) fn as_said(mut self, text: &str) -> Option<Self> {
+        let (name, behind) = match text.split_once('(') {
+            Some((name, behind)) => (name.trim(), behind.strip_suffix(')')?),
+            None => (text, ""),
+        };
+        let mut names = Shaper::NAMES.iter().map(|(name, _)| *name);
+        self.name = names.find(|n| n.eq_ignore_ascii_case(name))?;
+        let keys: &[&str] = match self.name {
+            "ei" => &["v_tol"],
+            "mzv" => &["n", "t", "tau"],
+            _ => &[],
+        };
+        // All of them have a name, or none does.
+        let mut says = [None; 3];
+        let has_names = behind.contains('=');
+        for (i, one) in behind
+            .split(',')
+            .filter(|one| !one.trim().is_empty())
+            .enumerate()
+        {
+            let (at, value) = match one.split_once('=') {
+                Some((key, value)) => (keys.iter().position(|is| *is == key.trim())?, value),
+                None if has_names => return None,
+                None => (i, one),
+            };
+            let value = value.trim().parse::<f32>().ok()?;
+            *says.get_mut(at).filter(|_| at < keys.len())? = Some(value);
+        }
+        self.tells = match (self.name, says) {
+            (_, [None, None, None]) => None,
+            ("ei", [lets, ..]) => Some([lets?, 0.0]),
+            (_, [parts, periods, whole]) => {
+                let parts = parts.unwrap_or(3.0);
+                let periods = match (periods.unwrap_or(0.0), whole.unwrap_or(0.0)) {
+                    (0.0, 0.0) => 0.75,
+                    (periods, 0.0) => periods,
+                    // As long as it would be with ever so many parts.
+                    (_, whole) => whole * (parts - 1.0) / (parts + 2.0 * whole - 2.0),
+                };
+                Some([parts, periods])
+            }
+        };
+        Some(self)
     }
 
     /// What that comes to. `None` for one that takes too long, or makes no sense.
@@ -497,7 +540,7 @@ impl Shaping {
         if !(damping && (15.0..=1000.0).contains(&self.hertz)) {
             return None;
         }
-        Shaper::named(self.name, self.hertz, self.damping)
+        Shaper::named(self.name, self.tells, self.hertz, self.damping)
     }
 }
 
@@ -596,7 +639,7 @@ pub struct Profile {
     pub buttons: [Option<(Option<u8>, bool)>; BUTTONS],
     /// Its print heads, the first of which is always there.
     pub feeders: [Option<Feeder>; EXTRUDERS],
-    /// An axis with two carriages.
+    /// The carriages of axes with more than one.
     pub carriages: Option<Carriages>,
 }
 
@@ -611,11 +654,13 @@ impl Profile {
     /// use, as bits.
     pub fn pulls(&self, axis: usize) -> u8 {
         let mut all = self.engine.machine.pulls(axis);
-        if let (Some(rows), Some(shared)) = (&self.rows, &self.carriages)
-            && usize::from(shared.axis) == axis
-        {
+        if let (Some(rows), Some(_)) = (&self.rows, &self.carriages) {
+            let moves = |by: &crate::ByCarriage<f32>| {
+                let mut others = by.iter().zip(rows.axes).skip(3);
+                others.any(|(by, of)| *by != 0.0 && usize::from(of) == axis)
+            };
             for (i, by) in rows.more.iter().enumerate() {
-                all |= u8::from(by.is_some_and(|by| by[3] != 0.0)) << (4 + i);
+                all |= u8::from(by.as_ref().is_some_and(moves)) << (4 + i);
             }
         }
         all

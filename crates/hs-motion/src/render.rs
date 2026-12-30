@@ -298,6 +298,12 @@ pub struct MachineConfig {
     pub beam: Option<BeamConfig>,
 }
 
+/// Whether motors that go by these bring a head everywhere.
+pub fn moves_everywhere(first: &[Share; 3], more: &[Option<Share>; LINES]) -> bool {
+    let all = || first.iter().chain(more.iter().flatten()).copied();
+    all().any(|a| all().any(|b| all().any(|c| crosses([a, b, c]))))
+}
+
 /// Whether three motors that go by these bring a head everywhere.
 fn crosses(all: [Share; 3]) -> bool {
     let [a, b, c] = all.map(|share| share.of());
@@ -571,10 +577,14 @@ impl Renderer {
 
     /// Has the motors go by X, Y and Z in another way from now on, those of [`Kinematics::Mix`] and
     /// those that are none of the first four. The machine has to rest; say where it is afterwards.
-    pub(crate) fn set_shares(&mut self, first: [Share; 3], more: [Option<Share>; LINES]) -> bool {
-        let all = || first.into_iter().chain(more.into_iter().flatten());
-        let any = all().any(|a| all().any(|b| all().any(|c| crosses([a, b, c]))));
-        if !matches!(self.kinematics, Kinematics::Mix(_)) || !any {
+    pub(crate) fn set_shares(
+        &mut self,
+        first: [Share; 3],
+        more: [Option<Share>; LINES],
+        anyhow: bool,
+    ) -> bool {
+        let is_sound = anyhow || moves_everywhere(&first, &more);
+        if !matches!(self.kinematics, Kinematics::Mix(_)) || !is_sound {
             return false;
         }
         self.kinematics = Kinematics::Mix(first);

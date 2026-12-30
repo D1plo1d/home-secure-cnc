@@ -8,8 +8,8 @@
 //! ([`Answer`]).
 
 use crate::{
-    EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Thickness, Told,
-    Turned, Weather, Weight,
+    ByCarriage, CARRIAGES, EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State,
+    Status, Thickness, Told, Turned, Weather, Weight,
 };
 use hs_motion::{AXES, Pace, Room};
 
@@ -115,7 +115,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 29] = [
+        let own: [(bool, &[&str]); 30] = [
             // What people are to see.
             (
                 true,
@@ -156,6 +156,8 @@ impl Names {
                 &["FSENSOR_READ", "FSENSOR_CALIBRATE"],
             ),
             (has("firmware_retraction]"), &["GET_RETRACTION"]),
+            // What its carriages are called.
+            (has("carriage "), &["SET_STEPPER_CARRIAGES"]),
             // The other core counts how often it was where. It has to see all of them.
             (has("endstop_phase"), &["ENDSTOP_PHASE_CALIBRATE"]),
             // What looks into it.
@@ -373,15 +375,16 @@ pub struct Stands {
     pub extruder: u8,
     /// See [`Self::extruder`].
     pub press: [[f32; 2]; EXTRUDERS],
-    /// What the carriages of an axis with two do, as Klipper calls it, if there is one.
-    pub rides: Option<[&'static str; 2]>,
+    /// What the carriages of axes with several do, in the order of [`Carriages::order`](crate::Carriages): places in
+    /// [`RIDES`](crate::RIDES).
+    pub rides: ByCarriage<Option<u8>>,
     /// Whether the switches of X, Y and Z are pressed, those of [`Profile::motors`] as bits, and
     /// whether the probe feels something.
     ///
     /// [`Profile::motors`]: crate::Profile
     pub pressed: [bool; 3],
     /// See [`Self::pressed`].
-    pub pressed_too: u8,
+    pub pressed_too: u16,
     /// See [`Self::pressed`].
     pub felt: bool,
     /// Motors that somebody has switched off by themselves: [`Controller::limp`](crate::Controller::limp).
@@ -455,7 +458,7 @@ impl Stands {
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],
-            rides: None,
+            rides: [None; CARRIAGES],
             axes: [None; hs_motion::LINES],
             airs: [(0, Weather::default()); 4],
             weights: [Weight::NONE; SCALES],

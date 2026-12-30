@@ -160,7 +160,7 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[stepper_z1]`, `[extruder1]`, `[dual_carriage]`, `[z_tilt]` and the like | [more motors than four](machine.md#more-motors-than-four) |
 | `[fan]`, `[heater_fan name]` | `max_power`, `kick_start_time`, `off_below`; the nozzle's own also `heater_temp`, `fan_speed` |
 | `[verify_heater extruder]`, `heater_bed`, `[idle_timeout]` | as in Klipper, but for `gcode` |
-| `[input_shaper]`, `[safe_z_home]`, `[firmware_retraction]` | as in Klipper |
+| `[input_shaper]`, `[safe_z_home]`, `[firmware_retraction]` | as in Klipper. A shaper may say more in brackets: `ei(v_tol=0.02)`, `mzv(n=4, t=1.1)`, with up to five parts |
 | `[skew_correction]`, `[bed_tilt]`, `[screws_tilt_adjust]`, `[force_move]`, `[sdcard_loop]`, `[exclude_object]` | as in Klipper. Up to four `[skew_correction name]`, eight screws and nine `points` |
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[quad_gantry_level]`, `[z_tilt]` | [a gantry that gets level](boards.md#a-gantry-that-gets-level) |

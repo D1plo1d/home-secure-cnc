@@ -45,8 +45,16 @@ impl Shaper {
         impulses: [(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)],
     };
 
-    /// The one with this name in Klipper's settings.
-    pub fn named(name: &str, hertz: f32, damping: f32) -> Option<Self> {
+    /// The one with this name in Klipper's settings, and what stands behind that in brackets: how much of the ringing
+    /// `ei` lets through, or how many parts `mzv` has, and how many periods those take.
+    pub fn named(name: &str, tells: Option<[f32; 2]>, hertz: f32, damping: f32) -> Option<Self> {
+        if let Some(tells) = tells {
+            return match name {
+                "ei" => Some(Self::ei_that_lets(tells[0], hertz, damping)),
+                "mzv" => Self::many(tells, hertz, damping),
+                _ => None,
+            };
+        }
         Some(match name {
             "zv" => Self::zv(hertz, damping),
             "mzv" => Self::mzv(hertz, damping),
@@ -71,6 +79,67 @@ impl Shaper {
         Self::spaced(hertz, damping, 0.375, [1.0, SQRT_2, 1.0])
     }
 
+    /// So many parts, over so many periods, that leave nothing of the ringing at the frequency given and at some above
+    /// it. `None` for more than there is room for, or if there are none that do.
+    fn many([parts, periods]: [f32; 2], hertz: f32, damping: f32) -> Option<Self> {
+        let count = parts as usize;
+        let (n, t) = (f64::from(parts), f64::from(periods));
+        let fits = (3..=IMPULSES).contains(&count) && n == count as f64;
+        if !fits || !(t > 0.0 && n > 2.0 * t + 1.0 + 1e-7) {
+            return None;
+        }
+        // The shares of a machine that rings on for ever: the least squares of more equations than there are shares.
+        let tau = t * (n - 2.0) / (n - 2.0 * t - 1.0);
+        let mut sums = [[0.0_f64; IMPULSES + 1]; IMPULSES];
+        let mut add = |row: &dyn Fn(f64) -> f64, is: f64| {
+            for (i, sums) in sums.iter_mut().enumerate() {
+                for (j, sum) in sums.iter_mut().enumerate().take(IMPULSES) {
+                    *sum += row(i as f64) * row(j as f64);
+                }
+                sums[IMPULSES] += row(i as f64) * is;
+            }
+        };
+        add(&|_| 1.0, 1.0);
+        for i in 0..count - 1 {
+            let by = 2.0 * core::f64::consts::PI * (1.0 + i as f64 / tau) * t / (n - 1.0);
+            add(&|j| libm::cos(by * j), 0.0);
+            add(&|j| libm::sin(by * j), 0.0);
+        }
+        for i in 0..count {
+            let best = (i..count).max_by(|a, b| {
+                let [a, b] = [a, b].map(|at| libm::fabs(sums[*at][i]));
+                a.total_cmp(&b)
+            })?;
+            sums.swap(i, best);
+            let own = sums[i];
+            if libm::fabs(own[i]) < 1e-10 {
+                return None;
+            }
+            for (j, other) in sums.iter_mut().enumerate().take(count) {
+                let by = other[i] / own[i];
+                for (to, of) in other.iter_mut().zip(own).filter(|_| j != i) {
+                    *to -= by * of;
+                }
+            }
+        }
+        let (hertz, damping) = sensible(hertz, damping);
+        let slowed = sqrtf(1.0 - damping * damping);
+        let left = expf(-2.0 * PI * periods * damping / ((parts - 1.0) * slowed));
+        let (mut impulses, mut lasts) = (Self::NONE.impulses, 1.0);
+        for i in 0..count {
+            let share = (sums[i][IMPULSES] / sums[i][i]) as f32;
+            if share < -0.00001 {
+                return None;
+            }
+            let after = i as f32 * periods / (parts - 1.0) / (hertz * slowed);
+            impulses[i] = (after, share.max(0.0) * lasts);
+            lasts *= left;
+        }
+        let sum: f32 = impulses.iter().map(|(_, share)| share).sum();
+        impulses.iter_mut().for_each(|(_, share)| *share /= sum);
+        Some(Self { impulses })
+    }
+
     /// Three parts, half a period apart: ZV twice.
     pub fn zvd(hertz: f32, damping: f32) -> Self {
         Self::spaced(hertz, damping, 0.5, [1.0, 2.0, 1.0])
@@ -79,9 +148,13 @@ impl Shaper {
     /// Three parts, half a period apart. Lets 5% of the ringing through at the
     /// frequency given, to let little more through some way either side.
     pub fn ei(hertz: f32, damping: f32) -> Self {
+        Self::ei_that_lets(LETS, hertz, damping)
+    }
+
+    fn ei_that_lets(lets: f32, hertz: f32, damping: f32) -> Self {
         let (hertz, damping) = sensible(hertz, damping);
         let period = 1.0 / (hertz * sqrtf(1.0 - damping * damping));
-        let (v, d) = (LETS, damping);
+        let (v, d) = (lets, damping);
         let first =
             (0.24968 + 0.24961 * v) + ((0.80008 + 1.23328 * v) + (0.49599 + 3.17316 * v) * d) * d;
         let last =
@@ -203,6 +276,50 @@ mod tests {
 
     /// What Klipper's own code has for 48 Hz and a damping of 0.13: milliseconds and shares.
     #[test]
+    fn says_more_in_brackets() {
+        // What Klipper's `init_shaper` makes of these, at 60 Hz.
+        let known: [(&str, [f32; 2], &[(f32, f32)]); 3] = [
+            (
+                "mzv",
+                [5.0, 1.4],
+                &[
+                    (0.0, 0.12212),
+                    (5.8627, 0.30131),
+                    (11.7254, 0.33248),
+                    (17.5882, 0.19366),
+                    (23.4509, 0.05045),
+                ],
+            ),
+            (
+                "mzv",
+                [4.0, 1.1],
+                &[
+                    (0.0, 0.20722),
+                    (6.1419, 0.38439),
+                    (12.2838, 0.30494),
+                    (18.4257, 0.10346),
+                ],
+            ),
+            (
+                "ei",
+                [0.02, 0.0],
+                &[(0.0, 0.34274), (8.4047, 0.47436), (16.7506, 0.1829)],
+            ),
+        ];
+        for (name, tells, wanted) in known {
+            let shaper = Shaper::named(name, Some(tells), 60.0, 0.1).unwrap();
+            assert_eq!(shaper.impulses().count(), wanted.len());
+            for ((after, share), (ms, by)) in shaper.impulses().zip(wanted) {
+                assert!((after * 1000.0 - ms).abs() < 0.001, "{after} {ms}");
+                assert!((share - by).abs() < 0.0001, "{share} {by}");
+            }
+        }
+        for no in [[2.0, 0.4], [4.0, 1.6], [3.5, 0.7], [6.0, 1.0]] {
+            assert_eq!(Shaper::named("mzv", Some(no), 60.0, 0.1), None, "{no:?}");
+        }
+    }
+
+    #[test]
     fn impulses_are_klippers() {
         let all: [(&str, &[(f32, f32)]); 6] = [
             ("zv", &[(0.0000, 0.60154), (10.5058, 0.39846)]),
@@ -239,13 +356,13 @@ mod tests {
             ),
         ];
         for (name, should) in all {
-            let shaper = Shaper::named(name, 48.0, 0.13).unwrap();
+            let shaper = Shaper::named(name, None, 48.0, 0.13).unwrap();
             for (i, (delay, share)) in shaper.impulses.into_iter().enumerate() {
                 let (d, s) = should.get(i).copied().unwrap_or((0.0, 0.0));
                 assert!((delay * 1000.0 - d).abs() < 1e-3, "{name} {i}: {delay}");
                 assert!((share - s).abs() < 2e-5, "{name} {i}: {share}");
             }
         }
-        assert_eq!(Shaper::named("mzv(n=4)", 48.0, 0.1), None);
+        assert_eq!(Shaper::named("mzv(n=4)", None, 48.0, 0.1), None);
     }
 }
