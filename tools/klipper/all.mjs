@@ -16,7 +16,10 @@ const { parse, wire, write } = globalThis.hsSetup;
 const [reads, ...more] = process.argv.slice(2), tells = more.includes("-v"), part = more.find((one) => one !== "-v") ?? "";
 const from = join(process.env.KLIPPER ?? `${root}target/klipper`, "config"), to = mkdtempSync(join(tmpdir(), "all-"));
 
-const names = readdirSync(from).filter((name) => /^(printer|generic|kit|example)-.*\.cfg$/.test(name) && name.includes(part));
+const names = readdirSync(from).filter((name) => /^(printer|generic|kit|example)-.*\.cfg$/.test(name));
+/** Those that Klipper itself is tested with. */
+const TESTS = "../test/klippy";
+names.push(...readdirSync(join(from, TESTS)).filter((name) => name.endsWith(".cfg")).map((name) => `${TESTS}/${name}`));
 /** What none of them has, put on one that comes with Klipper: what is taken away, and what is put there. */
 const MORE = {
   "more-eddy.cfg": ["printer-biqu-b1-se-plus-2022.cfg", [/^\[(bltouch|probe)\][^[]*/gm], `
@@ -111,6 +114,8 @@ enable: True
   "more-settings.cfg": ["printer-artillery-sidewinder-x2-2022.cfg", [/^stow_on_each_sample.*$/m, /^max_extrude_only_distance.*$/m], `
 [respond]
 default_type: command
+[endstop_phase stepper_z]
+endstop_align_zero: true
 [adxl345 head]
 cs_pin: PB12
 [resonance_tester]
@@ -166,28 +171,42 @@ faulty_region_1_max: 120, 60
 #*# min_y = 20.0
 #*# max_y = 250.0
 `],
+  // What hardly anybody has: several carriages on an axis, a sensor at a motor's shaft, and a Palette.
+  "more-rare.cfg": [`${TESTS}/generic_cartesian_iqex.cfg`, [], `
+[angle shaft]
+sensor_type: tle5012b
+cs_pin: PB12
+stepper: stepper_x0
+calibrate:
+	550.0,226.0,65439.0,65117.0,
+	64793.0,64471.0,64147.0,63825.0
+[palette2]
+serial: /dev/serial/by-id/usb-Mosaic_Manufacturing_Palette_2-if00-port0
+auto_cancel_variation: 0.1
+`],
 };
 const texts = new Map(names.map((name) => [name, readFileSync(join(from, name), "utf8")]));
 for (const [name, [base, gone, there]] of Object.entries(MORE)) {
-  if (!name.includes(part)) continue;
   const text = gone.reduce((text, what) => text.replace(what, ""), readFileSync(join(from, base), "utf8"));
   names.push(name);
   texts.set(name, text + there);
 }
-const left = new Map();
-for (const name of names) {
+const left = new Map(), wanted = names.filter((name) => name.includes(part));
+/** What a file of that name is called here. */
+const plain = (name) => name.replace(`${TESTS}/`, "test-");
+for (const name of wanted) {
   const config = parse(texts.get(name), true);
   // Which wire each of its boards is on.
   const boards = Object.keys(config).filter((section) => /^mcu(\s|$)/.test(section));
   boards.forEach((board, i) => { if (!config[board].canbus_uuid) config[board].serial = ["uart1", "uart2", "usb"][i]; });
-  left.set(name, wire(config, false).map(([what, why]) => `${what} (${why})`));
+  left.set(plain(name), wire(config, false).map(([what, why]) => `${what} (${why})`));
   // What a person is asked, as nobody can know it from such a file.
   config.home_secure = { filament_path: "100", ...(Number(config.stepper_z?.position_max) >= 10000 ? { belt_clear: "100" } : {}) };
   const text = write(config);
-  writeFileSync(join(to, name), text);
+  writeFileSync(join(to, plain(name)), text);
   if (tells) console.log(text);
 }
-const said = execFileSync(reads, names.map((name) => join(to, name)), { encoding: "utf8" }).trim().split("\n");
+const said = execFileSync(reads, wanted.map((name) => join(to, plain(name))), { encoding: "utf8" }).trim().split("\n");
 rmSync(to, { recursive: true });
 let refused = 0;
 for (const line of said) {
@@ -195,4 +214,4 @@ for (const line of said) {
   if (what !== "ok") { refused += 1; console.log(`${name}: [${what}] ${why}`); }
   if (left.get(name).length) console.log(`${name}: left out: ${left.get(name).join(", ")}`);
 }
-console.log(`${names.length} printers, ${refused} refused`);
+console.log(`${wanted.length} printers, ${refused} refused`);

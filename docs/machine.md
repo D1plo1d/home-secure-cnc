@@ -242,12 +242,19 @@ What was different by accident, and is as with Klipper now:
 | `max_extrude_only_distance`, `max_extrude_cross_section` | 50 mm, and four times the nozzle's square, if nobody says otherwise | only if somebody says so |
 | `algorithm: lagrange` with more than six places in a row | refused | curves through the four nearest |
 | Arcs | pieces of 1 mm, or `resolution`; only with `[gcode_arcs]` | never more than a hundredth of a millimetre off |
+| Chips on two wires that say how warm or damp it is | asked every so often as `…_report_time` says, every 30 s for most, and as finely as `htu21d_resolution` says | every second or two, and as finely as they can |
 | `RESTART`, `FIRMWARE_RESTART` in a print | start it anew | passed over |
 
 ### What Klipper has and this does not
 
 Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
-printer's own board. All are taken in but one board for a small computer. What is missing:
+printer's own board. All are taken in but one board for a small computer. It takes those that Klipper is tested with, too, and refuses
+those that no printer is: without anything that moves, without a print head, with ten sensors, or with two ways to level one gantry.
+What is missing:
+
+- **A machine without a head**: `kinematics: none`, or a printer without an `[extruder]`.
+- **More than there is room for**: eight boards, eight sensors on them besides those of the nozzle and the bed, six load cells, and
+  twenty-four fans, pins, heaters, lights and sensors that are not the first of their kind.
 
 - **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.

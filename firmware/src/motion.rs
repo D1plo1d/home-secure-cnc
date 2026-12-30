@@ -364,7 +364,7 @@ impl Can<'_> {
 /// Starts the motion on the second core. The scheduler has to be running.
 pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
-    static STACK: StaticCell<Stack<{ 64 * 1024 }>> = StaticCell::new();
+    static STACK: StaticCell<Stack<{ 70 * 1024 }>> = StaticCell::new();
     // To read even that takes more of a stack than all that comes after it.
     let nothing = &outside(core::iter::once(Profile::nothing()))[0];
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || {

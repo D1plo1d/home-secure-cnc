@@ -58,6 +58,7 @@ impl Bench {
             jobs: Vec::new(),
             stalls: [None; 3],
             shakes: Vec::new(),
+            angles: Vec::new(),
             behind: None,
             effector: None,
             crash: false,

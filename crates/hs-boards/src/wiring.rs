@@ -18,7 +18,7 @@ use hs_cnc::{
 };
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
-pub const BOARDS: usize = 4;
+pub const BOARDS: usize = 8;
 /// The most that a chain of drivers for one wire has.
 const CHAIN: f32 = 8.0;
 

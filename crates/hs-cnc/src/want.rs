@@ -4,7 +4,7 @@
 //! that is known: [`Controller::question`](crate::Controller::question).
 
 /// The most load cells that a machine has.
-pub const SCALES: usize = 4;
+pub const SCALES: usize = 6;
 
 /// What is wanted. Numbers of registers and what is in them are small enough for that.
 #[derive(Clone, Copy, Debug, PartialEq)]

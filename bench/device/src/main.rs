@@ -335,7 +335,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         probe: None,
         bed: None,
         belt: None,
-        heaters: [heater, heater, None, None, None, None, None, None],
+        heaters: core::array::from_fn(|i| (i < 2).then_some(heater).flatten()),
         extras: hs_cnc::Extras::NONE,
         coldest: 170.0,
         lift: 10.0,
