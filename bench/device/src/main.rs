@@ -312,6 +312,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         fast: 100.0,
         slow: 20.0,
         back_off: 2.0,
+        back_speed: 20.0,
     };
     let profile = Profile {
         firsts: hs_cnc::usual_firsts(),
