@@ -4380,7 +4380,7 @@ impl<const N: usize> Controller<N> {
                 match self.shape_bed(&bed.bed(), None) {
                     Ok(mesh) => {
                         self.engine.set_mesh(Some(mesh));
-                        self.partial = self.profile.bed.map(BedArea::stepped) != Some(bed);
+                        self.partial = self.is_part(&bed);
                         self.bend.moved();
                     }
                     Err(trouble) => self.fail(trouble),
@@ -8507,6 +8507,16 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// Whether that is less than all of the bed: good for this job only.
+    fn is_part(&self, bed: &BedArea) -> bool {
+        let Some(all) = self.profile.bed else {
+            return true;
+        };
+        // Klipper has its last places up to so much before where they are said to be.
+        let more = |i: usize| 1.0 + 0.01 * bed.count[i] as f32;
+        (0..2).any(|i| bed.min[i] > all.min[i] + more(i) || bed.max[i] < all.max[i] - more(i))
+    }
+
     /// The places of a grid.
     fn grid<'a>(&'a self, bed: &'a BedArea) -> Grid<'a> {
         Grid {
@@ -8923,7 +8933,7 @@ impl<const N: usize> Controller<N> {
                         return false;
                     }
                 }
-                self.partial = self.profile.bed.map(BedArea::stepped) != Some(bed);
+                self.partial = self.is_part(&bed);
                 let known = || self.heights[..places].iter().copied();
                 let [low, high] = [
                     known().fold(f32::MAX, f32::min),

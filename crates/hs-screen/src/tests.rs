@@ -50,7 +50,7 @@ impl Drive for Said {
     fn place(&self) -> Option<Place> {
         self.place
     }
-    fn return_to(&mut self, _: &Place) -> Result<(), Refusal> {
+    fn return_to(&mut self, _: &Place, _: &[f32]) -> Result<(), Refusal> {
         self.status.state = State::Returning;
         self.status.job = true;
         Ok(())
