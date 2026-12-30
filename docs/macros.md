@@ -80,6 +80,10 @@ cannot pull it back further. `FILAMENT_PULLED TOOL=` says which of eight tools i
 `printer.home_secure.pulled` is how far it is back, or none if nobody knows, `.hot` how hot the nozzle was to be when something
 came out last, and `.materials` and `.heats` what is loaded in each place. [`gcode.cfg`](../tools/printers/prusa/gcode.cfg) has one.
 
+**For macros that move filament**: `COLD_FILAMENT` lets the extruder move with a cold nozzle until `COLD_FILAMENT ENABLE=0` or the end
+of the job, which is only for filament that does not reach what melts it. `LIMIT_AXES` with `XY_SPEED=`, `XY_ACCEL=`, `Z_SPEED=` and
+`Z_ACCEL=` says how fast each may be at most.
+
 **Questions**: `RESPOND TYPE=command MSG="action:prompt_begin ..."` with `prompt_text`, `prompt_button`, `prompt_footer_button`,
 `prompt_show` and `prompt_end`, as in Klipper. The app shows them, and a button says its G-code.
 

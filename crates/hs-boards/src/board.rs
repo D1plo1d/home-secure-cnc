@@ -999,9 +999,17 @@ impl Board {
         self.see_to_chore(now);
     }
 
+    /// Whether a job waits for an MMU. It feels for nothing meanwhile, however low the nozzle is.
+    fn waits_for_mmu(&self) -> bool {
+        let chore = self.chore.as_ref();
+        chore.is_some_and(|chore| matches!(chore.want, Want::Mmu(_) | Want::MmuEnds(_)))
+    }
+
     /// Asks what hangs behind it, one thing at a time.
     fn see_to_behind(&mut self, now: u64) {
-        let hushes = self.near || self.arms.is_some();
+        let is_waited_for = self.waits_for_mmu();
+        let feels = |arms: u8| arms != CRASHES || !is_waited_for;
+        let hushes = self.near && !is_waited_for || self.arms.is_some_and(feels);
         let hurries = self.holds || now <= self.moves_until;
         if self.line.room() <= SPARE {
             return;
@@ -1013,6 +1021,10 @@ impl Board {
         }
         if self.see_to_head(now) {
             return;
+        }
+        let filament = self.hall().and_then(|(_, is)| is);
+        if let Some(mmu) = self.behind_mut().and_then(|it| it.mmu.as_mut()) {
+            mmu.filament = filament.unwrap_or(false);
         }
         let head = self.head().map(|head| (head.oid, head.is_polled()));
         let Some(behind) = self.behind_mut() else {
@@ -1181,6 +1193,7 @@ impl Board {
         let arms = self.arms.and_then(|arms| self.armed_by(arms));
         let feels = arms.is_some_and(|(_, weighs)| weighs);
         let wanted = (self.near || feels) && self.step == Step::Ready;
+        let is_waited_for = self.waits_for_mmu();
         let warm = self.warm;
         // They have their turns.
         let is_ready = self.step == Step::Ready;
@@ -1221,6 +1234,9 @@ impl Board {
             None => (Say::Coil, Say::AskCoil, 2.0),
         };
         let gain = cell.gain();
+        if is_waited_for {
+            cell.lets_go();
+        }
         if let Some((on, both)) = cell.turns(now, wanted && is_felt, is_ready) {
             let rest = match on {
                 true => self.ticks(1.0 / (looks * hertz)),
@@ -1334,6 +1350,11 @@ impl Board {
                     None => chore::bits(&[131, 131]),
                 };
                 (chore.turns, chore.at) = (turns, over);
+            }
+            Want::Mmu(_) | Want::MmuEnds(_) => {
+                if !program.behind.as_ref().is_some_and(|it| it.mmu.is_some()) {
+                    return false;
+                }
             }
             Want::Coil(_) | Want::Nozzle(_) => {
                 if !program.behind.as_ref().is_some_and(Behind::has) {
@@ -1493,6 +1514,24 @@ impl Board {
                     (P::On, u32::from(high != inverted)),
                 ];
                 self.tell(Say::Power, &parts, &[]);
+            }
+            (Want::Mmu(_) | Want::MmuEnds(_), step) => {
+                let behind = program.behind.as_mut();
+                let Some(mmu) = behind.and_then(|it| it.mmu.as_mut()) else {
+                    return;
+                };
+                if step == 0 {
+                    (chore.at, chore.step) = (now, 1);
+                }
+                let is_done = match chore.want {
+                    Want::Mmu(what) if step == 0 => !mmu.wants(what),
+                    Want::MmuEnds(seconds) => {
+                        let is_late = now.saturating_sub(chore.at) as f32 * 1e-6 > seconds;
+                        mmu.rests() || is_late
+                    }
+                    _ => mmu.has_heard(),
+                };
+                chore.got = is_done.then_some(Got::Mmu(mmu.is));
             }
             (Want::Coil(seconds), step) => {
                 let Some(behind) = &mut program.behind else {

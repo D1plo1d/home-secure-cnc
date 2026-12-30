@@ -1076,8 +1076,16 @@ impl<const N: usize> Machine<N> {
             // The nozzle goes into the bed, and the harder it does the further it bends.
             let [x, y, z] = [0, 1, 2].map(|i| at[i] + self.nozzle[i]);
             let below = (self.bed)(x, y) + self.probe_off - z;
+            let mut filament = None;
             if let Some(prusa) = boards.prusa() {
+                if let Some(mmu) = &mut prusa.mmu {
+                    mmu.run(at[3]);
+                    filament = Some(mmu.is_in_head());
+                }
                 prusa.over = [x, y, z];
+            }
+            if let Some(is_there) = filament {
+                boards.second = if is_there { 60_000 } else { 10_000 };
             }
             let ([hangs, pulls, leaves], touches) = &mut self.ooze;
             if *touches && below < -*hangs - 0.2 {

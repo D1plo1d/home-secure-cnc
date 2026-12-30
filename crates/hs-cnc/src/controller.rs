@@ -25,9 +25,9 @@ use crate::swell::{Swells, Twist};
 use crate::{
     Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, CARRIAGES, CUT, Colour, DOOR, Driven,
     EXTRAS, EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, FEELERS, Fan, Feeds, FilamentSensor, Got,
-    HEAT_STEP, HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MESH, MORE_MOTORS, NOZZLE,
-    Names, PRESSED, Probe, Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set, Shaping,
-    Stands, TILTS, UNKNOWN, Want, Weather, Weight, What, command,
+    HEAT_STEP, HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MESH, MORE_MOTORS, Mmu, MmuDo,
+    NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set,
+    Shaping, Stands, TILTS, UNKNOWN, Want, Weather, Weight, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -1705,6 +1705,7 @@ macro_rules! switched_on {
         force: None,
         until: None,
         empty: pull::Pull::NONE,
+        mmu: Mmu::NONE,
         stays_low: false,
         stopped: None,
         tilt: tilt_of($profile),
@@ -1967,6 +1968,8 @@ pub struct Controller<const N: usize> {
     force: Option<Force>,
     until: Option<Until>,
     empty: pull::Pull,
+    /// What an MMU3 has said last, when somebody wanted to know.
+    mmu: Mmu,
     /// It homes next without going up before.
     stays_low: bool,
     /// See [`Self::has_stopped`].
@@ -3513,7 +3516,8 @@ impl<const N: usize> Controller<N> {
             });
         }
         self.driven_anew = 0;
-        self.unwatched = 0;
+        // With an MMU there is nothing in the print head until that has given it something.
+        self.unwatched = if self.profile.more.mmu { u8::MAX } else { 0 };
         self.odd = self.odd.map(|(times, _)| (times, 0));
         let heaters = self.heaters.iter_mut().flatten();
         heaters.for_each(Heater::forget_glitches);
@@ -4370,6 +4374,12 @@ impl<const N: usize> Controller<N> {
                 if got.is_none() && self.now.wrapping_sub(since) < want.takes() {
                     return false;
                 }
+                if matches!(want, Want::Mmu(_) | Want::MmuEnds(_)) {
+                    self.mmu = match got {
+                        Some(Got::Mmu(mmu)) => mmu,
+                        _ => Mmu::default(),
+                    };
+                }
                 self.tell(Told::Got(got.unwrap_or_default()));
                 self.hold = None;
             }
@@ -5158,6 +5168,7 @@ impl<const N: usize> Controller<N> {
             turned: self.phases.last,
             stopped: self.stopped,
             pulled: self.empty.now(),
+            mmu: self.mmu,
             hot: self.empty.hot,
             straight: self.straight,
             extruder: self.train.extruder,
@@ -5612,6 +5623,38 @@ impl<const N: usize> Controller<N> {
                 let axis = axis.ok_or(Trouble::CannotDo)?.to_ascii_uppercase();
                 self.stays_low = true;
                 self.after(Then::Home(b"XYZ".map(|a| a == axis)));
+            }
+            // An MMU3. What it has said is `printer.mmu` then.
+            b"MMU_DO" => {
+                let mut room = [0; 8];
+                let what = words.value("COMMAND").ok_or(Trouble::CannotDo)?;
+                let what = what.text(&mut room).map_err(|_| Trouble::CannotDo)?;
+                let [what @ (b'T' | b'L' | b'U' | b'E' | b'K' | b'H' | b'X')] = *what.as_bytes()
+                else {
+                    return Err(Trouble::CannotDo);
+                };
+                let slot = within("SLOT", 0.0..=255.0)?.unwrap_or(0.0) as u8;
+                self.after(Then::Asks(Want::Mmu(MmuDo::Command(what, slot))));
+            }
+            b"MMU_SET" => {
+                let at = within("REGISTER", 0.0..=35.0)?.ok_or(Trouble::CannotDo)?;
+                let to = within("VALUE", 0.0..=65535.0)?.ok_or(Trouble::CannotDo)?;
+                self.after(Then::Asks(Want::Mmu(MmuDo::Set(at as u8, to as u16))));
+            }
+            b"MMU_BUTTON" => {
+                let which = within("BUTTON", 0.0..=2.0)?.ok_or(Trouble::CannotDo)?;
+                self.after(Then::Asks(Want::Mmu(MmuDo::Button(which as u8))));
+            }
+            b"MMU_WAIT" => {
+                let seconds = within("SECONDS", 0.0..=600.0)?.unwrap_or(120.0);
+                self.after(Then::Asks(Want::MmuEnds(seconds)));
+            }
+            // Filament that is above what melts it may go when that is cold.
+            b"COLD_FILAMENT" => {
+                self.modes.coldest = match within("ENABLE", 0.0..=1.0)? {
+                    Some(0.0) => f32::INFINITY,
+                    _ => 0.0,
+                };
             }
             b"LIMIT_AXES" => {
                 sound()?;

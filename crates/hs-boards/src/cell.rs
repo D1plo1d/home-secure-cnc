@@ -501,6 +501,11 @@ impl Cell {
         }
     }
 
+    /// Nobody wants it any more, not even in a moment: what is on its other channel counts now.
+    pub fn lets_go(&mut self) {
+        self.wanted = 0;
+    }
+
     /// Whether somebody wants it to measure.
     pub fn is_wanted(&self, now: u64) -> bool {
         self.wanted > 0 && now.saturating_sub(self.wanted) < LINGERS
