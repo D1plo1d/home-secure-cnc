@@ -428,7 +428,7 @@ jobs:
           # The download has hung for half an hour once.
           # What the first try had begun to install goes on after that has given up.
           timeout 300 npx playwright install --with-deps webkit || {
-            for _ in $(seq 60); do pgrep -x apt-get > /dev/null || break; sleep 5; done
+            for _ in $(seq 240); do pgrep -x apt-get > /dev/null || break; sleep 5; done
             timeout 300 npx playwright install --with-deps webkit
           }
           BROWSER=webkit timeout 300 node web/slicer/test.mjs target/slicer shots
