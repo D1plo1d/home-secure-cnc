@@ -1693,6 +1693,9 @@ fn write_live(
                     Reason::Crashed => "crashed",
                     Reason::Door => "door",
                     Reason::Dirty => "dirty",
+                    Reason::Sheet => "sheet",
+                    Reason::Uneven => "uneven",
+                    Reason::Ceiling => "ceiling",
                     Reason::Power => "power",
                     Reason::Still(0) => "part fan",
                     Reason::Still(_) => "nozzle fan",
@@ -1911,6 +1914,7 @@ fn read_command(what: w::CommandWhat) -> Option<Command> {
         What::Here => Command::Here,
         What::LetGo => Command::LetGo,
         What::Skip => Command::Skip,
+        What::Align => Command::Align,
         What::Jog(jog) => Command::Jog([jog.x, jog.y, jog.z], jog.speed),
         What::Extrude(by) => Command::Extrude(by.by, by.speed),
         What::Heat(heat) => {

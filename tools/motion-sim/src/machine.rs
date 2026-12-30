@@ -582,6 +582,11 @@ impl<const N: usize> Machine<N> {
         still
     }
 
+    /// It has gone against its end, and the motor that lifts it has slipped until it was there.
+    pub fn slips(&mut self, height: f64) {
+        self.start[2] += height - self.position()[2];
+    }
+
     /// Where the head really is, and how much filament has gone in.
     pub fn position(&self) -> [f64; 4] {
         let mut at = self.motors.position();
@@ -1055,6 +1060,11 @@ impl<const N: usize> Machine<N> {
             };
             self.was_out = pauses;
             self.macros.feels(&status, now);
+            if self.ms.is_multiple_of(100) {
+                for command in self.macros.shows(&self.controller.status()) {
+                    let _ = self.controller.command(command);
+                }
+            }
             if self.macros.wants() && self.ms.is_multiple_of(100) {
                 let _ = self.controller.command(Command::Errand);
             }

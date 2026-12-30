@@ -156,6 +156,18 @@ impl<'a> Config<'a> {
         self.number_in(section, section, key, otherwise, range)
     }
 
+    /// The same of `[home_secure]`, and nothing if it is not there.
+    fn maybe(
+        &self,
+        key: &'static str,
+        range: core::ops::RangeInclusive<f32>,
+    ) -> Result<Option<f32>, Wrong> {
+        const S: &str = "home_secure";
+        self.get(S, key)
+            .map(|_| self.number(S, key, range))
+            .transpose()
+    }
+
     /// The same of a section that has a name that people give it. If it is wrong it is called
     /// `known`.
     pub fn number_in(
@@ -1431,6 +1443,18 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
             .has(STUCK)
             .then(|| config.is_not_no(STUCK, "default_enabled")),
         cut: config.has("power_panic"),
+        sheet: match config.get("home_secure", "sheet_point") {
+            None => None,
+            Some(_) => {
+                let mut both = config.list("home_secure", "sheet_point");
+                match (both.next().flatten(), both.next().flatten(), both.next()) {
+                    (Some(x), Some(y), None) => Some([x, y]),
+                    _ => return Err(wrong("home_secure", "sheet_point", Why::Number)),
+                }
+            }
+        },
+        uneven: config.maybe("uneven_bed", 0.1..=20.0)?,
+        ceiling: config.maybe("ceiling_clearance", 1.0..=1000.0)?,
         prusa: config.is_yes("home_secure", "prusa_gcode"),
         ..More::NONE
     };

@@ -223,6 +223,13 @@ pub struct More {
     pub numbers: [Option<u8>; FAN_NUMBERS],
     /// The fans that say how fast they turn also if they only get some of their power, as bits of [`FANS`](crate::FANS).
     pub sure: u32,
+    /// Where the nozzle touches nothing unless there is a sheet on the bed: `sheet_point`.
+    pub sheet: Option<[f32; 2]>,
+    /// How uneven the bed may be, and how far below what has been made the head may go, in millimetres, until somebody is
+    /// asked: `uneven_bed` and `ceiling_clearance`.
+    pub uneven: Option<f32>,
+    /// See `uneven`.
+    pub ceiling: Option<f32>,
     /// Something says when the power goes: [`CUT`](crate::CUT).
     pub cut: bool,
     /// It is noticed if the filament is stuck, by how hard the nozzle is pushed, and whether that is so without `M591`.
@@ -269,6 +276,9 @@ impl More {
         door: false,
         prusa: false,
         cut: false,
+        sheet: None,
+        uneven: None,
+        ceiling: None,
         jumps: None,
         prepares: None,
         swelling: None,

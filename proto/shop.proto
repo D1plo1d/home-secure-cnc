@@ -460,6 +460,8 @@ message Command {
     string say = 31;
     // Goes on although something is not as warm or as cold as the job waits for.
     Nothing skip = 32;
+    // The bed leans: its motors are to slip at its end until it hangs straight.
+    Nothing align = 33;
   }
 }
 
