@@ -48,7 +48,7 @@ the same things.
 
 Where a word means two things, say it otherwise in English: `Lamp` for what shines, as `Light` is how strong a print is.
 
-`tools/words/extract.mjs` finds what is said, `web/shop-app/words.js` puts it into another language in the app, and
+`tools/words/extract.mjs` finds what is said, `home-safe/web/words/words.js` puts it into another language in the app, and
 `crates/hs-screen/src/tongue.rs` does on a screen. Both look for whole sentences. What there is no room for on a screen is in English there, and on
 the screen of a Prusa a test sees to it that there is nothing of that kind. Its letters for Japanese are only those that it needs: if
 there are others, make them with `crates/hs-screen/font/make.py`.

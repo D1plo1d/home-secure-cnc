@@ -3590,3 +3590,4 @@ about {1}	приблизно {1}
 how is the mainboard connected?	як під’єднано головну плату?
 keep it	утримувати тепло
 It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Це 0, якщо сопло тоді точно біля краю стола ({1}), і менше 0, якщо воно за ним.
+Lists	Списки

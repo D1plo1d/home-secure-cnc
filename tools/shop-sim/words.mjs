@@ -103,6 +103,17 @@ try {
     await app.locator("body").evaluate(() => Object.values(benches).forEach((it) => it?.open && leaveBench(it)));
   }
   step("a slicer is in the language of the app");
+
+  // What was chosen in Home Secure's own app goes for this one, too, before anything was said here.
+  await page.evaluate(() => localStorage.setItem("home-secure/tongue", "fr"));
+  await page.reload();
+  await page.click("#unlock");
+  await page.locator(".devices li .open").first().click({ timeout: 20000 });
+  const french = Object.fromEntries(readFileSync(join(import.meta.dirname, "../../words/fr.tsv"), "utf8").split("\n").filter(Boolean).map((line) => line.split("\t")));
+  await says("#add", french["Add something to make"]);
+  await says("#tongue", french["This translation was made by a machine, and nobody has checked it."]);
+  await picture("from-outside");
+  step("it is in the language that was chosen in Home Secure");
 } catch (error) {
   failed = true;
   console.error(error);

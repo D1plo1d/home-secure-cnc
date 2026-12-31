@@ -256,6 +256,7 @@ addEventListener("message", (e) => {
     if (from && known?.state.rev !== rev) { if (known) known.fresh = 0; look(); } else if (!from && rev !== shop.rev) look(); else draw();
   } else if (e.data.name) {
     $("title").textContent = e.data.name;
+    if (typeof e.data.tongue === "string") { outside = e.data.tongue; speak(); }
   }
 });
 
@@ -719,7 +720,9 @@ let offered = null; // The browser's own, if nobody has said yet what they want.
 const tongues = {};
 const note = (key, value) => { try { if (value === undefined) return localStorage.getItem(`printspool.${key}`); if (value === null) localStorage.removeItem(`printspool.${key}`); else localStorage.setItem(`printspool.${key}`, value); } catch { /* It is asked again next time. */ } return null; };
 // What was chosen in this browser: a code, "" for English, or null for what the device has.
-let myTongue = note("tongue"), warned = note("tongue-warned");
+// `outside`: the same for the page that opened this, which remembers it for all apps. This one mostly has nowhere to.
+let myTongue = note("tongue"), outside = null, warned = note("tongue-warned");
+const mine = () => myTongue ?? outside;
 const choose = (code) => { myTongue = code; note("tongue", code); return speak(); };
 const said = (text) => (tongue ? tongue.text(text) : text);
 const named = () => new Set([...shop?.stations.flatMap((s) => [s.name, s.work?.name]) || [], ...shop?.packages.flatMap((p) => [p.name, plain(p.name), ...p.parts.map((part) => part.name)]) || [], ...shop?.gone.map((one) => one.name) || [], adding?.name, plain(adding?.name || ""), ...(adding?.files || []).map((f) => plain(f.name || ""))].filter(Boolean));
@@ -729,11 +732,11 @@ const tongueOf = (code) => (tongues[code] ||= (async () => {
   return { code, checked, all: is.length, says: all, ...make({ ...all, names: named }) };
 })().catch((e) => { delete tongues[code]; throw e; }));
 async function speak() {
-  const want = myTongue ?? shop?.tongue ?? "", code = TONGUES[want] ? want : "";
+  const want = mine() ?? shop?.tongue ?? "", code = TONGUES[want] ? want : "";
   try {
     if (code !== (tongue?.code ?? "")) {
       const next = code ? await tongueOf(code) : null;
-      if ((myTongue ?? shop?.tongue ?? "") !== want) return;
+      if ((mine() ?? shop?.tongue ?? "") !== want) return;
       tongue = next;
       document.documentElement.lang = code || "en";
       for (const key of Object.keys(last)) delete last[key];
@@ -742,7 +745,7 @@ async function speak() {
       draw();
     }
     const theirs = (navigator.languages || [navigator.language]).map((it) => it.slice(0, 2)).find((it) => it === "en" || TONGUES[it]);
-    if (!tongue && !offered && myTongue === null && theirs && theirs !== "en") { offered = await tongueOf(theirs); draw(); }
+    if (!tongue && !offered && mine() === null && theirs && theirs !== "en") { offered = await tongueOf(theirs); draw(); }
   } catch { /* It stays in English, and is tried again the next time. */ }
 }
 const doubt = (it) => `<p class="small" style="margin:.3rem 0">${it.checked ? "Only a part of it has been checked by people." : "This translation was made by a machine, and nobody has checked it."} Where it matters, as with heat, mains power and what moves, go by the English.</p>`;
@@ -754,8 +757,8 @@ function tongueNotice() {
     return warned === tongue.code ? `<div class="row" id="doubt"><p class="grow small muted">${tongue.checked ? "Only a part of it has been checked by people." : "This translation was made by a machine, and nobody has checked it."}</p>${back}</div>`
       : `<div class="needs" id="doubt" style="margin:0 0 .8rem">${doubt(tongue)}<p class="small muted">What is not translated yet is in English.</p><div class="actions"><button class="main" data-act="tongue-warned">I understand</button>${back}</div></div>`;
   }
-  if (myTongue === "" && TONGUES[shop?.tongue]) return `<div class="row" id="doubt"><div class="grow"></div><button class="side" lang="${shop.tongue}" data-act="tongue" data-code="${shop.tongue}">${TONGUES[shop.tongue]}</button></div>`;
-  if (offered && myTongue === null) return `<div class="card" id="doubt" lang="${offered.code}">${inIt(offered, `<p>This app can be in ${TONGUES[offered.code]}, too.</p>${offered.checked < offered.all ? doubt(offered) : ""}<div class="actions"><button class="main" data-act="tongue" data-code="${offered.code}">Use it</button><button class="side" data-act="tongue" data-code="">No, thanks</button></div>`)}</div>`;
+  if (mine() === "" && TONGUES[shop?.tongue]) return `<div class="row" id="doubt"><div class="grow"></div><button class="side" lang="${shop.tongue}" data-act="tongue" data-code="${shop.tongue}">${TONGUES[shop.tongue]}</button></div>`;
+  if (offered && mine() === null) return `<div class="card" id="doubt" lang="${offered.code}">${inIt(offered, `<p>This app can be in ${TONGUES[offered.code]}, too.</p>${offered.checked < offered.all ? doubt(offered) : ""}<div class="actions"><button class="main" data-act="tongue" data-code="${offered.code}">Use it</button><button class="side" data-act="tongue" data-code="">No, thanks</button></div>`)}</div>`;
   return "";
 }
 /** Why everything is off is there in English, too, for as long as people have not checked the other. */

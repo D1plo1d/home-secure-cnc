@@ -3590,3 +3590,4 @@ about {1}	約 {1}
 how is the mainboard connected?	メイン基板はどう接続されていますか?
 keep it	保温
 It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	そのときノズルがベッドの縁 ({1}) にちょうどあれば 0、縁を越えていれば 0 未満です。
+Lists	一覧

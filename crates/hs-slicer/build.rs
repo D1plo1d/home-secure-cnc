@@ -62,7 +62,7 @@ fn main() {
 
     // Other languages: what reads them, and each.
     let both = ["units.js", "words.js"].map(|name| {
-        let path = web.join("shop-app").join(name);
+        let path = Path::new("../../home-safe/web/words").join(name);
         println!("cargo:rerun-if-changed={}", path.display());
         slim(&fs::read_to_string(&path).expect(name))
     });

@@ -3590,3 +3590,4 @@ about {1}	etwa {1}
 how is the mainboard connected?	wie ist die Hauptplatine angeschlossen?
 keep it	warm halten
 It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Es ist 0, wenn die Düse dann genau am Rand des Betts ist ({1}), und kleiner als 0, wenn sie darüber hinaus ist.
+Lists	Listen

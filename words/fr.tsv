@@ -3590,3 +3590,4 @@ about {1}	environ {1}
 how is the mainboard connected?	comment la carte principale est-elle connectée ?
 keep it	la maintenir
 It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	C'est 0 si la buse est alors juste au bord du plateau ({1}), et moins de 0 si elle l'a dépassé.
+Lists	Listes

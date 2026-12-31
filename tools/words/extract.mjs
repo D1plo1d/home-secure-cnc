@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "acorn";
-import "../../web/shop-app/units.js";
+import "../../home-safe/web/words/units.js";
 
 const HOLE = "\u0001";
 const { split, said, sentences, counted } = globalThis.hsUnits;
@@ -126,7 +126,7 @@ function config(text, add) {
 
 /** What is put into the middle of others, and is too short to be told from a name in the source. */
 const WORDS = {
-  app: ["nozzle", "bed", "chamber", "belt", "table", "print", "head", "left", "right", "front", "back", "white", "black", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "clear", "silk", "matte", "minutes", "{1} min", "{1} h", "{1} m", "the filament", "the print", "the file", "off", "on",
+  app: ["Lists", "nozzle", "bed", "chamber", "belt", "table", "print", "head", "left", "right", "front", "back", "white", "black", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "clear", "silk", "matte", "minutes", "{1} min", "{1} h", "{1} m", "the filament", "the print", "the file", "off", "on",
     "nothing loaded", "all made", "held back", "the head", "the tool", "the mainboard", "the table", "the bed", "being made", "need you", "needs you", "at work", "free", "resting", "not answering", "this printer",
     "1 part", "{1} parts", "1 thing", "{1} things", "1 print", "{1} prints", "1 time", "{1} times", "{1} of {2}",
     "mm to the right", "mm to the back, or the bed to the front", "mm up, or the bed down", "front left corner", "front right corner", "back left corner", "back right corner", "mm to the left", "mm to the front", "mm up", "mm down", "mm in, towards the nozzle", "mm out", "mm up the frame", "mm forward, taking away what is on it", "mm against the clock, seen from above",
