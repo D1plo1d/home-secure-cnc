@@ -183,6 +183,11 @@ impl<const N: usize> Controller<N> {
         self.phasing.evening.is_some()
     }
 
+    /// Which motor it is found out about how uneven it is.
+    pub(super) fn evens_out(&self) -> Option<u8> {
+        self.phasing.evening.map(|now| now.pass.motor)
+    }
+
     pub(super) fn end_evening(&mut self) {
         self.phasing.evening = None;
     }

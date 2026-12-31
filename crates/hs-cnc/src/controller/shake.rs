@@ -63,6 +63,9 @@ impl<const N: usize> Controller<N> {
 
     /// See [`Status::shakes`](super::Status::shakes).
     pub(super) fn shaken_at(&self) -> Option<(u8, f32)> {
+        if let Some(motor) = self.evens_out() {
+            return Some((motor, 0.0));
+        }
         let shaking = self.shaking?;
         let hertz = self.engine.shakes().map_or(0.0, |(hertz, _)| hertz);
         let along = shaking.plan.along[shaking.axis].unwrap_or_default();

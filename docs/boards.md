@@ -312,6 +312,43 @@ Before anything is on the bed it stops with everything off instead. So do a prin
 with several print heads or carriages: for these it is not known yet where to go on. In simulation, with Klipper's own code on the board, a small print was
 back after 9 seconds. The longer the file, the longer it takes to read again; that has not been measured on the chip.
 
+## Motors that go by currents
+
+A driver makes a step after the other, and a motor is not even within a turn: both can be heard, and seen as fine ripples on
+walls. With phase stepping the board works out 40,000 times a second what current each coil of X and Y needs, and the
+drivers only pass that on. Prusa's firmware has it for the CORE One.
+
+**It is off unless somebody switches it on, and nobody has tried it on a real printer.** It was tried on a simulated board, with
+the code of that Klipper that works out the currents. There a print ends on the same step as without it.
+
+```ini
+[phase_stepping]
+enabled: False          # True: from the start on
+speed_min: 6.4          # between which speeds of the belt a motor is measured, in mm/s
+speed_max: 128
+x_2: 9, 805, 6, 376     # what was measured: wave 2 of the motor of X. SAVE_CONFIG writes these
+```
+
+- **What it takes**: X and Y on one board with TMC2130 drivers on hardware SPI, `corexy` or `cartesian`, and a Klipper on the board that
+  has `phase_exec`: today that is hyiger's coreone-indx-klipper for the CORE One and L. With any other the section does nothing.
+- **When**: while a print runs, once X and Y have homed. For homing, a change of tool, a change of a driver's current and
+  whatever else has to feel something, X and Y go by steps again. For that the head stands still for about half a second. Nothing
+  is lost by that: before a driver goes by steps again it is told the few that it lacks, and asked whether it counts the same. If not,
+  everything stops.
+- **What it costs**: while it is used nobody notices if the head runs into something, and nobody asks these two drivers whether
+  they are too hot. If the board says that it was late, or that a motor was a quarter of a round off, everything stops.
+- `PHASE_STEPPING ENABLE=1` or `=0` switches it on or off: in a print for that print, and otherwise until the
+  printer starts again. `SAVE_CONFIG` keeps that. Macros see `printer.phase_stepping.can` and `.enabled`.
+- `PHASE_STEPPING_CALIBRATE` finds out how uneven the motors are, `AXIS=X` or `AXIS=Y` only one. It takes an accelerometer and
+  `[resonance_tester]`, as below, and some three minutes for each motor. The head goes along one belt at a time, first at many speeds to find the one at
+  which it shakes most, and then again and again at that one while the currents are changed. In the end it says how much less it shakes. If nothing helps,
+  it says so and all stays as it was. What it finds counts from then on, and `SAVE_CONFIG` keeps it. It does not switch phase stepping on.
+
+**Before the first print with it on a real printer**, one thing is to be seen: which coil gets which of the two currents. Prusa's
+firmware and that Klipper do not say the same about it, and it goes by Prusa's here. If it were wrong, a motor would jump or run the wrong way as soon as
+it is on. So lift the head well off the bed, let a file go to and fro slowly along X and then along Y in the air, and keep a hand at the
+switch.
+
 ## A belt that the nozzle feels
 
 IdeaFormer's IR3 V2 has a print head that goes away from its belt along Y, at 45°, and whose nozzle feels that it touches.
