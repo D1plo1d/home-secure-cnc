@@ -30,7 +30,11 @@ if (pictures) mkdirSync(pictures, { recursive: true });
 let shots = 0;
 /** What is on the page is said, too, where a test has failed: whoever reads the log cannot see the picture. */
 export const picture = async (page, name) => {
-  if (name === "failed") for (const frame of page.frames()) console.log(`--- on the page: ${(await frame.evaluate(() => document.body.innerText).catch(() => "")).replace(/\s*\n\s*/g, " | ").slice(0, 2500)}`);
+  if (/(^|-)failed$/.test(name)) for (const frame of page.frames()) {
+    // One that is busy for good, or whose process is gone, does not answer: that is worth knowing, too.
+    const is = await Promise.race([frame.evaluate(() => document.body.innerText).catch((error) => `(${error.message.split("\n")[0]})`), new Promise((ok) => setTimeout(ok, 3000, "(it does not answer)"))]);
+    console.log(`--- on the page, ${frame.name() || frame.url().slice(0, 40)}: ${is.replace(/\s*\n\s*/g, " | ").slice(0, 2500)}`);
+  }
   if (pictures) { await page.waitForTimeout(400); await page.screenshot({ path: join(pictures, `${String(++shots).padStart(2, "0")}-${name}.png`) }); }
 };
 
@@ -79,6 +83,7 @@ export async function visit(running, wrong, address, prepare) {
   await context.route(PUBLISHED, (r) => r.abort("internetdisconnected"));
   if (process.env.MISSED) await missed(context);
   const page = await context.newPage();
+  page.on("crash", () => console.log("    the page's process is gone"));
   page.on("pageerror", (e) => { console.log(`    page exception: ${e.message}`); wrong(e.message); });
   page.on("console", (m) => { if (m.type() === "error" || m.text().startsWith("said: ")) console.log(`    console: ${m.text()}`); });
   const cdp = await context.newCDPSession(page);

@@ -14,11 +14,11 @@ all of a language.
 | `screen.txt` | those of them that the printers' screens need |
 
 The slicers are pages of their own, which know nothing of other languages: the app puts them into its own, also ones that were
-released before there were any (`inTongue` in `web/shop-app/app.js`).
+released before there were any (`inTongue` in `web/shop-app/app.js`). What Cura's own settings say is in the slicer itself, mostly in
+Cura's own translation: [`web/slicer/words`](../web/slicer/words/README.md).
 
 In English everywhere are
 
-- the names and the explanations of Cura's own settings, some 800 of them, which are data that comes with Cura;
 - commands, names of settings, and what is wrong with the code of a macro, which people look up as it is;
 - what comes from elsewhere: file names, names that people gave, and what another printer's own firmware says.
 

@@ -39,7 +39,9 @@ async function fetchAll(pieces) {
   await need(at);
   const parts = Object.entries(JSON.parse(new TextDecoder().decode(all.subarray(4, at)))), texts = {};
   let module;
-  for (const [name, sizes] of parts) {
+  // What Cura says in other languages comes last, and nothing waits for it.
+  const words = parts.filter(([name]) => name.startsWith("words"));
+  for (const [name, sizes] of parts.slice(0, parts.length - words.length)) {
     const blocks = [];
     const next = async () => { const size = sizes[blocks.length]; if (!size) return null; await need(at + size); blocks.push(unlzma(all.subarray(at, at + size))); at += size; return blocks.at(-1); };
     if (name === "cura.wasm") {
@@ -53,8 +55,16 @@ async function fetchAll(pieces) {
       });
     } else { while (await next()); texts[name] = await new Blob(blocks).text(); }
   }
+  const said = (async () => {
+    const mine = `words-${document.documentElement.lang}.json`, both = [];
+    if (!words.some(([name]) => name === mine)) return null;
+    for (const [name, sizes] of words) {
+      for (const size of sizes) { if (both.length < 2 && (name === "words.json" || name === mine)) { await need(at + size); both.push(JSON.parse(new TextDecoder().decode(unlzma(all.subarray(at, at + size))))); } at += size; }
+    }
+    return new Map(both[0].map((whose, i) => [whose, both[1][i]]));
+  })().catch(() => null);
   const base = texts["base.json"], materials = texts["materials.json"];
-  return { printers: JSON.parse(texts["printers.json"]), address: URL.createObjectURL(new Blob([texts["worker.js"]], { type: "text/javascript" })), module, base, materials, list: JSON.parse(materials) };
+  return { printers: JSON.parse(texts["printers.json"]), address: URL.createObjectURL(new Blob([texts["worker.js"]], { type: "text/javascript" })), module, base, materials, said, list: JSON.parse(materials) };
 }
 
 /** A printer that Cura knows. What several have in common is only there once: `pack.py`. */
@@ -63,6 +73,9 @@ function printerOf(id) {
   const whole = (v) => (Array.isArray(v) ? v.map(whole) : v && typeof v === "object" ? Object.fromEntries(v.d.map((n) => [t[n][0], whole(t[n][1])])) : v);
   return p[id] && whole(p[id]);
 }
+
+/** Some of Cura's explanations are HTML with a list in it. */
+const withoutTags = (text) => (text.includes("<") ? text.replace(/<li>/g, "\n• ").replace(/<br ?\/?>|<\/ul>/g, "\n").replace(/<\/?(html|ul|li|b)>/g, "").replace(/\s*\n\s*/g, "\n").trim() : text);
 
 /** One slicer, in a worker of its own. It has one core: a frame like this one gets no shared memory. */
 class Slicer extends Engine {
@@ -73,6 +86,19 @@ class Slicer extends Engine {
     // Cura's own G-code does not say what it is for, and the queue goes by that.
     await this.call("note", true);
     return this;
+  }
+  /** What it says of its settings comes in the language that the app is in, if Cura or `words` has it. */
+  async call(name, args) {
+    const is = await super.call(name, args);
+    if (name !== "describe") return is;
+    const said = await files.said, of = (whose, text) => said?.get(whose) ?? text;
+    for (const s of is.settings) {
+      s.label = of(`${s.key} label`, s.label);
+      s.about = withoutTags(of(`${s.key} description`, s.about ?? ""));
+      s.options &&= s.options.map(([k, text]) => [k, of(`${s.key} option ${k}`, text)]);
+    }
+    is.categories = is.categories.map(([key, label]) => [key, of(`${key} label`, label)]);
+    return is;
   }
 }
 
