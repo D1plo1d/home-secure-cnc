@@ -724,8 +724,9 @@ const choose = (code) => { myTongue = code; note("tongue", code); return speak()
 const said = (text) => (tongue ? tongue.text(text) : text);
 const named = () => new Set([...shop?.stations.flatMap((s) => [s.name, s.work?.name]) || [], ...shop?.packages.flatMap((p) => [p.name, plain(p.name), ...p.parts.map((part) => part.name)]) || [], ...shop?.gone.map((one) => one.name) || [], adding?.name, plain(adding?.name || ""), ...(adding?.files || []).map((f) => plain(f.name || ""))].filter(Boolean));
 const tongueOf = (code) => (tongues[code] ||= (async () => {
-  const make = await script("words.js", "hsWords"), { words, checked } = JSON.parse(await slicerText(`words-${code}.json`));
-  return { code, checked, all: Object.keys(words).length, ...make({ words, names: named, joins: code === "ja" ? "" : " " }) };
+  const make = await script("words.js", "hsWords"), [english, { words: is, checked }] = (await Promise.all(["en", code].map((it) => slicerText(`words-${it}.json`)))).map((it) => JSON.parse(it));
+  const all = { words: Object.fromEntries(english.map((it, i) => [it, is[i]])), joins: code === "ja" ? "" : " " };
+  return { code, checked, all: is.length, says: all, ...make({ ...all, names: named }) };
 })().catch((e) => { delete tongues[code]; throw e; }));
 async function speak() {
   const want = myTongue ?? shop?.tongue ?? "", code = TONGUES[want] ? want : "";
@@ -1180,7 +1181,7 @@ function things(station, i) {
       case "heater_fan": case "controller_fan": return row(`Fan, goes by itself · ${now > 0 ? share(now) : "off"}`);
       case "temperature_fan": return row(`${degrees(now)}, cooled to ${degrees(to)} · fan ${power > 0 ? `${Math.round(100 * power)}%` : "off"}`, field("°C"));
       case "output_pin": case "pwm_tool": case "pwm_cycle_time": return thing.between ? row("Output", stepper(share(now), "thing-by", act)) : row("Output", `<button class="side" role="switch" aria-checked="${now > 0}" aria-label="${esc(nameOf(thing.is))}" data-act="thing-switch" ${act}>${now > 0 ? "On" : "Off"}</button>`);
-      case "led": case "neopixel": case "dotstar": case "pca9533": case "pca9632": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
+      case "led": case "neopixel": case "dotstar": case "pca9533": case "pca9632": return row("Lamp", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
       case "servo": return row("Servo", field("°"));
       case "heater_generic": return row(`${degrees(now)}${to ? `, set to ${degrees(to)}` : ""}`, field("°C"));
       case "temperature_sensor": case "temperature_probe": return row(degrees(now));
@@ -2160,11 +2161,21 @@ function chooseSlicer() {
 // takes a moment to unpack.
 
 const FENCE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src data: blob:">`;
+/** For its page, which is in English: what puts it into the language that the app is in (words.js). It needs to know nothing of that. */
+async function inTongue() {
+  if (!tongue) return "";
+  const plainly = (text) => text.replaceAll("</script", "<\\/script"), as = (it) => JSON.stringify(it).replaceAll("<", "\\u003c");
+  return `<script>${plainly(await slicerText("words.js"))}
+{ const names = new Set(${as([...named()])}), add = (it) => { names.add(it); it = it.replace(/\\.[^.]+$/, ""); names.add(it.trim()).add(it.replace(/_+/g, " ").trim()); }, files = (some) => { for (const it of some ?? []) add(it.name); };
+addEventListener("message", ({ source, data }) => { if (source === parent) data?.names?.forEach?.(add); });
+addEventListener("change", (e) => files(e.target.files), true); addEventListener("drop", (e) => files(e.dataTransfer?.files), true);
+document.documentElement.lang = "${tongue.code}"; globalThis.hsTongue = hsWords({ ...${as(tongue.says)}, names: () => new Set(names) }); hsTongue.watch(document); }</script>`;
+}
 const benches = { print: null, cut: null, mill: null, step: null, board: null }; // The frame, which slicer is in it, and what it is open for.
 function newBench(what) {
   benches[what]?.element.remove();
   const { sha, name, interface: needs } = SLICERS[what].is(), element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
-  const mine = benches[what] = { what, sha, name, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
+  const mine = benches[what] = { what, sha, name, tongue: tongue?.code, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
   Object.assign(element, { id: SLICERS[what].id, className: "slicer", title: name, hidden: true });
   element.setAttribute("sandbox", "allow-scripts");
   port.onmessage = ({ data }) => hear(mine, data).catch(() => {});
@@ -2182,7 +2193,7 @@ function newBench(what) {
     await until(() => 4);
     await until(() => 4 + u32(front));
     const end = 4 + u32(front);
-    element.srcdoc = FENCE + await unzipped(front.subarray(4, end));
+    element.srcdoc = FENCE + await inTongue() + await unzipped(front.subarray(4, end));
     const loaded = new Promise((ok) => { element.onload = ok; });
     $("toast").before(element);
     await loaded;
@@ -2211,7 +2222,7 @@ const machines = (by) => shop.stations.map((s) => ({
 // Every slicer has its own way to say how a machine is sliced for, so its name is in front: that was Cura before there were others.
 function profileBy(slicing = "") { const at = slicing.indexOf("\n"); return at < 0 ? ["Cura", slicing] : [slicing.slice(0, at), slicing.slice(at + 1)]; }
 function tellBench() { for (const mine of Object.values(benches)) if (mine?.open) mine.port.postMessage({ machines: machines(mine.name) }); }
-const benchFor = (what) => { const mine = benches[what]; return mine?.sha === SLICERS[what].is().sha && !mine.spoilt ? mine : newBench(what); };
+const benchFor = (what) => { const mine = benches[what]; return mine?.sha === SLICERS[what].is().sha && mine.tongue === tongue?.code && !mine.spoilt ? mine : newBench(what); };
 async function openBench(what, open, more = {}, move = []) {
   close();
   const mine = benchFor(what);
@@ -2222,6 +2233,7 @@ async function openBench(what, open, more = {}, move = []) {
   mine.open = { ...open, heard: false }; mine.sent.clear();
   const run = ++mine.run;
   mine.element.hidden = false;
+  if (tongue) mine.element.contentWindow.postMessage({ names: [...named(), ...(more.models ?? []).map((it) => it.name)] }, "*");
   mine.port.postMessage({ ...open, ...more, machines: machines(mine.name) }, move);
   mine.element.focus();
   // One that shows nothing cannot be left by its own button either.

@@ -36,8 +36,10 @@ Stop
 Next machine
 bed {1} °C
 {1} bed {2} °C
+{1} turns/min
 The lid is open
 It is not cooled
+The beam is on
 Its buttons are locked.
 Use the app.
 I understand
@@ -72,7 +74,13 @@ Go on
 Give it up
 Set up for {1}
 the next job
+Put the sheet in, set the zero in the app, and shut the lid.
+Then stay with it: what it cuts can catch fire.
+Start cutting
+Show the edge
+Lay in the boards and the tapes, and set the zero in the app, at the corner of the jig.
 Start
+Clamp the stock, and set the zero in the app, where the file has its own.
 First let the machine find its place.
 Home
 Getting {1}
@@ -123,6 +131,7 @@ Warming up
 Reading how far it was
 Finding its place
 Cooling the nozzle
+Cutting
 Printing
 Printing layer {1}
 About {1} short: it will wait for more
@@ -160,7 +169,13 @@ There is more
 The print asks for a change here.
 Time for another filament
 Carry on
+Touch it off in the app, then carry on.
 Put in tool {1}
+The lid was opened
+The beam went off at once, so a short piece may not be cut.
+Shut it to carry on.
+The laser is not cooled
+Look at the chiller or the pump.
 It needs your eyes
 A pause was planned here
 The print waits for you
@@ -172,6 +187,7 @@ It goes on by itself if the power stays.
 The power is going
 The nozzle did not find one.
 Put one on, all of the way to the back.
+Is there a sheet on the bed?
 It can hang itself straight: it goes all of the way down until its motors slip, which is loud.
 Nothing may lie below it.
 Hang it straight
@@ -269,6 +285,7 @@ purple
 pink
 brown
 clear
+{1}.{2} kg
 about {1} left
 {1} min
 {1} h {2} min
@@ -296,6 +313,10 @@ It was hotter than allowed, or its sensor is shorted.
 The {1} is not getting hotter
 The {1} lost its heat
 It did not find the bed
+Check that nothing is in the way and that the probe feels the bed.
+The left tower
+The right tower
+The back tower
 An axis
 {1}: its switch closed at the wrong place
 It may be loose, or have been moved.
@@ -308,6 +329,8 @@ A sensor is not reading
 Switch the machine off at the wall and check the sensors' wires.
 A board was told too late
 A board stopped
+A board's Klipper does not suit
+Flash the board with a current Klipper, and check its pins.
 A motor's driver does not answer
 Check the drivers on the printer's own boards.
 The bed's own board waits
@@ -328,6 +351,7 @@ Check that nothing pushes on the nozzle, and the cell's cable.
 The door was opened
 Everything is off, as something moved.
 Shut it, and start again.
+The probe's pin does not move
 Look whether something is in its way, and at its cable.
 The head ran into something
 Take away what is in its way, and start the print again.
@@ -351,6 +375,7 @@ the bed's screws need a turn
 the motors that lift it could not put it straight
 a macro went wrong
 the accelerometer says nothing
+nothing evens this motor out
 the printer gave it up
 the nozzle came off
 There is no filament in it: put some in first
@@ -363,6 +388,8 @@ The queue is full: remove something in the app first
 The SD card is not in
 It has to be measured in the app first
 It is open: shut the lid or the door first
+It is not cooled: look at the chiller
+From this zero it does not fit: set it elsewhere
 It is not known any more
 That cannot be done now
 Set me up
@@ -382,6 +409,8 @@ Scan the code on this screen.
 The chamber's filter has 100 hours left
 The chamber's filter has had its 600 hours: put in a new one, then FILTER_CHANGED
 The chamber's filter is new
+The Klipper on this board cannot do phase stepping
+Phase stepping is {1}
 Which hotend is it?
 Is this the hotend for 400 °C?
 Its sensor is another one than that of the usual hotend, so the settings go by the one for 400 °C now.
@@ -424,6 +453,7 @@ It is tried again when the print goes on
 The nozzles are too far apart: {1} mm, and {2} mm in height.
 Look whether they are clean, and sit right in the head and the docks.
 All are measured again when the print goes on
+Nozzle {1}: X {2}, Y {3}, Z {4}
 There is no nozzle in the head any more.
 It was that of tool {1}
 Tool {1} did not stay in its dock
@@ -449,10 +479,13 @@ Keep the door shut
 {1}: it {2}, and should after {3} to {4} mm
 stops after {1} mm
 does not stop at its end
+{1} is {2} mm long
 {1}: it does not say how fast it turns
+{1}: {2} turns a minute
 {1}: {2} turns a minute, and not {3} to {4}
 Now the heaters.
 That takes some minutes
+{1} has {2} °C
 {1}: {2} °C, and not {3} to {4}
 Something is not as it should be
 Look at how it is plugged in.
@@ -494,3 +527,24 @@ The belts are too {1}
 Turn both of their screws by {1} eighths of a turn, to {2} them.
 Leave it so
 The belts are right
+No phase stepping
+The Klipper on this board cannot do that.
+Phase stepping is on
+X and Y hum less while a print runs.
+Switch it off
+Measure the motors
+Phase stepping is off
+With it X and Y hum less while a print runs.
+Switch it on
+Nobody has tried it yet
+Only on a printer that is made up.
+Stay beside it.
+With it on, nobody notices if the head runs into something.
+Leave it off
+That takes an accelerometer on the head, an empty bed, and some 6 minutes.
+Begin
+Until the printer starts again, or for good if you keep it.
+Keep it
+Not for good
+The motors are measured
+It goes by that until the printer starts again, or for good if you keep it.

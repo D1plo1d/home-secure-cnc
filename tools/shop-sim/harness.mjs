@@ -4,7 +4,7 @@
 // with a passkey, and setting the workshop up as a new device.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,6 +58,7 @@ export async function visit(running, wrong, address, prepare) {
   const wide = process.env.WIDE ? { width: 1280, height: 800 } : { width: 390, height: 844 };
   const context = await browser.newContext({ viewport: wide, deviceScaleFactor: 1, colorScheme: process.env.SCHEME || "light", locale: process.env.LOCALE || "en-US" });
   await context.route(PUBLISHED, (r) => r.abort("internetdisconnected"));
+  if (process.env.MISSED) await missed(context);
   const page = await context.newPage();
   page.on("pageerror", (e) => { console.log(`    page exception: ${e.message}`); wrong(e.message); });
   page.on("console", (m) => { if (m.type() === "error") console.log(`    console: ${m.text()}`); });
@@ -76,6 +77,18 @@ export async function visit(running, wrong, address, prepare) {
   return { browser, page, app };
 }
 const PUBLISHED = /^https:\/\/(raw\.githubusercontent\.com|cdn\.jsdelivr\.net)\//;
+/**
+ * With `MISSED=<file>`: whatever is on a page during a test and has no translation is added to that file, and the page is left
+ * as it is. All that these tests see is looked at so, the slicers' pages too, and what the firmware says.
+ */
+async function missed(context) {
+  const root = join(import.meta.dirname, "../.."), read = (name) => readFileSync(join(root, name), "utf8"), known = new Set();
+  const words = Object.fromEntries(read("words/de.tsv").split("\n").filter(Boolean).map((line) => line.split("\t")));
+  await context.exposeBinding("hsMissed", (_, text) => { if (!known.has(text)) appendFileSync(process.env.MISSED, `${text}\n`); known.add(text); });
+  await context.addInitScript(`${read("web/shop-app/units.js")}\n${read("web/shop-app/words.js")}
+    { const into = hsWords({ words: ${JSON.stringify(words)}, names: () => new Set() }), told = new Set();
+    setInterval(() => { if (document.documentElement?.lang !== "en" && document.documentElement?.lang) return; into.page(document.documentElement.cloneNode(true)); for (const it of into.missed) if (!told.has(it)) { told.add(it); hsMissed(it); } }, 300); }`);
+}
 export const RELEASES = join(import.meta.dirname, "../../web/slicer/releases");
 /**
  * Has the slicers and lists of this repository be where they are published, or, by the name of

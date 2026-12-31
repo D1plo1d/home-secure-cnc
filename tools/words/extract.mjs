@@ -94,6 +94,22 @@ function rust(text, add) {
   for (const [, is, arm] of bare.matchAll(/"((?:[^"\\]|\\[\s\S])*)"(\s*=>)?/g)) if (!arm) add(is.replace(/\\\n\s*/g, "").replaceAll('\\"', '"').replace(/\{[^{}]*\}/g, HOLE));
 }
 
+/** What the firmware, and the engines of the slicers, say in the app: sentences, and no G-code, names, or what other programs are told. */
+function firmware(text, add) {
+  const bare = text.split(/\n#\[cfg\(test\)\]\nmod /)[0].replace(/b?'(\\.|[^'\\])'/g, "0").replace(/\b(?:(?:debug_)?assert\w*!|panic!|unreachable!|todo!|log::\w+!|\.expect)\((?:[^()"]|"(?:[^"\\]|\\[\s\S])*"|\((?:[^()]|\([^()]*\))*\))*\)/g, "");
+  rust(bare, (text) => {
+    for (const line of text.split(/\\n|\\r/)) {
+      const says = line.replaceAll(HOLE, " ").trim();
+      if (!/\p{L}{2,}\P{L}+\p{L}{2,}|^\p{L}+[a-z]\.$/u.test(says)) continue;
+      // Names for programs.
+      if (!/ /.test(says) || /^\W*[A-Z_]+ [A-Z_]+[a-z]?0?$|^device\/|^not (homed|touched|measured)$|^no picture$|^screw\u0001|^distance\u0001|^Index +\||is not valid for [A-Z_]+$|^(X-Api-Key|Content-|TF\.|FIRMWARE_|GPIO_|AUTOCAL|ANGLE REG|=====|%FS|FR4|AMS HT|seed |deepest |too (deep|high) at|HOME_RAW)|\bstep \u0001, missed|^\u0001 lines,|^(just made|Wood, 3 mm|Birch: 3 mm)$/.test(line.trim())) continue;
+      // G-code and Klipper's messages, headers, and names of things in settings.
+      if (/^;|^[A-Z][A-Z_]{2,}( [A-Z_0-9]+=|$)|^[A-Z]\d|[A-Z_]+=|^(GET|POST) |^[\w-]+: [\w-]+[/\w]|^HTTP|^[a-z]+(_[a-z]+)+( |$)|=%[a-z]|^\[?[a-z_]+\d? *\]?:?$|^[a-z]+ [a-z_]+_[a-z_]+$|^Unknown command:|[{}]"|^\d*[a-z_ ]+=/.test(says) && !/[a-z]{3,} [a-z]{2,} [a-z]{2,}/.test(says)) continue;
+      add(line.trim());
+    }
+  });
+}
+
 /** And for macros: what they ask, line by line, and what is on its buttons. */
 function config(text, add) {
   const hole = (is) => is.replace(/\{%[\s\S]*?%\}/g, "").replace(/\{[^{}]*\}/g, HOLE).replace(/%(\.\d)?[sdf]\b/g, HOLE);
@@ -149,6 +165,11 @@ export function all(root) {
   const SLICERS = ["web/slicer/prepare.js", "web/slicer/given.js", "web/slicer/threemf.js", "web/slicer/parts.js", "web/slicer/heights.js", "web/slicer/frame.js", "web/mill/screen.js", "web/mill/models.js", "web/board/screen.js", "web/board/files.js", "web/cutter/screen.js", "web/cutter/drawing.js", "web/step/reader.js", "web/step/worker.js"];
   for (const file of [...APP, ...SLICERS]) script(read(file), app.add);
   script(`(${JSON.stringify(read("web/slicer/prepare.html").replace(/<(script|style)[\s\S]*?<\/\1>/g, ""))})`, app.add);
+  const rusts = (crate) => readdirSync(join(root, "crates", crate, "src")).sort().filter((it) => it.endsWith(".rs")).map((it) => `crates/${crate}/src/${it}`);
+  const FIRMWARE = [...["sight", "access", "shop", "tape"].map((it) => `crates/hs-shop/src/${it}.rs`), ...["lib", "link", "bambu", "moonraker", "prusa"].map((it) => `crates/hs-relay/src/${it}.rs`), ...["hs-board", "hs-mill", "hs-cut", "hs-macro"].flatMap(rusts)]
+    // What is wrong with the code of a macro is in English, as that is.
+    .filter((it) => !/hs-macro\/src\/(filters|eval|parse|value|printer)\.rs$|\/tests?\.rs$/.test(it));
+  for (const file of FIRMWARE) firmware(read(file), app.add);
   for (const file of ["panel.rs", "words.rs"]) rust(read(`crates/hs-screen/src/${file}`), screen.add);
   const from = "tools/printers/prusa";
   for (const file of readdirSync(join(root, from)).sort()) if (file.endsWith(".cfg")) config(read(`${from}/${file}`), screen.add);

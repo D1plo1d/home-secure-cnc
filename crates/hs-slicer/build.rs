@@ -5,6 +5,7 @@
 
 use flate2::{Compression, write::GzEncoder};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -67,18 +68,23 @@ fn main() {
     });
     fs::write(out.join("words.js.gz"), gzip(both.join("\n").as_bytes())).expect("room");
     println!("cargo:rerun-if-changed=../../words/read.rs");
+    // What is said in English is there once, and each language has the same in the same order.
+    let first = said(Path::new("../../words"), TONGUES[0].0);
+    let english: Vec<_> = first.into_iter().map(|it| it.english).collect();
+    let keep = |code: &str, value: Value| {
+        let path = out.join(format!("words-{code}.json.gz"));
+        fs::write(path, gzip(value.to_string().as_bytes())).expect("room");
+    };
     for (code, _) in TONGUES {
         let all = said(Path::new("../../words"), code);
         let checked = all.iter().filter(|it| it.checked).count();
-        let words = all.into_iter().map(|it| (it.english, Value::from(it.is)));
-        let words = Value::Object(words.collect());
-        let text = serde_json::json!({ "checked": checked, "words": words }).to_string();
-        fs::write(
-            out.join(format!("words-{code}.json.gz")),
-            gzip(text.as_bytes()),
-        )
-        .expect("room");
+        let mut by: HashMap<_, _> = all.into_iter().map(|it| (it.english, it.is)).collect();
+        let is = english.iter().map(|it| by.remove(it).expect(it));
+        let words = Value::from_iter(is);
+        assert!(by.is_empty(), "words/{code}.tsv has more than the others");
+        keep(code, serde_json::json!({ "checked": checked, "words": words }));
     }
+    keep("en", Value::from(english));
 
     // The settings of a CORE One that is driven in place of Prusa's firmware, each file by its name.
     let from = Path::new("../../tools/printers/prusa");

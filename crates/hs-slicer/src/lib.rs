@@ -48,6 +48,7 @@ const PARTS: &[(&str, &[u8])] = &[
     part!("book.js"),
     part!("film.js"),
     part!("words.js"),
+    part!("words-en.json"),
     part!("words-cs.json"),
     part!("words-de.json"),
     part!("words-es.json"),
@@ -158,10 +159,10 @@ mod tests {
         let is_language = |name: &str| name.starts_with("words-");
         let all = PARTS.iter().filter(|(name, _)| !is_language(name));
         let size: usize = all.map(|(_, b)| b.len()).sum();
-        assert!(size < 145_000, "{size}");
-        // What is said in each other language.
+        assert!(size < 150_000, "{size}");
+        // What is said, in English and in each other language.
         for (name, bytes) in PARTS.iter().filter(|(name, _)| is_language(name)) {
-            assert!(bytes.len() < 32_000, "{name}: {}", bytes.len());
+            assert!(bytes.len() < 48_000, "{name}: {}", bytes.len());
         }
     }
 
