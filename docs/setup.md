@@ -167,6 +167,7 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[probe_pressure]`, `[z_offset_calibration]` | on boards of the printer's own: [a nozzle that finds out how high it is](boards.md#a-nozzle-that-finds-out-how-high-it-is) |
 | `[adxl345]` and other accelerometers, `[resonance_tester]` | on boards of the printer's own: [how the head rings](boards.md#how-the-head-rings) |
 | `[crash_detect stepper_x]`, `[crash_detect stepper_y]` | on boards of the printer's own: [the head runs into something](boards.md#the-head-runs-into-something) |
+| `[phase_stepping]` | on boards of the printer's own: [motors that go by currents](boards.md#motors-that-go-by-currents). Off unless it says `enabled: True` |
 | `[load_cell_probe]` | on boards of the printer's own: [a nozzle that weighs what it touches](boards.md#a-nozzle-that-weighs-what-it-touches) |
 | `[probe_eddy_current name]`, `[temperature_probe name]` | on boards of the printer's own: [a coil that feels the metal of the bed](boards.md#a-coil-that-feels-the-metal-of-the-bed) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |

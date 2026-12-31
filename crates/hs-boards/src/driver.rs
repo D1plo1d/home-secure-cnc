@@ -343,6 +343,22 @@ impl Driver {
         self.registers.all.get(i).copied()
     }
 
+    /// What is in one of its registers, as far as it was told.
+    pub fn holds(&self, register: u8) -> u32 {
+        self.registers.of(register)
+    }
+
+    /// How many steps make a whole one.
+    pub fn parts(&self) -> u32 {
+        256 >> self.registers.parts()
+    }
+
+    /// Whether it has nothing to say, and nobody has anything to tell it.
+    pub fn rests(&self) -> bool {
+        let rests = matches!(self.is_told(), Some(List::All | List::Rest | List::Change));
+        rests && !self.is_asked() && self.reads.is_none() && !self.measures
+    }
+
     /// Finds out where in a round of its magnets it has its motor, which has to stand still.
     pub fn measure(&mut self) {
         (self.round, self.measures) = (None, true);

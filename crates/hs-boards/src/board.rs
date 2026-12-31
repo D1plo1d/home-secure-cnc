@@ -13,6 +13,7 @@ use crate::front::{Display, Next as Draws};
 use crate::head::{self, Head, Tells};
 use crate::lights::Tell;
 use crate::line::Line;
+use crate::phase::{self, Next as Goes, One, Phase};
 use crate::program::{CELLS, Program, Reads, SAMPLE, SAMPLES, Sensor, Switch, text};
 use crate::shakes::Next;
 use crate::steps::{self, Steps};
@@ -23,9 +24,10 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
     BEHIND_LOST, BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, FIRST_SWITCHES, Got,
-    HEAD_LOST, Heeds, MORE_MOTORS, Outputs, SIDES, SWITCHES, TAPS, TOUCHES, Want, Weather, Weighed,
-    Weight,
+    HEAD_LOST, Heeds, MORE_MOTORS, Outputs, Pass, Phased, SIDES, SWITCHES, TAPS, TOUCHES, WAVES,
+    Want, Weather, Weighed, Weight,
 };
+use hs_motion::Fine;
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +53,11 @@ pub struct Moves {
     /// The motors that somebody has switched off by themselves, as bits:
     /// [`Controller::limp`](hs_cnc::Controller::limp).
     pub limp: u16,
+    /// Where the first two motors go, and how many steps they have made by the end of it:
+    /// [`Controller::fine`](hs_cnc::Controller::fine).
+    pub fine: Fine,
+    /// See `fine`.
+    pub steps: [i64; 2],
 }
 
 /// A switch on a board.
@@ -274,6 +281,8 @@ pub struct Board {
     /// It is waited for.
     armed: bool,
     fault: Option<BoardFault>,
+    /// See [`Moves::steps`].
+    steps: [i64; 2],
 }
 
 impl Board {
@@ -326,6 +335,7 @@ impl Board {
             pulls,
             armed: false,
             fault: None,
+            steps: [0; 2],
         };
         out.call(now, 0);
         out
@@ -521,6 +531,9 @@ impl Board {
         }
         if let Some(head) = &mut program.head {
             head.forget();
+        }
+        if let Some(phase) = &mut program.phase {
+            phase.forget();
         }
         program.counters.iter_mut().for_each(Counter::forget);
         for level in &mut program.levels {
@@ -989,7 +1002,9 @@ impl Board {
             }
             return;
         }
-        self.see_to_drivers(now);
+        if !self.see_to_phase(now) {
+            self.see_to_drivers(now);
+        }
         self.see_to_what_it_sees(now);
         self.see_to_lights(now);
         if self.step == Step::Begin {
@@ -1222,6 +1237,238 @@ impl Board {
     }
 
     /// Lets one driver after the other be told what it has to be.
+    /// Goes on with phase stepping, if it has any. Whether nobody else may speak to the drivers.
+    fn see_to_phase(&mut self, now: u64) -> bool {
+        let is_ready = self.step == Step::Ready;
+        let (still, steps) = (self.moves_until, self.steps);
+        let has_room = self.line.room() > SPARE;
+        let Some(program) = self.program.as_mut().filter(|_| is_ready) else {
+            return false;
+        };
+        let speed = program.speed;
+        let Some(phase) = &mut program.phase else {
+            return false;
+        };
+        if !has_room {
+            return phase.has_wires();
+        }
+        let rests = self.arms.is_none() && program.drivers.iter().all(crate::driver::Driver::rests);
+        let next = phase.next(now, rests, still, steps);
+        let evens = phase.evens();
+        let ends = phase.ends_sweep();
+        let (ones, has_wires) = (phase.ones, phase.has_wires());
+        if let Some((exec, wave)) = ends {
+            let parts = [(P::Oid, exec), (P::Active, 0), (P::Harm, wave.into())];
+            self.tell(Say::PhaseSweep, &parts, &[]);
+        }
+        if let Some((exec, way, wave, much, from)) = evens {
+            let parts = [
+                (P::Oid, exec),
+                (P::Dir, way.into()),
+                (P::Harm, wave.into()),
+                (P::Mag, i32::from(much) as u32),
+                (P::Pha, from.into()),
+            ];
+            self.tell(Say::PhaseEven, &parts, &[]);
+        }
+        match next {
+            Goes::Nothing => {}
+            Goes::Write(spi, register, to) => {
+                let [a, b, c, d] = to.to_be_bytes();
+                self.tell(
+                    Say::SpiSend,
+                    &[(P::Oid, spi)],
+                    &[register | 0x80, a, b, c, d],
+                );
+                self.tell(Say::Spi, &[(P::Oid, spi)], &[0; 5]);
+            }
+            Goes::Read(spi, register) => {
+                let ask = [register, 0, 0, 0, 0];
+                self.tell(Say::SpiSend, &[(P::Oid, spi)], &ask);
+                self.tell(Say::Spi, &[(P::Oid, spi)], &ask);
+            }
+            Goes::Start => self.starts_phase(now, &ones, speed),
+            Goes::Ask(exec) => self.tell(Say::PhaseAsk, &[(P::Oid, exec)], &[]),
+            Goes::Stop(all, apart) => {
+                for one in &ones {
+                    self.tell(Say::PhaseStop, &[(P::Oid, one.exec)], &[]);
+                    self.tell(Say::PhaseGoesBy, &[(P::Oid, one.exec), (P::Enable, 0)], &[]);
+                }
+                let from = self.at(now + self.ahead()) as u32;
+                let interval = self.ticks(apart as f32 * 1e-6);
+                for (stepper, high, count) in all.into_iter().filter(|(.., count)| *count > 0) {
+                    let oid = (P::Oid, stepper);
+                    self.tell(Say::Dir, &[oid, (P::Dir, high.into())], &[]);
+                    self.tell(Say::From, &[oid, (P::Clock, from)], &[]);
+                    let parts = [
+                        oid,
+                        (P::Interval, interval),
+                        (P::Count, count.into()),
+                        (P::Add, 0),
+                    ];
+                    self.tell(Say::Steps, &parts, &[]);
+                }
+                for group in self.groups.iter_mut().filter(|group| group.axis < 2) {
+                    group.steps.begin();
+                }
+            }
+            Goes::Fails => self.fails(now, BoardFault::Driver),
+        }
+        has_wires
+    }
+
+    /// The motors of X and Y go by currents from here on.
+    fn starts_phase(&mut self, now: u64, ones: &[One; 2], speed: f32) {
+        let (amp, band, slack) = phase::FIRST;
+        let every = phase::every(speed);
+        self.tell(Say::PhaseSlack, &[(P::Value, slack)], &[]);
+        for one in ones {
+            let oid = (P::Oid, one.exec);
+            self.tell(Say::PhaseGoesBy, &[oid, (P::Enable, 1)], &[]);
+            self.tell(Say::PhaseBand, &[oid, (P::Band, band.to_bits())], &[]);
+            // Both ways, all of them: what is there may be of before.
+            for (way, wave) in (0..2).flat_map(|way| (1..=WAVES as u32).map(move |w| (way, w))) {
+                let parts = [
+                    oid,
+                    (P::Dir, way),
+                    (P::Harm, wave),
+                    (P::Mag, 0),
+                    (P::Pha, 0),
+                ];
+                self.tell(Say::PhaseEven, &parts, &[]);
+            }
+        }
+        // The first has the clock for both. So the other one goes first.
+        let [first, second] = ones;
+        let clock = self.at(now + self.ahead()) as u32;
+        self.tell(
+            Say::PhaseChain,
+            &[(P::Oid, first.exec), (P::NextOid, second.exec)],
+            &[],
+        );
+        self.tell(
+            Say::PhaseChain,
+            &[(P::Oid, second.exec), (P::NextOid, 0)],
+            &[],
+        );
+        for (one, runs) in [(second, 0), (first, 1)] {
+            let parts = [
+                (P::Oid, one.exec),
+                (P::Interval, every),
+                (P::PhaseIndex, 0),
+                (P::PhaseAdvance, 0),
+                (P::Amp, amp),
+                // As its drivers have it: the first coil gets the cosine.
+                (P::Swap, 0),
+                (P::StartClock, clock),
+                (P::RunsTimer, runs),
+                (P::MsCnt, one.round().into()),
+            ];
+            self.tell(Say::PhaseStart, &parts, &[]);
+        }
+    }
+
+    /// A driver has answered while nobody else speaks to it.
+    fn phase_hears(&mut self, now: u64, oid: u32, bytes: &[u8]) -> bool {
+        let phase = self.program.as_mut().and_then(|p| p.phase.as_mut());
+        let Some(phase) = phase.filter(|phase| phase.has_wires()) else {
+            return false;
+        };
+        let is_mine = phase.ones.iter().any(|one| one.spi == oid);
+        if let [_, a, b, c, d] = *bytes
+            && phase.hear(oid, u32::from_be_bytes([a, b, c, d])).is_err()
+        {
+            // Nobody knows where the motor is.
+            self.fails(now, BoardFault::Driver);
+        }
+        is_mine
+    }
+
+    fn moves_by_currents(&self) -> bool {
+        let phase = self.program.as_ref().and_then(|p| p.phase.as_ref());
+        phase.is_some_and(Phase::moves)
+    }
+
+    /// What is to be done about phase stepping, from [`Controller::phased`](hs_cnc::Controller::phased).
+    pub(crate) fn set_phase(&mut self, want: Option<Phased>) {
+        if let Some(phase) = self.program.as_mut().and_then(|p| p.phase.as_mut()) {
+            phase.set(want);
+        }
+    }
+
+    /// Whether X and Y go by currents, if it can do that.
+    pub(crate) fn is_phased(&self) -> Option<bool> {
+        let program = self.program.as_ref().filter(|_| self.step == Step::Ready)?;
+        Some(program.phase.as_ref()?.is_on())
+    }
+
+    /// From when to when is listened to a pass, if that has begun here.
+    pub(crate) fn listens(&self, pass: &Pass) -> Option<[u64; 2]> {
+        self.program.as_ref()?.phase.as_ref()?.listens(pass)
+    }
+
+    /// The first two motors go there next. Whether they go by currents, and not by steps.
+    fn goes_by_currents(&mut self, at: u64, end: u64, fine: &Fine) -> bool {
+        let clocks = [self.at(at), self.at(end)];
+        let Some(program) = &mut self.program else {
+            return false;
+        };
+        let Some(phase) = program.phase.as_mut().filter(|phase| phase.takes()) else {
+            return false;
+        };
+        let (Some(form), line) = (&program.says[Say::PhaseGo as usize], &mut self.line) else {
+            return true;
+        };
+        let mut full = false;
+        let moved = phase.moves();
+        phase.goes(
+            clocks,
+            program.speed,
+            fine,
+            &mut |exec, (from, ticks, all)| {
+                let [place, speed, half] = all.map(f32::to_bits);
+                let parts = [
+                    (P::Oid, exec),
+                    (P::StartClock, from as u32),
+                    (P::Duration, ticks),
+                    (P::Position, place),
+                    (P::Speed, speed),
+                    (P::HalfAccel, half),
+                    (P::Anew, 0),
+                ];
+                if let Some(text) = text(form, &parts, &[]).done() {
+                    full |= !line.say(text);
+                }
+            },
+        );
+        let sweeps = match !moved && phase.moves() {
+            true => phase.sets_off(at),
+            false => None,
+        };
+        if full {
+            self.fault = Some(BoardFault::Late);
+        }
+        if let Some((exec, pass, [from, to])) = sweeps {
+            let from = self.at(from);
+            let every = (self.at(to) - from) / 1024;
+            let whole = |value: f32| libm::roundf(value) as i32;
+            let [[much, begins], [much_to, ends]] = [pass.from, pass.to].map(|w| w.map(whole));
+            let parts = [
+                (P::Oid, exec),
+                (P::Active, 1),
+                (P::Harm, pass.wave.into()),
+                (P::StartClock, from as u32),
+                (P::Dur, every as u32),
+                (P::PhaStart, begins as u32),
+                (P::PhaDiff, (ends - begins) as u32),
+                (P::MagStart, much as u32),
+                (P::MagDiff, (much_to - much) as u32),
+            ];
+            self.tell(Say::PhaseSweep, &parts, &[]);
+        }
+        true
+    }
+
     fn see_to_drivers(&mut self, now: u64) {
         let Some(program) = &mut self.program else {
             return;
@@ -2437,6 +2684,8 @@ impl Board {
             counts,
             lights,
             limp,
+            fine,
+            steps,
         } = moves;
         if self.step != Step::Ready {
             return;
@@ -2459,6 +2708,14 @@ impl Board {
         if words.iter().any(|word| word & STEPS != 0) {
             self.moves_until = end;
         }
+        self.steps = steps;
+        let by_currents = self.goes_by_currents(at, end, &fine);
+        if by_currents && self.moves_by_currents() {
+            self.moves_until = end;
+            if end < now + EARLY {
+                return self.falls_behind(now);
+            }
+        }
         if !lights && let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) {
             head.feeds(words, [1 << 6, 2 << 6]);
         }
@@ -2470,7 +2727,7 @@ impl Board {
             let group = &mut self.groups[i];
             group.out |= !counts && pulls >> group.axis & 1 != 0;
             // The filament's steps may be a laser's light instead.
-            if group.out || (lights && group.axis == 3) {
+            if group.out || (lights && group.axis == 3) || (by_currents && group.axis < 2) {
                 continue;
             }
             let Some(motors) = program.motors.iter().find(|m| m.axis == group.axis) else {
@@ -2679,7 +2936,7 @@ impl Board {
         let Some((hear, form)) = known.find(|(_, form)| form.id as u32 == id) else {
             return;
         };
-        let mut said = [(None, 0); 9];
+        let mut said = [(None, 0); 14];
         let mut bytes: &[u8] = &[];
         for (to, (part, is_bytes)) in said.iter_mut().zip(form.parts.iter().flatten()) {
             let value = if *is_bytes {
@@ -2896,7 +3153,17 @@ impl Board {
                     cell.answers(clock, next, [buffered, part(P::Overflows)]);
                 }
             }
+            Hear::PhaseIs => {
+                let (lost, off) = (part(P::Overflow), [part(P::Snap), part(P::Jump)]);
+                let phase = self.program.as_mut().and_then(|p| p.phase.as_mut());
+                if phase.is_some_and(|phase| phase.is(oid, lost, off).is_err()) {
+                    self.fails(now, BoardFault::Late);
+                }
+            }
             Hear::Uart | Hear::Spi => {
+                if hear == Hear::Spi && self.phase_hears(now, oid, bytes) {
+                    return;
+                }
                 if hear == Hear::Spi && self.is_answer(oid, false, bytes) {
                     return;
                 }

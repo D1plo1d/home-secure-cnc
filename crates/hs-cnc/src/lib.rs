@@ -28,6 +28,7 @@ mod gcode;
 mod heat;
 mod motor;
 mod one_wire;
+mod phase;
 mod pin;
 mod profile;
 mod script;
@@ -71,6 +72,9 @@ pub use motor::{
     LIFTS, MORE_MOTORS, MOTORS, Motor, Role, Rows,
 };
 pub use one_wire::{OneWire, Pull, WIRED, Wires};
+pub use phase::{
+    Evens, LISTENS, MOST as MOST_EVEN, Pass, Passed, Phase, Phased, Tune, WAVES, Wave,
+};
 pub use pin::{
     BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,
     FIRST_SWITCHES, HEAD_BLIND, HEAD_FAULT, HEAD_LOST, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,

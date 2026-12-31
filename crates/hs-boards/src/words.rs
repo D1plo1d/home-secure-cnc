@@ -52,10 +52,15 @@ parts! {
     Buttons "button_count", Known "ack_count", Again "retransmit_count", Inverts "invert",
     AngleIs "spi_angle_type", Shift "time_shift",
     Sos4 "sos4", State0 "state0", State1 "state1",
+    Exec "exec_oid", Stepper "stepper_oid", PhaseIndex "phase_index", PhaseAdvance "phase_advance", Amp "amp", Swap "swap",
+    StartClock "start_clock", RunsTimer "run_timer", MsCnt "mscnt", NextOid "next_oid", Harm "harm", Mag "mag", Pha "pha",
+    Band "vband", Active "active", Dur "dur", PhaStart "pha_start", PhaDiff "pha_diff", MagStart "mag_start",
+    MagDiff "mag_diff", Duration "duration", Speed "v", HalfAccel "ha", Anew "reanchor", Overflow "overflow",
+    Snap "snapmax", Jump "jumpmax",
 }
 
 /// How many parts something has at most.
-const MOST: usize = 9;
+const MOST: usize = 14;
 
 /// What can be said, and heard.
 macro_rules! lists {
@@ -123,6 +128,10 @@ lists! {
     Letters "display_dma_aa", MoreLetters "display_dma_aa_data",
     ConfigKnob "config_buttons", KnobPin "buttons_add", Knob "buttons_query", KnobHeard "buttons_ack",
     ConfigHeadShakes "config_indx_head_accel", HeadShakes "query_indx_head_accel",
+    ConfigPhase "config_phase_exec", ConfigPhaseDma "config_phase_dma", PhaseStart "phase_exec_start",
+    PhaseStop "phase_exec_stop", PhaseGoesBy "phase_exec_analytic", PhaseChain "phase_exec_chain",
+    PhaseEven "phase_exec_set_corr", PhaseBand "phase_exec_blend", PhaseSweep "phase_exec_sweep",
+    PhaseSlack "phase_exec_cs_slack", PhaseGo "phase_exec_seg", PhaseAsk "phase_exec_seg_query",
 }
 
 lists! {
@@ -139,6 +148,7 @@ lists! {
     BesideMore "indx_head_aux_data",
     Knob "buttons_state",
     Counted "sensor_bulk_status", Pushed "trigger_analog_state",
+    PhaseIs "phase_exec_seg_state",
 }
 
 /// How one of them is written.

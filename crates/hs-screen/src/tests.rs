@@ -579,6 +579,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             Trouble::Uneven,
             Trouble::Macro,
             Trouble::NoShake,
+            Trouble::Useless,
         ] {
             for shape in [Shape::Square, Shape::Belt(200.0)] {
                 let mut s = self::stage(name);

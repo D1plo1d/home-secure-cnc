@@ -1699,7 +1699,7 @@ impl<F: Files> Shop<F> {
         if drive.command(Command::Shaped(what.axis, found)).is_ok()
             && let Some(found) = found
         {
-            station.macros.keep_found(what.along, &found);
+            station.macros.keep_found(&what, &found);
             self.changed();
         }
     }

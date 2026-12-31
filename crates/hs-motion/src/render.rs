@@ -390,7 +390,12 @@ pub struct Renderer {
     idle: u32,
     faults: Faults,
     mark: u32,
+    fine: Fine,
 }
+
+/// Where the first two motors are in the middle and at the end of what was rendered last: steps so far, and the part of
+/// one that they still have to go, 2^-24 of one at a time.
+pub type Fine = [[i64; 2]; 2];
 
 impl Renderer {
     /// A renderer for a machine at rest at `position`, in millimetres. `None`
@@ -507,6 +512,7 @@ impl Renderer {
             idle: u32::MAX,
             faults: Faults::default(),
             mark: 0,
+            fine: [[0; 2]; 2],
         };
         renderer.extruder.set_window(renderer.pressure_smooth);
         renderer.reset(position);
@@ -797,6 +803,11 @@ impl Renderer {
         [0, 1, 2, 3].map(|i| self.steppers[i].count())
     }
 
+    /// See [`Fine`].
+    pub fn fine(&self) -> Fine {
+        self.fine
+    }
+
     /// How many steps each motor still has to go to where it is meant to be.
     pub fn owes(&self) -> [f32; AXES] {
         [0, 1, 2, 3].map(|i| self.steppers[i].owes())
@@ -867,8 +878,15 @@ impl Renderer {
         mut next: impl FnMut() -> (Option<Segment>, Option<Along>),
     ) {
         let (samples, rest) = out.as_chunks_mut::<SLOTS_PER_SAMPLE>();
-        for out in samples {
+        let half = samples.len() / 2;
+        for (i, out) in samples.iter_mut().enumerate() {
             self.sample(out, &mut next);
+            if i + 1 == half {
+                self.fine = [0, 1].map(|motor| [self.steppers[motor].fine(); 2]);
+            }
+        }
+        for (motor, [_, end]) in self.fine.iter_mut().enumerate() {
+            *end = self.steppers[motor].fine();
         }
         let count = if self.lights { E } else { AXES };
         let more = self.more.iter().flatten().map(|(stepper, _)| stepper);

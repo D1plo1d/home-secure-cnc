@@ -28,6 +28,7 @@ mod beam;
 mod delta;
 mod engine;
 mod filter;
+mod glide;
 mod kinds;
 mod mesh;
 mod own;
@@ -42,12 +43,13 @@ mod sweep;
 pub use beam::BeamConfig;
 pub use delta::{Delta, Narrows, Round};
 pub use engine::{Engine, EngineConfig};
+pub use glide::Glide;
 pub use kinds::{Elbows, Pair, Share, Swing};
 pub use mesh::{Bed, Crooked, Curve, FOLLOWED, MEASURED, Mesh, WIDEST};
 pub use own::{Along, AxisLimits, Motors, Owns, Plans};
 pub use plan::{Beam, FASTEST, Limits, Move, Pace, Planner, Refused};
 pub use render::{
-    Faults, Goes, Kinematics, LINES, Line, MachineConfig, Renderer, moves_everywhere,
+    Faults, Fine, Goes, Kinematics, LINES, Line, MachineConfig, Renderer, moves_everywhere,
 };
 #[cfg(feature = "lent")]
 pub use room::Space;

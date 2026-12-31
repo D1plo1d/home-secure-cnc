@@ -23,6 +23,7 @@ globalThis.hsMacros = (() => {
     }
     // An accelerometer can find that out.
     if (/^\[resonance_tester\]/m.test(settings)) all.push({ name: "SHAPER_CALIBRATE", says: "Find out how the head shakes", takes: [["AXIS", ""]] });
+    if (/^\[phase_stepping\]/m.test(settings) && !all.some((one) => one.name === "TUNE_MOTORS")) all.push({ name: "PHASE_STEPPING_CALIBRATE", says: "Find out how uneven the motors of X and Y are", takes: [["AXIS", ""]] });
     return all;
   }
   /** `LOAD_FILAMENT` as a person would write it. */

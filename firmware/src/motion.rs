@@ -1238,6 +1238,7 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
                 hall: None,
                 rounds: None,
                 crash: None,
+                phased: None,
             };
             if let Some(boards) = &mut boards {
                 boards.look(micros(), (closes, &closes_more), probe_is_z, &mut inputs);
@@ -1245,16 +1246,21 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
                 inputs.jumped = boards.jumped(micros());
                 inputs.rounds = boards.rounds(controller.rounds());
                 inputs.crash = boards.crash(micros());
+                inputs.phased = boards.is_phased();
             }
             controller.render(&mut words, inputs);
             if let Some(boards) = &mut boards {
+                let (fine, steps) = controller.fine();
                 let moves = Moves {
+                    fine,
+                    steps,
                     driven: controller.driven(),
                     counts: controller.counts(),
                     lights: controller.lights(),
                     limp: controller.limp(),
                 };
                 let when = plays + 1000 * u64::from(controller.is_ahead());
+                boards.set_phase(controller.phased());
                 boards.play(micros(), when, &words, moves);
             }
             plays += CHUNK as u64;

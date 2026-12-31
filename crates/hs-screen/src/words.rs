@@ -281,6 +281,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::Askew => "the motors that lift it could not put it straight",
         Trouble::Macro => "a macro went wrong",
         Trouble::NoShake => "the accelerometer says nothing",
+        Trouble::Useless => "nothing evens this motor out",
         Trouble::Itself => "the printer gave it up",
         Trouble::Nozzle => "the nozzle came off",
     }

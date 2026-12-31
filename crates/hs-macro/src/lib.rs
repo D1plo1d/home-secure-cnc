@@ -258,7 +258,7 @@ fn is_said(line: &str) -> bool {
 
 /// Whether nothing goes on until what a line says is done: only then is what comes next said.
 fn blocks(line: &str) -> bool {
-    const BLOCK: [&str; 20] = [
+    const BLOCK: [&str; 21] = [
         "ASK_BOARD",
         "PROBE_READY",
         "G28",
@@ -276,6 +276,7 @@ fn blocks(line: &str) -> bool {
         "QUAD_GANTRY_LEVEL",
         "PID_CALIBRATE",
         "SHAPER_CALIBRATE",
+        "PHASE_STEPPING_CALIBRATE",
         "Z_OFFSET_CALIBRATION",
         "HEAR_COIL",
         "TELL_TAP",
@@ -745,6 +746,7 @@ impl Macros {
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),
+            "PHASE_STEPPING" => self.use_phase(line, stands)?,
             "CHOOSE_HOTEND" => self.choose_hotend(&told(line, "NAME")?)?,
             "FSENSOR_READ" => match stands.hall {
                 Some(now) => self.says.say(&format!("filament sensor: {now}")),

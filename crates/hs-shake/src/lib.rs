@@ -17,12 +17,13 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod even;
 mod waves;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::f32::consts::{PI, SQRT_2};
-use hs_cnc::{Rang, Rings, Shaken, Shaking, Shaped};
+use hs_cnc::{Passed, Rang, Rings, Shaken, Shaking, Shaped};
 use hs_motion::Shaper;
 use libm::{cosf, expf, sinf, sqrtf};
 use waves::{WINDOW, Waves};
@@ -103,6 +104,9 @@ pub struct Finder {
     /// Nothing was measured at one of them.
     failed: bool,
     search: Option<Search>,
+    /// The same for what evens motors out.
+    evener: even::Evener,
+    passed: Option<(Shaking, Option<Passed>)>,
 }
 
 /// How many frequencies there are to try.
@@ -276,11 +280,14 @@ impl Finder {
 
     /// Whether [`Self::work`] has something to do.
     pub fn is_busy(&self) -> bool {
-        self.search.is_some()
+        self.search.is_some() || self.passed.is_some()
     }
 
     /// Takes what there was next.
     pub fn hear(&mut self, shaken: &Shaken) {
+        if self.evens(shaken) {
+            return;
+        }
         match shaken {
             Shaken::Begins(how) => {
                 if how.is_first {
@@ -315,6 +322,28 @@ impl Finder {
     }
 
     /// How it shook at the place that is over now, if there is enough to say so.
+    /// Whether it was about a [`Pass`](hs_cnc::Pass).
+    fn evens(&mut self, shaken: &Shaken) -> bool {
+        match (*shaken, self.how) {
+            (Shaken::Begins(how), _) => {
+                let Some((pass, tune)) = how.pass else {
+                    return false;
+                };
+                self.how = Some(how);
+                self.evener.begins(pass, tune);
+                return true;
+            }
+            (_, Some(Shaking { pass: None, .. }) | None) | (Shaken::Tape(..), _) => return false,
+            (Shaken::Sample(sample), _) => self.evener.hears(Some(sample)),
+            (Shaken::Skips, _) => self.evener.hears(None),
+            (Shaken::Ends(_), _) => {
+                let how = self.how.take();
+                self.passed = how.map(|how| (how, self.evener.ends()));
+            }
+        }
+        true
+    }
+
     fn place(&self, hertz: f32) -> Option<Place> {
         let (how, waves) = (self.how?, self.waves.as_ref()?);
         let apart = hertz / WINDOW as f32;
@@ -402,6 +431,9 @@ impl Finder {
     /// Goes on with it. Once that is done, says what was shaken, and what has come of it, if
     /// anything was measured.
     pub fn work(&mut self) -> Option<(Shaking, Option<Rang>)> {
+        if let Some((how, passed)) = self.passed.take() {
+            return Some((how, passed.map(Rang::Passed)));
+        }
         let how = self.how?;
         if !how.finds {
             self.search.take()?;

@@ -1040,7 +1040,7 @@ impl<const N: usize> Machine<N> {
             if let Some((what, found)) = self.finder.work() {
                 let done = self.controller.command(Command::Shaped(what.axis, found));
                 if let (Ok(()), Some(found)) = (done, found) {
-                    self.macros.keep_found(what.along, &found);
+                    self.macros.keep_found(&what, &found);
                 }
             }
         }
@@ -1158,6 +1158,7 @@ impl<const N: usize> Machine<N> {
             inputs.jumped = boards.boards.jumped(now);
             inputs.rounds = boards.boards.rounds(self.controller.rounds());
             inputs.crash = boards.boards.crash(now);
+            inputs.phased = boards.boards.is_phased();
             if let Some(got) = boards.boards.want(self.controller.question()) {
                 self.controller.gets(got);
             }
@@ -1309,7 +1310,11 @@ impl<const N: usize> Machine<N> {
         self.controller.render(&mut words, inputs);
         let arms = self.controller.arms();
         if let Some(boards) = &mut self.boards {
+            let (fine, steps) = self.controller.fine();
+            boards.boards.set_phase(self.controller.phased());
             let moves = Moves {
+                fine,
+                steps,
                 driven: self.controller.driven(),
                 counts: self.controller.counts(),
                 lights: self.controller.lights(),
@@ -1328,14 +1333,33 @@ impl<const N: usize> Machine<N> {
         }
         self.motors.driven = driven;
         self.play(&words, lights);
-        for (us, motor, forwards) in self.boards.iter().flat_map(|boards| &boards.took) {
-            self.motors.step(*motor, *us, *forwards);
-        }
+        self.go_by_boards(0..1000);
         self.ms += 1;
         let at = self.position();
         if let Some(path) = &mut self.path {
             path.push(at);
         }
+    }
+
+    /// Has the motors on boards do what they did in these microseconds of the last millisecond, unless they have.
+    fn go_by_boards(&mut self, when: std::ops::Range<u32>) {
+        let Some(boards) = &mut self.boards else {
+            return;
+        };
+        boards.took.retain(|(us, motor, forwards)| {
+            let now = when.contains(us);
+            if now {
+                self.motors.step(*motor, *us, *forwards);
+            }
+            !now
+        });
+        boards.went.retain(|(us, motor, round, by)| {
+            let now = when.contains(us);
+            if now && *motor < 2 {
+                self.motors.goes(*motor, *round, *by);
+            }
+            !now
+        });
     }
 
     /// Has the motors and the laser do what a millisecond of pulses says. Those of the
@@ -1348,8 +1372,10 @@ impl<const N: usize> Machine<N> {
             let Some(mut rings) = self.rings.take() else {
                 return self.motors.feed(words);
             };
-            for words in words.chunks(RINGS_US) {
+            for (i, words) in words.chunks(RINGS_US).enumerate() {
                 self.motors.feed(words);
+                let from = (i * RINGS_US) as u32;
+                self.go_by_boards(from..from + RINGS_US as u32);
                 rings.go(self.position());
             }
             if let Some(boards) = &mut self.boards {

@@ -102,7 +102,7 @@ jobs:
       - name: Build the board that it hangs on
         run: tools/own-board/build.sh 44d8f69fd87a1b4a703597bbd5113666ba4d93fb target/own-board/hyiger https://github.com/hyiger/coreone-indx-klipper
       - name: Nozzles are changed, measured and found, and spools are read
-        run: OWN_BOARD="$PWD/target/own-board/hyiger" cargo test --release --locked -p motion-sim --test indx --test tools --test precise --test tag
+        run: OWN_BOARD="$PWD/target/own-board/hyiger" cargo test --release --locked -p motion-sim --test indx --test tools --test precise --test tag --test phase
       - name: The printer's own display is drawn
         run: OWN_BOARD="$PWD/target/own-board/hyiger" cargo test --release --locked -p hs-screen --test front
 

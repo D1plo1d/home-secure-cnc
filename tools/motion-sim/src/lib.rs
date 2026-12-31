@@ -97,6 +97,13 @@ pub struct Printer {
     pub rows: Option<Rows>,
     /// Slots since it was switched on.
     slots: u64,
+    /// How far each of the first two motors is besides, in steps, if it goes by currents or has.
+    pub fine: [f64; 2],
+    /// Where in a round of its magnets each of them is, from 0 to 1, and whether it goes on forwards, if it goes by currents.
+    pub round: [Option<(f64, bool)>; 2],
+    /// By how much each is off for each wave in such a round, in 1024ths of it, and where in one that begins, in the same:
+    /// for when it goes forwards, and backwards.
+    pub uneven: [[[[f64; 2]; 4]; 2]; 2],
     /// Every step that a motor has taken, if somebody wants to know: when, in slots, which
     /// motor, and whether forwards.
     pub taken: Option<Vec<(u64, u8, bool)>>,
@@ -118,6 +125,9 @@ impl Printer {
             closest: u32::MAX,
             hung: [0.0; 3],
             slots: 0,
+            fine: [0.0; 2],
+            round: [None; 2],
+            uneven: [[[[0.0; 2]; 4]; 2]; 2],
             taken: None,
         }
     }
@@ -128,7 +138,30 @@ impl Printer {
     }
 
     fn motor(&self, i: usize) -> f64 {
-        self.steps[i] as f64 / f64::from(self.machine.steppers[i].steps_per_mm)
+        let steps = self.steps[i] as f64 + self.fine.get(i).map_or(0.0, |fine| fine + self.off(i));
+        steps / f64::from(self.machine.steppers[i].steps_per_mm)
+    }
+
+    /// By how many steps a motor that goes by currents is not where it should be, as it is uneven.
+    fn off(&self, i: usize) -> f64 {
+        let Some((at, forwards)) = self.round[i] else {
+            return 0.0;
+        };
+        let all = self.uneven[i][usize::from(!forwards)].iter().zip(1..);
+        let off = |([much, from], wave): (&[f64; 2], i32)| {
+            much * (std::f64::consts::TAU * (f64::from(wave) * at + from / 1024.0)).sin()
+        };
+        // A round is 64 steps, if there are sixteen in a whole one.
+        all.map(off).sum::<f64>() / 16.0
+    }
+
+    /// A motor that goes by currents is there in its round now, or it goes by steps again. It went by `by` steps for that.
+    pub fn goes(&mut self, motor: u8, round: Option<f64>, by: f64) {
+        let i = usize::from(motor);
+        self.fine[i] += by;
+        let before = self.round[i].is_none_or(|(_, forwards)| forwards);
+        let forwards = if by == 0.0 { before } else { by > 0.0 };
+        self.round[i] = round.map(|at| (at, forwards));
     }
 
     /// Where the first three motors are, for a delta and its like: how high its carriages are.

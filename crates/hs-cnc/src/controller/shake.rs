@@ -63,6 +63,9 @@ impl<const N: usize> Controller<N> {
 
     /// See [`Status::shakes`](super::Status::shakes).
     pub(super) fn shaken_at(&self) -> Option<(u8, f32)> {
+        if let Some(motor) = self.evens_out() {
+            return Some((motor, 0.0));
+        }
         let shaking = self.shaking?;
         let hertz = self.engine.shakes().map_or(0.0, |(hertz, _)| hertz);
         let along = shaking.plan.along[shaking.axis].unwrap_or_default();
@@ -91,7 +94,9 @@ impl<const N: usize> Controller<N> {
     /// What is to be measured now, by an accelerometer on one of the machine's boards. It says in
     /// [`Inputs::shakes`](super::Inputs::shakes) whether it is.
     pub fn shakes(&self) -> Option<Shaking> {
-        let now = self.shaking?;
+        let Some(now) = self.shaking else {
+            return self.listens_to();
+        };
         let plan = &now.plan;
         let along = plan.along[now.axis]?;
         let is_last_chip = self.chip_after(plan, now.axis, Some(now.chip)).is_none();
@@ -114,6 +119,7 @@ impl<const N: usize> Controller<N> {
                 }
             },
             is_named: plan.chips != 0 || self.chip_after(plan, now.axis, first_chip).is_some(),
+            pass: None,
         })
     }
 
@@ -222,6 +228,9 @@ impl<const N: usize> Controller<N> {
 
     /// What there was to be found out about a way has been.
     pub(super) fn shaped(&mut self, axis: u8, found: Option<Rang>) -> Result<(), Refusal> {
+        if self.is_evening() {
+            return self.evened(found);
+        }
         let waits = |now: &Shaky| {
             matches!(now.step, Step::End | Step::Find) && now.axis == usize::from(axis)
         };
@@ -251,6 +260,7 @@ impl<const N: usize> Controller<N> {
                 self.tell(Told::Shaped(which as u8, shaped));
             }
             Some(Rang::Rings(rings)) => self.tell(Told::Rings(along, rings)),
+            Some(Rang::Passed(_)) => {}
         }
         if now.axis == 0 && now.plan.along[1].is_some() {
             now.chip = self.chip_after(&now.plan, 1, None).unwrap_or(0);

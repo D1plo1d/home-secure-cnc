@@ -65,6 +65,7 @@ impl Bench {
             effector: None,
             front: None,
             crash: false,
+            phase: false,
             cell: None,
             balances: Vec::new(),
             pots: Vec::new(),
@@ -104,6 +105,8 @@ impl Bench {
             counts: true,
             lights: false,
             limp: 0,
+            fine: [[0; 2]; 2],
+            steps: [0; 2],
         };
         self.boards.play(now, now + 11_000, words, moves);
         self.boards.tend(now, false, None, hs_cnc::Heeds::default());

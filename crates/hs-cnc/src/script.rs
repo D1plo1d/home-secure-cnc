@@ -131,7 +131,7 @@ impl Names {
         };
         names.omega = has("palette2]");
         names.overrides = has("homing_override]");
-        let own: [(bool, &[&str]); 34] = [
+        let own: [(bool, &[&str]); 35] = [
             // What people are to see.
             (
                 true,
@@ -223,6 +223,8 @@ impl Names {
                     "SHAPER_CALIBRATE",
                 ],
             ),
+            // Whether it is used belongs to the settings.
+            (has("phase_stepping]"), &["PHASE_STEPPING"]),
             // What somebody has a hand in.
             (
                 true,
@@ -452,6 +454,8 @@ pub struct Stands {
     pub felt: bool,
     /// Motors that somebody has switched off by themselves: [`Controller::limp`](crate::Controller::limp).
     pub limp: u16,
+    /// Whether `[phase_stepping]` is used. Nothing if there is no such thing, or no board can do it.
+    pub phased: Option<bool>,
     /// `[z_thermal_adjust]`: how warm the frame is, and was when Z homed, by how much the head
     /// goes higher for that, and whether it does so.
     pub swells: ([f32; 3], bool),
@@ -536,6 +540,7 @@ impl Stands {
             pressed_too: 0,
             felt: false,
             limp: 0,
+            phased: None,
             feels: u8::MAX,
             unwatched: 0,
             thick: Thickness::default(),
