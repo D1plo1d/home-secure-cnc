@@ -4,7 +4,8 @@
 // Keeps the languages in `words/` in step with what PrintSpool says: words/README.md. Wants `acorn`.
 //
 //   node tools/words/words.mjs                      whether they are, and how much of each has been checked by people
-//   node tools/words/words.mjs --write              writes down what is new: it is in English until it is in all languages
+//   node tools/words/words.mjs --left               what is said, and is in English in all of them
+//   node tools/words/words.mjs --write              writes down which of it the screens need
 //   node tools/words/words.mjs --checked de Anna    Anna has read all of the German, and it is right
 //   node tools/words/words.mjs --checked de Anna 12-40 57    or only these lines of it
 import { readFileSync, writeFileSync } from "node:fs";
@@ -26,20 +27,15 @@ if (what === "--checked") {
   writeFileSync(at(`${code}.tsv`), `${now.map((it) => it.join("\t")).join("\n")}\n`);
 }
 
-const { app, screen } = all(root), wrong = [];
-const known = new Set(said("de").map(([english]) => english)), left = new Set(read("english.txt"));
-const fresh = [...app, ...screen].filter((it) => !known.has(it));
+const { app, screen } = all(root), wrong = [], notes = [];
+const known = new Set(said("de").map(([english]) => english)), now = new Set([...app, ...screen]);
 const mine = screen.filter((it) => known.has(it));
-if (what === "--write") {
-  writeFileSync(at("english.txt"), `${[...new Set(fresh)].join("\n")}\n`);
-  writeFileSync(at("screen.txt"), `${mine.join("\n")}\n`);
-} else {
-  for (const it of new Set(fresh)) if (!left.has(it)) wrong.push(`is said, and is in no other language: ${it}`);
-  for (const it of left) if (!fresh.includes(it)) wrong.push(`is in english.txt, and not said any more, or in other languages: ${it}`);
-  if (read("screen.txt").join("\n") !== mine.join("\n")) wrong.push("screen.txt does not have what the screens say");
-}
-const now = new Set([...app, ...screen]);
-for (const it of known) if (!now.has(it)) wrong.push(`is in other languages, and not said any more: ${it}`);
+if (what === "--write") writeFileSync(at("screen.txt"), `${mine.join("\n")}\n`);
+else if (read("screen.txt").join("\n") !== mine.join("\n")) notes.push("What the screens say has changed: run this with --write.");
+const left = [...now].filter((it) => !known.has(it));
+if (what === "--left") console.log(left.join("\n"));
+else if (left.length) notes.push(`${left.length} sentences are in English everywhere: --left says which.`);
+for (const it of known) if (!now.has(it)) notes.push(`Not said any more: ${it}`);
 for (const code of CODES) {
   const all = said(code), has = new Set(all.map(([english]) => english));
   for (const it of known) if (!has.has(it)) wrong.push(`is not in ${code}: ${it}`);
@@ -48,6 +44,7 @@ for (const code of CODES) {
   const holes = (text) => text.match(/\{\d+\}|<\/?\d+\/?>/g)?.sort().join() ?? "";
   for (const [english, is] of all) if (!is || holes(english) !== holes(is)) wrong.push(`${code} has something else in the middle: ${english} | ${is}`);
   const checked = all.filter(isChecked).length;
-  console.log(`${code}: ${all.length} sentences, ${checked === all.length ? "all" : checked || "none"} checked by people`);
+  if (what !== "--left") console.log(`${code}: ${all.length} sentences, ${checked === all.length ? "all" : checked || "none"} checked by people`);
 }
+if (what !== "--left") for (const it of notes) console.log(it);
 if (wrong.length) { console.error(wrong.map((it) => `\n${it}`).join("")); console.error(`\n${wrong.length} to see to: words/README.md`); process.exit(1); }

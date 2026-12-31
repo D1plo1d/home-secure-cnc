@@ -1482,6 +1482,17 @@ angle_transfer(uint8_t len, uint8_t *data)
         uint8_t crc[] = { told[0], told[1], data[2], data[3] };
         data[4] = 0xf0;
         data[5] = ~angle_crc(0xff, 0x1d, crc, 4);
+    } else if (angle.kind == TLE5012B && len == 10 && told[0] == 0x84 && told[1] == 0x23) {
+        // As it was when it was last let go of: how far, how fast, and how often it has measured.
+        static uint8_t times;
+        data[2] = 0x80 | is >> 9;
+        data[3] = is >> 1;
+        data[4] = data[5] = 0;
+        data[6] = (++times & 0x3f) << 1;
+        data[7] = 0;
+        data[8] = 0xf0;
+        uint8_t crc[] = { told[0], told[1], data[2], data[3], data[4], data[5], data[6], data[7] };
+        data[9] = ~angle_crc(0xff, 0x1d, crc, 8);
     }
     angle.asked[0] = told[0];
     angle.asked[1] = told[1];

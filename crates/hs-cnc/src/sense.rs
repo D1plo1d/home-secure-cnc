@@ -89,6 +89,10 @@ impl Combined {
             (sum, count) = (sum + is, count + 1.0);
             Some(())
         })?;
+        if sum.is_nan() {
+            // One of them has not said anything yet.
+            return Some(sum);
+        }
         (count > 0.0 && most - least <= self.apart).then_some(match self.takes {
             Takes::Least => least,
             Takes::Most => most,

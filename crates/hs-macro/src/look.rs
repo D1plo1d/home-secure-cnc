@@ -24,7 +24,7 @@ const FALLS: f64 = 9806.65;
 /// What there is to be looked at.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Known {
-    shakers: Vec<Shaker>,
+    pub(crate) shakers: Vec<Shaker>,
     /// What says how much motors get, and what all of that is called.
     pots: Vec<(String, f64)>,
     /// The sections with a sensor that is a resistor or the like, which this one is made out by, and buttons that
@@ -36,12 +36,12 @@ pub(crate) struct Known {
 
 /// An accelerometer.
 #[derive(Clone, Debug)]
-struct Shaker {
-    section: String,
+pub(crate) struct Shaker {
+    pub(crate) section: String,
     /// Which axes `[resonance_tester]` has it for.
     axes: String,
     /// What it says of X, Y and Z, and how much one of its steps is, in mm/s².
-    map: [(usize, f64); 3],
+    pub(crate) map: [(usize, f64); 3],
 }
 
 /// `DUMP_TMC`, one register after the other.
@@ -246,6 +246,11 @@ impl Macros {
                 let which = self.shaker(line)?;
                 self.asks(Want::Shakes(which as u8, 1.0), Asks::Shakes(which, None));
             }
+            "ACCELEROMETER_MEASURE" => {
+                let which = self.shaker(line)?;
+                let section = self.known.shakers[which].section.clone();
+                self.records(which as u8, &section, line)?;
+            }
             "ACCELEROMETER_DEBUG_READ" => {
                 let which = self.shaker(line)? as u8;
                 let register = whole(line, "REG", 127)? as u8;
@@ -327,13 +332,7 @@ impl Macros {
             }
             add("CHIPS", &format!("{all}"));
         }
-        let is_name = |name: &str| {
-            let all = name.chars().filter(|c| !matches!(c, '-' | '_'));
-            !name.is_empty() && { all }.all(char::is_alphanumeric)
-        };
-        if told(line, "NAME").is_ok_and(|name| !is_name(&name)) {
-            return fail("Invalid NAME parameter");
-        }
+        let mut asked = false;
         if tests {
             add("TEST", "1");
             if let Ok(point) = told(line, "POINT") {
@@ -350,9 +349,7 @@ impl Macros {
             for output in output.to_lowercase().split(',') {
                 match output {
                     "resonances" => {}
-                    "raw_data" => {
-                        return fail("There is no place for raw_data here, only resonances");
-                    }
+                    "raw_data" => asked = true,
                     _ => {
                         return fail(format!(
                             "Unsupported output '{output}', only 'resonances' and 'raw_data' are supported"
@@ -361,6 +358,8 @@ impl Macros {
                 }
             }
         }
+        self.tapes_test(line, asked)?;
+        add("RECORD", "1");
         for key in [
             "FREQ_START",
             "FREQ_END",

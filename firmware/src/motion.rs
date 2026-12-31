@@ -15,12 +15,13 @@
 use alloc::boxed::Box;
 
 use esp_hal::Blocking;
+use esp_hal::delay::Delay;
 use esp_hal::analog::adc::{Adc, AdcConfig, AdcPin, Attenuation, FULL_SCALE, ZERO_DIFF_CODE};
 use esp_hal::canfd::{self, CanFd, StandardId};
 use esp_hal::dma::DmaTxStreamBuf;
 use esp_hal::dma_tx_stream_buffer;
 use esp_hal::gpio::{
-    AnyPin, Flex, Input, InputConfig, Level, Output, OutputConfig, OutputSignal, Pull, interconnect,
+    AnyPin, DriveMode, Flex, Input, InputConfig, Level, Output, OutputConfig, OutputSignal, Pull, interconnect,
 };
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080, I8080Transfer};
@@ -40,7 +41,7 @@ use hs_cnc::{
     BUTTONS, CHIP, Controller, Driven, FEELERS, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS,
     MORE_SWITCHES, Motor, NOTES, Notes, Ohms, Outputs, PinSays, Profile, Refusal, Rule, SENSE_PINS,
     SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor,
-    What,
+    What, Wires as Sensing,
 };
 use hs_motion::{Along, FOLLOWED, Motors, Owns, Plans, SLOT_HZ};
 use static_cell::{ConstStaticCell, StaticCell};
@@ -497,6 +498,81 @@ impl Sensors {
     }
 }
 
+/// The sensors that say over one wire how warm it is.
+struct Warmth {
+    wires: Sensing,
+    /// When something was done with one of them last.
+    since: Instant,
+}
+
+impl Warmth {
+    /// Has those pins be theirs: low is pulled, and high is let go of, with a resistor to the supply.
+    fn new(wires: Sensing, spare: &mut Spare<'_>) -> Self {
+        for (at, number) in SPARE_PINS.iter().enumerate() {
+            if wires.pins() >> number & 1 == 0 {
+                continue;
+            }
+            spare.with(at, |pin| {
+                let open = OutputConfig::default().with_drive_mode(DriveMode::OpenDrain);
+                pin.apply_output_config(&open.with_pull(Pull::Up));
+                pin.set_high();
+                pin.set_input_enable(true);
+                pin.set_output_enable(true);
+            });
+        }
+        Self {
+            wires,
+            since: Instant::now(),
+        }
+    }
+
+    /// Goes on by a bit, if it is time to. That takes 70 µs at the most.
+    fn tend(&mut self, spare: &mut Spare<'_>) {
+        const BIT: Duration = Duration::from_micros(1000);
+        let passed = self.since.elapsed();
+        if passed < BIT {
+            return;
+        }
+        self.since += passed;
+        let wait = |micros| Delay::new().delay_micros(micros);
+        self.wires.tend(passed.as_micros() as u32, |number, does| {
+            let mut says = false;
+            let Some(at) = SPARE_PINS.iter().position(|pin| *pin == number) else {
+                return says;
+            };
+            spare.with(at, |pin| {
+                // They go by when exactly it changes.
+                riscv::interrupt::free(|| match does {
+                    hs_cnc::Pull::Low => pin.set_low(),
+                    hs_cnc::Pull::Listen => {
+                        pin.set_high();
+                        wait(70);
+                        says = pin.is_low();
+                    }
+                    hs_cnc::Pull::Zero => {
+                        pin.set_low();
+                        wait(62);
+                        pin.set_high();
+                    }
+                    hs_cnc::Pull::One => {
+                        pin.set_low();
+                        wait(3);
+                        pin.set_high();
+                    }
+                    hs_cnc::Pull::Read => {
+                        pin.set_low();
+                        wait(2);
+                        pin.set_high();
+                        wait(9);
+                        says = pin.is_high();
+                    }
+                });
+            });
+            says
+        });
+    }
+}
+
 /// Everything that is switched on for a share of the time.
 struct Powers<'p> {
     /// The nozzle, the bed, the part's fan and the nozzle's own, with how each is shared out.
@@ -726,6 +802,7 @@ impl<'p> Spare<'p> {
                 for signal in SERVOS.into_iter().chain([TELLS_PIN, SHINES]) {
                     signal.disconnect_from(pin);
                 }
+                pin.apply_output_config(&OutputConfig::default());
                 pin.set_level(off);
                 pin.set_output_enable(!listens && !measures);
                 let pull = if listens { Pull::Up } else { Pull::None };
@@ -972,6 +1049,7 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
         wanted: Outputs::default(),
         since: Instant::now(),
     };
+    let mut warmth = Warmth::new(Sensing::default(), &mut powers.spare);
     let mut enable = Output::new(parts.enable, Level::High, OutputConfig::default());
     let input = |pin| Input::new(pin, InputConfig::default().with_pull(Pull::Up));
     let switches = parts.switches.map(input);
@@ -1232,7 +1310,14 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
             if let Some(got) = boards.want(controller.question()) {
                 controller.gets(got);
             }
-            shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
+            shakes = link.shaken(|has_room, tell| {
+                let says = boards.shake(now, controller.shakes(), &mut *tell);
+                // Until there is they keep it, and count what gets lost.
+                if has_room {
+                    boards.record(controller.tapes(), tell);
+                }
+                says
+            });
             controller.set_boards(boards.stands());
             controller.set_far(boards.far());
             if let Some((board, fault)) = boards.fault() {
@@ -1271,6 +1356,7 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
                         };
                         powers.spare.shine(ways.lights);
                         powers.spare.turn(ways.driven);
+                        warmth = Warmth::new(Sensing::new(settings.wires), &mut powers.spare);
                         // Boards that are wired as they were go on as they did.
                         link.boards(&mut boards);
                         controller.set_boards(match &boards {
@@ -1337,6 +1423,7 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
             next_look += step;
             let ms = started.elapsed().as_millis() as u32;
             let mut readings = sensors.read();
+            warmth.wires.read(&mut readings);
             if let Some(boards) = &boards {
                 boards.read(micros(), &mut readings);
                 for (sensor, air) in boards.airs() {
@@ -1383,6 +1470,7 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
             }
         }
         powers.tend();
+        warmth.tend(&mut powers.spare);
         if let Some(pin) = &mut pin {
             pin.tend(powers.wanted.pin_says);
         }

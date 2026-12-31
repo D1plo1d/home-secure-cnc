@@ -11,6 +11,7 @@
 use alloc::vec::Vec;
 
 use crate::words::Say;
+use hs_cnc::Taped;
 
 /// Samples that wait here for whoever calls every millisecond: more than come in ten.
 const WAIT: usize = 192;
@@ -48,6 +49,8 @@ enum Packs {
     High,
     /// Ten bits for each, and that some got lost before it, twice: as the head of an INDX has it.
     Ten,
+    /// When it was asked, and how far a motor has turned, or that this is not known.
+    Turns,
 }
 
 /// What there is to know of a kind.
@@ -64,7 +67,7 @@ struct Kind {
 use Next::{Ask, Four, Set, Wait, Who};
 
 /// In the order of [`hs_cnc::ACCELEROMETERS`].
-const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
+const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len() + 1] = [
     Kind {
         hertz: 3200.0,
         packs: Packs::Tight,
@@ -186,10 +189,63 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
         begins: &[Ask],
         ends: &[Ask],
     },
+    // What says how far a motor has turned. How it is to measure it is told before that.
+    Kind {
+        hertz: 2500.0,
+        packs: Packs::Turns,
+        ids: &[],
+        begins: &[Ask],
+        ends: &[Ask],
+    },
 ];
 
 /// Which of those is the one in the head of an INDX.
-pub(crate) const IN_HEAD: u8 = KINDS.len() as u8 - 1;
+pub(crate) const IN_HEAD: u8 = KINDS.len() as u8 - 2;
+/// And which is no accelerometer.
+pub(crate) const TURNS: u8 = KINDS.len() as u8 - 1;
+
+/// Something that is recorded: [`Taped`].
+#[derive(Clone, Debug)]
+struct Tape {
+    /// What has come, and how many got lost after that.
+    samples: Vec<Taped>,
+    lost: u16,
+    /// When the first message came and how many samples there were in it, when the last did, and how many there were
+    /// after the first.
+    first: Option<(u64, u32)>,
+    last: u64,
+    count: u32,
+}
+
+impl Tape {
+    fn put(&mut self, sample: Option<[i16; 3]>) {
+        let lost = self.lost;
+        let room = self.samples.capacity() - self.samples.len();
+        match sample {
+            Some(sample) if room > usize::from(lost > 0) => {
+                if lost > 0 {
+                    self.samples.push(Taped::Skips(lost));
+                    self.lost = 0;
+                }
+                self.samples.push(Taped::Sample(sample));
+            }
+            _ => self.lost = lost.saturating_add(1),
+        }
+    }
+
+    /// How many samples there were in a second, and when the first was.
+    fn ends(&self, usual: f32) -> Taped {
+        let (first, whole) = self.first.unwrap_or_default();
+        let time = self.last.saturating_sub(first) as f32 * 1e-6;
+        // Of a few nobody can tell.
+        let hertz = match self.count > 100 && time > 0.0 {
+            true => self.count as f32 / time,
+            false => usual,
+        };
+        let before = (whole as f32 / hertz * 1e6) as u64;
+        Taped::Ends(hertz, first.saturating_sub(before))
+    }
+}
 
 /// One of them.
 pub(crate) struct Shakes {
@@ -217,6 +273,9 @@ pub(crate) struct Shakes {
     /// When the first and the last came, and how many samples there were since the first.
     times: [u64; 2],
     count: u32,
+    /// How often it is asked, in seconds, if that is not for its kind to say.
+    every: Option<f32>,
+    tape: Option<Tape>,
 }
 
 impl Shakes {
@@ -235,6 +294,54 @@ impl Shakes {
             next: None,
             times: [0; 2],
             count: 0,
+            every: None,
+            tape: None,
+        }
+    }
+
+    /// The same, asked every so many seconds.
+    pub fn every(mut self, seconds: f32) -> Self {
+        self.every = Some(seconds);
+        self
+    }
+
+    /// Whether somebody wants to know what it says.
+    pub fn is_wanted(&self) -> bool {
+        self.wanted || self.tape.is_some()
+    }
+
+    /// Whether what it says is recorded.
+    pub fn is_recorded(&self) -> bool {
+        self.tape.is_some()
+    }
+
+    /// Records what it says, or does no more, and hands on what has come.
+    pub fn record(&mut self, on: bool, mut tell: impl FnMut(Taped)) {
+        if on && self.tape.is_none() {
+            if !self.wanted {
+                self.begin();
+            }
+            self.tape = Some(Tape {
+                samples: Vec::with_capacity(WAIT),
+                lost: 0,
+                first: None,
+                last: 0,
+                count: 0,
+            });
+            tell(Taped::Begins);
+        }
+        let usual = match self.every {
+            Some(every) => 1.0 / every,
+            None => self.is().hertz,
+        };
+        let Some(tape) = &mut self.tape else { return };
+        tape.samples.drain(..).for_each(&mut tell);
+        if !on {
+            if tape.lost > 0 {
+                tell(Taped::Skips(tape.lost));
+            }
+            tell(tape.ends(usual));
+            self.tape = None;
         }
     }
 
@@ -256,6 +363,7 @@ impl Shakes {
             3 => (Say::ConfigBmi, Say::Bmi),
             4 => (Say::ConfigMpu, Say::Mpu),
             IN_HEAD => (Say::ConfigHeadShakes, Say::HeadShakes),
+            TURNS => (Say::ConfigAngle, Say::Angle),
             _ => (Say::ConfigIcm, Say::Icm),
         }
     }
@@ -267,14 +375,14 @@ impl Shakes {
 
     /// How long the board waits until it asks again, in seconds.
     pub fn rests(&self) -> f32 {
-        4.0 / self.is().hertz
+        self.every.unwrap_or(4.0 / self.is().hertz)
     }
 
     /// Whether there is something to tell it.
     pub fn is_due(&self, now: u64) -> bool {
         match self.does {
             Some((_, _, from)) => now >= from,
-            None => self.is_on != self.wanted && !self.is_gone,
+            None => self.is_on != self.is_wanted() && !self.is_gone,
         }
     }
 
@@ -303,7 +411,7 @@ impl Shakes {
         if !self.is_due(now) {
             return None;
         }
-        let (on, at, _) = self.does.unwrap_or((self.wanted, 0, 0));
+        let (on, at, _) = self.does.unwrap_or((self.is_wanted(), 0, 0));
         let all = if on { self.is().begins } else { self.is().ends };
         let Some(next) = all.get(at) else {
             self.does = None;
@@ -341,6 +449,12 @@ impl Shakes {
     }
 
     fn put(&mut self, sample: Option<[i16; 3]>) {
+        if let Some(tape) = &mut self.tape {
+            tape.put(sample);
+        }
+        if !self.wanted {
+            return;
+        }
         if self.samples.len() + 1 < WAIT {
             self.samples.push(sample);
         } else if self.samples.len() < WAIT {
@@ -350,20 +464,21 @@ impl Shakes {
 
     /// Something has come from it.
     pub fn hear(&mut self, now: u64, sequence: u16, bytes: &[u8]) {
-        if !self.wanted || !self.is_on {
+        if !self.is_wanted() || !self.is_on {
             return;
         }
         let packs = self.is().packs;
         let size = match packs {
             Packs::Tight => 5,
             Packs::Ten => 4,
+            Packs::Turns => 3,
             Packs::Low | Packs::High => 6,
         };
         let samples = bytes.chunks_exact(size);
         // Whatever is not one was a fault on the wires between them. Those that are always all
         // the same say so if nothing is there at all.
         let is_one = |sample: &[u8]| packs != Packs::Tight || sample[4] & 0x80 == 0;
-        let is_same = |byte: u8| bytes.iter().all(|is| *is == byte);
+        let is_same = |byte: u8| packs != Packs::Turns && bytes.iter().all(|is| *is == byte);
         if !samples.clone().any(is_one) || packs != Packs::Tight && (is_same(0) || is_same(255)) {
             return;
         }
@@ -380,12 +495,29 @@ impl Shakes {
             }
         };
         (self.next, self.times[1]) = (Some(sequence.wrapping_add(1)), now);
+        if let Some(tape) = &mut self.tape {
+            let count = samples.len() as u32;
+            let lost = u32::from(missing.unwrap_or(0)) * count;
+            match tape.first {
+                None => tape.first = Some((now, count)),
+                Some(_) => tape.count += lost + count,
+            }
+            tape.last = now;
+            // The one that follows is the first of them.
+            tape.lost = tape
+                .lost
+                .saturating_add(lost.saturating_sub(1).min(u16::MAX.into()) as u16);
+        }
         if missing.is_some() {
             self.put(None);
         }
         for sample in samples.filter(|sample| is_one(sample)) {
             if packs == Packs::Ten && sample[3] & 0xc0 != 0 {
                 self.put(None);
+            }
+            if packs == Packs::Turns && sample[0] == 0xff {
+                self.put(None);
+                continue;
             }
             self.put(Some(match (packs, sample) {
                 (Packs::Tight, &[x, y, z, xz, yz]) => read(&[x, y, z, xz, yz]),
@@ -394,6 +526,7 @@ impl Shakes {
                     // The highest of ten bits is for less than nothing.
                     [0, 10, 20].map(|from| ((all >> from) as i16) << 6 >> 6)
                 }
+                (Packs::Turns, _) => [i16::from_le_bytes([sample[1], sample[2]]), 0, 0],
                 (Packs::Low, _) => {
                     [0, 2, 4].map(|at| i16::from_le_bytes([sample[at], sample[at + 1]]))
                 }
@@ -509,7 +642,7 @@ mod tests {
                 }
                 assert!(asks == 1 && shakes.is_on == wanted && !shakes.is_due(1 << 40));
             }
-            if kind == IN_HEAD {
+            if [IN_HEAD, TURNS].contains(&kind) {
                 continue;
             }
             // Another chip, or none, is never asked for samples.

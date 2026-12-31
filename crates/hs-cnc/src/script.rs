@@ -198,6 +198,7 @@ impl Names {
                 has("angle "),
                 &[
                     "ANGLE_CALIBRATE",
+                    "ANGLE_MEASURE",
                     "ANGLE_CHIP_CALIBRATE",
                     "ANGLE_DEBUG_READ",
                     "ANGLE_DEBUG_WRITE",
@@ -214,6 +215,7 @@ impl Names {
                 crate::shake::ACCELEROMETERS.into_iter().any(has),
                 &[
                     "ACCELEROMETER_QUERY",
+                    "ACCELEROMETER_MEASURE",
                     "ACCELEROMETER_DEBUG_READ",
                     "ACCELEROMETER_DEBUG_WRITE",
                     "MEASURE_AXES_NOISE",

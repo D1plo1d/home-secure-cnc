@@ -142,6 +142,7 @@ fn needs(what: &What) -> &'static str {
         | What::GetSlicer(_)
         | What::Rolls
         | What::Lapses
+        | What::Recordings
         | What::FetchLapse(_)
         | What::FetchFile(_)
         | What::Line(_)
@@ -165,6 +166,7 @@ fn needs(what: &What) -> &'static str {
         What::Command(_)
         | What::Clear(_)
         | What::Filament(_)
+        | What::ForgetRecording(_)
         | What::ForgetRoll(_)
         | What::RollLeft(_) => RUN,
         What::SetUp(_)

@@ -45,6 +45,8 @@ pub struct HeaterConfig {
     /// Instead of all that, something else sees to it that it gets as hot as it is told to:
     /// [`Outputs::bed`](crate::Outputs::bed). Here it is only watched.
     pub is_told: bool,
+    /// How often its sensor says something, in seconds, if that is less often than [`HEAT_STEP`].
+    pub every: f32,
     /// Over how long its readings are smoothed, in seconds: [`SMOOTH_TIME`].
     pub smooth_time: f32,
     /// How it is watched.
@@ -132,8 +134,8 @@ impl Tuner {
     }
 
     /// Takes a reading. Answers with what the heater is asked to be from now on, °C.
-    fn step(&mut self, temp: f32, target: f32) -> f32 {
-        self.time += HEAT_STEP;
+    fn step(&mut self, temp: f32, target: f32, passed: f32) -> f32 {
+        self.time += passed;
         let mut now = target;
         if self.heating && temp >= target {
             self.turn(false);
@@ -208,6 +210,11 @@ pub struct Heater {
     prev_temp: f32,
     prev_deriv: f32,
     prev_integ: f32,
+    /// How long ago it was worked out how much power it gets, and what that was.
+    since: f32,
+    power: f32,
+    /// What its sensor read last.
+    last: f32,
     /// Whether it is on, if it is only switched on and off.
     heating: bool,
 
@@ -239,6 +246,9 @@ impl Heater {
             prev_temp: 0.0,
             prev_deriv: 0.0,
             prev_integ: 0.0,
+            since: f32::MAX,
+            power: 0.0,
+            last: 0.0,
             heating: false,
             check_in: 0.0,
             last_target: 0.0,
@@ -361,10 +371,23 @@ impl Heater {
             self.smoothed = temp;
             self.prev_temp = temp;
         }
+        // A slow sensor says the same until there is something new, and what comes of that stays as well.
+        self.since += HEAT_STEP;
+        let is_new = self.since > self.config.every - 0.5 * HEAT_STEP || temp != self.last;
+        let every = self.config.every;
+        let passed = match every > HEAT_STEP {
+            true if self.since < 2.0 * every => self.since,
+            true => every,
+            false => HEAT_STEP,
+        };
         let power = match (&mut self.tuner, self.config.max_delta) {
+            _ if !is_new => match self.target > 0.0 {
+                true => self.power,
+                false => 0.0,
+            },
             _ if self.config.is_told => f32::from(u8::from(self.target > 0.0)),
             (Some(tuner), _) => {
-                self.target = tuner.step(temp, self.target);
+                self.target = tuner.step(temp, self.target, passed);
                 let power = if tuner.heating {
                     self.config.max_power
                 } else {
@@ -380,9 +403,13 @@ impl Heater {
                 power
             }
             (None, Some(delta)) => self.switch(temp, delta),
-            (None, None) => self.pid(temp),
+            (None, None) => self.pid(temp, passed),
         };
-        self.smoothed += (temp - self.smoothed) * (HEAT_STEP / self.config.smooth_time).min(1.0);
+        (self.power, self.last) = (power, temp);
+        if is_new {
+            self.smoothed += (temp - self.smoothed) * (passed / self.config.smooth_time).min(1.0);
+            self.since = 0.0;
+        }
         self.check_in -= HEAT_STEP;
         if self.check_in <= 0.0 {
             self.check_in += 1.0;
@@ -407,18 +434,18 @@ impl Heater {
         }
     }
 
-    fn pid(&mut self, temp: f32) -> f32 {
+    fn pid(&mut self, temp: f32, passed: f32) -> f32 {
         let config = &self.config;
         let [kp, ki, kd] =
             [config.pid_kp, config.pid_ki, config.pid_kd].map(|k| k / PID_PARAM_BASE);
         let (smooth, change) = (config.smooth_time, temp - self.prev_temp);
-        let deriv = match HEAT_STEP >= smooth {
-            true => change / HEAT_STEP,
-            false => (self.prev_deriv * (smooth - HEAT_STEP) + change) / smooth,
+        let deriv = match passed >= smooth {
+            true => change / passed,
+            false => (self.prev_deriv * (smooth - passed) + change) / smooth,
         };
         let error = self.target - temp;
         let most = if ki > 0.0 { config.max_power / ki } else { 0.0 };
-        let integ = (self.prev_integ + error * HEAT_STEP).clamp(0.0, most);
+        let integ = (self.prev_integ + error * passed).clamp(0.0, most);
         let wanted = kp * error + ki * integ - kd * deriv;
         let power = wanted.clamp(0.0, config.max_power);
         self.prev_temp = temp;
@@ -533,9 +560,54 @@ mod tests {
         pid_kd: 108.982,
         max_delta: None,
         is_told: false,
+        every: 0.0,
         smooth_time: SMOOTH_TIME,
         verify: Verify::NOZZLE,
     };
+
+    /// What Klipper's `ControlPID` makes of a reading every three seconds.
+    #[test]
+    fn a_slow_sensor_is_as_with_klipper() {
+        let mut heater = Heater::new(HeaterConfig {
+            pid_kp: 54.0,
+            pid_ki: 0.77,
+            pid_kd: 948.0,
+            every: 3.0,
+            ..NOZZLE
+        });
+        assert!(heater.set(60.0));
+        for (temp, wanted) in [
+            (22.0, 1.0),
+            (22.4, 1.0),
+            (25.1, 1.0),
+            (30.0, 0.55255),
+            (36.6, 0.0),
+            (43.2, 0.0),
+            (49.0, 0.0),
+            (53.7, 0.0),
+            (56.9, 0.0),
+            (58.8, 0.0),
+            (59.9, 0.0),
+            (60.4, 0.0),
+            (60.6, 0.0),
+            (60.6, 0.13927),
+            (60.4, 0.42584),
+            (60.1, 0.61239),
+            (59.8, 0.67773),
+            (59.7, 0.45378),
+        ] {
+            for i in 0..10 {
+                let power = heater.step(Some(temp)).unwrap();
+                assert!(
+                    (power - wanted).abs() < 2e-4,
+                    "{temp}, {i}: {power}, not {wanted}"
+                );
+            }
+            assert_eq!(heater.now(), temp);
+        }
+        assert!(heater.set(0.0));
+        assert_eq!(heater.step(Some(59.7)), Ok(0.0));
+    }
 
     #[test]
     fn may_only_be_switched_on_and_off() {

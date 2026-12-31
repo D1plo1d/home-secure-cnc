@@ -5,14 +5,15 @@
 //! would.
 
 use crate::board::Sim;
+use crate::one_wire::Sensor;
 use crate::rings::{RINGS_US, Rings};
 use crate::{Printer, printer_config};
 use hs_boards::Moves;
 use hs_cnc::{
     Answer, Block, CARRIAGES, Colour, Command, Controller, Driven, Extras, FanConfig,
-    FilamentSensor, HEATERS, HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs,
-    PinSays, Place, Probe, Profile, Reason, Refusal, Role, SENSORS, Settings, Shaken, State,
-    TICK_MS, Tools, Verify, What,
+    FilamentSensor, HEATERS, HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, OneWire,
+    Outputs, PinSays, Place, Probe, Profile, Pull, Reason, Refusal, Role, SENSORS, Settings,
+    Shaken, State, TICK_MS, Taped, Tools, Verify, WIRED, What, Wires,
 };
 use hs_macro::{Macros, While};
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
@@ -126,6 +127,7 @@ pub fn printer_profile() -> Profile {
                 pid_kd: 109.0,
                 max_delta: None,
                 is_told: false,
+                every: 0.0,
                 smooth_time: hs_cnc::SMOOTH_TIME,
                 verify: Verify::NOZZLE,
             }),
@@ -138,6 +140,7 @@ pub fn printer_profile() -> Profile {
                 pid_kd: 948.0,
                 max_delta: None,
                 is_told: false,
+                every: 0.0,
                 smooth_time: hs_cnc::SMOOTH_TIME,
                 verify: Verify::BED,
             }),
@@ -393,6 +396,9 @@ pub struct Machine<const N: usize = 128> {
     pub ends: [f64; 3],
     /// Its nozzle and bed, and what else has a sensor.
     pub blocks: [Block; HEATERS],
+    /// The sensors that say it over one wire, and what asks them: see [`Self::wire`].
+    pub wired: Vec<(u8, Sensor)>,
+    wires: Wires,
     /// What the lights in a chain have been told, and when, in milliseconds.
     pub colours: Vec<(u32, Colour)>,
     /// How many times [`TICK_MS`] it takes until they get the power that they are to have.
@@ -516,6 +522,8 @@ pub struct Machine<const N: usize = 128> {
     pub shaken: Vec<Shaken>,
     /// See `shaken`.
     pub is_shown_shaken: bool,
+    /// What was recorded, without that.
+    pub taped: Vec<(u8, Taped)>,
     finder: Finder,
     /// Milliseconds since it was switched on.
     pub ms: u32,
@@ -535,6 +543,13 @@ impl Machine {
 }
 
 impl<const N: usize> Machine<N> {
+    /// Has these sensors on its wires.
+    pub fn wire(&mut self, wires: [Option<OneWire>; WIRED]) {
+        let all = wires.iter().flatten();
+        self.wired = all.map(|one| (one.at, Sensor::new(one))).collect();
+        self.wires = Wires::new(wires);
+    }
+
     /// The same with room for any number of moves.
     pub fn with_room(profile: Profile, start: [f64; 3]) -> Self {
         Self {
@@ -556,6 +571,8 @@ impl<const N: usize> Machine<N> {
                 // A chamber, something that the bed warms, and what boards of its own have a sensor for.
                 _ => Block::new(0.6, 0.008),
             }),
+            wired: Vec::new(),
+            wires: Wires::default(),
             colours: Vec::new(),
             heat_late: 0,
             powers: VecDeque::new(),
@@ -615,6 +632,7 @@ impl<const N: usize> Machine<N> {
             rings: None,
             shaken: Vec::new(),
             is_shown_shaken: false,
+            taped: Vec::new(),
             finder: Finder::new(),
             ms: 0,
             path: None,
@@ -1010,7 +1028,12 @@ impl<const N: usize> Machine<N> {
             inputs.probe |= !pin;
         }
         if !self.is_shown_shaken {
-            self.shaken.drain(..).for_each(|it| self.finder.hear(&it));
+            for shaken in self.shaken.drain(..) {
+                match shaken {
+                    Shaken::Tape(which, taped) => self.taped.push((which, taped)),
+                    shaken => self.finder.hear(&shaken),
+                }
+            }
         }
         // On the chip that is the other core's, which takes a few seconds.
         for _ in 0..4 {
@@ -1146,6 +1169,9 @@ impl<const N: usize> Machine<N> {
             inputs.shakes = boards.boards.shake(now, shakes, |shaken| {
                 self.shaken.push(shaken);
             });
+            let tapes = self.controller.tapes();
+            let shaken = &mut self.shaken;
+            boards.boards.record(tapes, |taped| shaken.push(taped));
             self.controller.set_boards(boards.boards.stands());
             self.controller.set_far(boards.boards.far());
             if let Some((board, fault)) = boards.boards.fault() {
@@ -1159,6 +1185,19 @@ impl<const N: usize> Machine<N> {
             self.outputs = Outputs::default();
             boards.set(self.ms, &self.outputs, true);
         }
+        for (at, sensor) in &mut self.wired {
+            sensor.warm = self.blocks[usize::from(*at)].now;
+            sensor.waits();
+        }
+        self.wires.tend(1000, |pin, pull| {
+            let on = self
+                .wired
+                .iter_mut()
+                .filter(|(_, sensor)| sensor.pin == pin);
+            // All of them feel it, whoever says something.
+            let low = on.fold(false, |low, (_, sensor)| sensor.feels(pull) | low);
+            low == (pull == Pull::Listen)
+        });
         if self.ms.is_multiple_of(TICK_MS) {
             let [nozzle, bed] = self.outputs.heat;
             // What nothing heats the bed warms.
@@ -1197,6 +1236,7 @@ impl<const N: usize> Machine<N> {
                 let turns = boards.boards.turns(u64::from(self.ms) * 1000);
                 self.controller.set_turns(&turns);
             }
+            self.wires.read(&mut readings);
             let gauges = match &mut self.boards {
                 Some(boards) => {
                     boards.thick = self.thick;

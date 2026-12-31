@@ -176,6 +176,7 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |
 | `[thermistor name]`, `[adc_temperature name]` | a sensor of its own, as in Klipper, the second with up to six places |
+| `sensor_type: DS18B20` | on a pin of this board: [how to wire one](machine.md#a-ds18b20) |
 | `sensor_type: temperature_combined` | made of others: `sensor_list`, `combination_method`, `maximum_deviation`. Those cannot be made of others themselves |
 | `[homing_heaters]` | as in Klipper: these heaters are off while a motor looks for its switch, or a probe for the bed |
 | `[bed_screws]`, `[axis_twist_compensation]`, `[delta_calibrate]` | as in Klipper: [with a sheet of paper](machine.md#with-a-sheet-of-paper) |

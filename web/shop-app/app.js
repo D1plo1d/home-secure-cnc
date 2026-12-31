@@ -115,8 +115,10 @@ function sheetsIn(slicing = "") { const at = slicing.startsWith('{"sheets"') ? 0
 /** The two together, as a device keeps them. */
 const slicingWith = ({ slicing = "", sheets = "" }) => (sheets ? slicing + SHEETS + sheets : slicing);
 const has = (station, tool) => station.tools.includes(tool);
+/** Whether it has a print head, and so filament; and whether anything moves X, Y and Z. */
+const hasHead = (station) => has(station, "printer") && (!!station.relay || station.nozzle > 0), isStill = (station) => station.moves === "none";
 // What the job on it is made with, or what it is being set up for.
-const toolOf = (station) => shop.files.find((f) => f.id === station.work.file)?.needs.kind || station.live.uses;
+const toolOf = (station) => has(station, "printer") && !hasHead(station) ? "printer" : shop.files.find((f) => f.id === station.work.file)?.needs.kind || station.live.uses;
 // One shop out of what every device says of itself.
 function together(own) {
   const others = own.group?.others || [], all = { ...own, stations: [], packages: [], files: [], gone: [] };
@@ -152,7 +154,7 @@ const TAKES = {
   "printer.add": ["add-done"],
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "wish-each", "by-hand", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
-  "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "rests-own", "parks", "parks-off", "roll-left", "roll-forget"],
+  "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "rests-own", "parks", "parks-off", "roll-left", "roll-forget", "recording-forget"],
   "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "tongue-set", "lapse-forget", "lapses-forget", "look-through", "sight"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
@@ -496,6 +498,7 @@ function asks(station, i) {
       asked: () => box("Paused", station.relay ? esc(live.beyond?.says || "") : live.cooled ? bedWaits(station) : "", on(true) + act("cancel", "Give up", "", false)),
     }[live.why]?.() || "";
   }
+  if (work.is === "unknown" && has(station, "printer") && !hasHead(station)) return box("Is nothing in its way?", "It has just been switched on. Then it begins with what is in the queue for it.", act("clear", "It is free", 'data-good="1"'));
   if (work.is === "unknown") return box(`Is the ${station.belt ? "belt" : bed} empty?`, "It has just been switched on. Take off anything that is on it.", act("clear", "It is empty", 'data-good="1"'));
   if (work.is !== "done") givingUp.delete(keyOf(station));
   if (work.is === "done") {
@@ -505,6 +508,7 @@ function asks(station, i) {
     if (work.goes !== undefined) return box(`Go on with ${esc(work.name || "the print")}?`, `It was cut short at ${Math.floor(work.goes * 100)}%. Have a look first: does it still stick to the bed, is nothing in the way, and is there filament? Then it warms up and finds its place.${work.aside ? " The nozzle is off the print already." : ""}${work.keeps ? ` The bed is kept at ${Math.round(work.keeps)} °C until then.` : ""}`, act("go-on", "Go on") + act("give-up", "Give it up", "", false));
     // Of several of the same thing, which one this is for.
     const whose = work.sets > 1 ? ` and put it with <strong>${esc(work.packageName)} no. ${work.set + 1}</strong> of ${work.sets}` : "";
+    if (work.ended === "done" && has(station, "printer") && !hasHead(station)) return box(`${thing} is done`, "May the next thing begin? Say so once nothing is in its way.", act("clear", "It may", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
     if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}${whose}${has(station, "printer") && has(station, "laser") ? ", or leave it there for the laser" : ""}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
     const why = work.trouble === "itself" ? `${saysItself(work.said).replace(/\.$/, "")}.` : work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}${work.said ? `: ${esc(work.said).replace(/[.?!]$/, "")}` : ""}.` : "It was stopped before it was done.";
     return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
@@ -535,7 +539,7 @@ function asks(station, i) {
     const { name } = spotsOf(station)[wants.spot];
     return box(`Load ${material(wants.material)}`, `${esc(wants.name || "The next part")} needs it${name ? `, in <strong>${esc(name)}</strong>` : ""}.`, act("load-wanted", station.said ? "Say what is in it" : "Change the filament"));
   }
-  if (station.next) return box(`Next: ${esc(station.next.name || "what you added")}`, [station.next.packageName !== station.next.name && station.next.packageName && `For ${esc(station.next.packageName)}.`, station.next.seconds && `It takes about ${duration(station.next.seconds)}.`, station.pairs && `</p><p class="small">${station.pairs.map((k) => spotsOf(station)[k]).map((s) => `${material(s.loaded || {})} from ${esc(s.name)}`).join("<br>")}`].filter(Boolean).join(" "), act("go", shop.files.find((f) => f.id === station.next.file)?.needs.kind === "printer" ? "Print" : "Set it up"));
+  if (station.next) return box(`Next: ${esc(station.next.name || "what you added")}`, [station.next.packageName !== station.next.name && station.next.packageName && `For ${esc(station.next.packageName)}.`, station.next.seconds && `It takes about ${duration(station.next.seconds)}.`, station.pairs && `</p><p class="small">${station.pairs.map((k) => spotsOf(station)[k]).map((s) => `${material(s.loaded || {})} from ${esc(s.name)}`).join("<br>")}`].filter(Boolean).join(" "), act("go", !hasHead(station) && has(station, "printer") ? "Start" : shop.files.find((f) => f.id === station.next.file)?.needs.kind === "printer" ? "Print" : "Set it up"));
   if (live.filament && !station.loaded && !station.spots && live.state === "idle") return box("There is filament in it", "Say what it is, and it can print with it.", act("material", "Say what it is"));
   return "";
 }
@@ -575,7 +579,9 @@ function liveLine(station) {
   const { live } = station;
   const parts = [doing(station)];
   const burns = has(station, "laser") && (live.uses === "laser" || !has(station, "printer"));
-  if (has(station, "printer") && !(burns && live.job)) {
+  if (has(station, "printer") && !hasHead(station)) {
+    if (live.want[1] > 0) parts.push(`bed <span class="hot">${Math.round(live.heat[1])}${Math.abs(live.want[1] - live.heat[1]) > 3 ? ` → ${Math.round(live.want[1])}` : ""} °C</span>`);
+  } else if (has(station, "printer") && !(burns && live.job)) {
     const nozzle = (live.nozzle || live.heat)[0], n = (live.nozzle || [0, live.want[0]])[1], bed = live.heat[1], b = live.want[1];
     if (n > 0) parts.push(`<span class="hot">${Math.round(nozzle)}${Math.abs(n - nozzle) > 3 ? ` → ${Math.round(n)}` : ""} °C</span>`);
     else if (nozzle > 50) parts.push(`${Math.round(nozzle)} °C, cooling`);
@@ -1156,7 +1162,7 @@ function changesIn(slicing) {
   return text && by !== name ? `Made in ${esc(by)}, which is not the slicer here now` : count ? `Cura's own, with ${many(count, "change")}` : text && by !== "Cura" ? "Changed for this printer" : `${esc(name)}'s own for this printer`;
 }
 const slicerLine = (what = "print") => { const pack = SLICERS[what].is(); return !isReady(what) ? "Not here yet" : `${esc(slicerName(pack))}${pack.next ? `. ${esc(slicerName(pack.next))} ${pack.next.coming ? "is on its way" : "is there for it"}` : ""}`; };
-const sizeWords = (s) => s.area && !s.round && !s.belt ? `${s.area.map(Math.round).join(" × ")} × ${Math.round(s.size[2] + Math.min(0, s.min[2]))} mm` : s.round ? `${Math.round(s.area ? s.area[0] : 2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.filter((v, k) => k < 2 || v > 0).map((v, k) => Math.round(s.kind === "printer" ? v + Math.min(0, s.min[k]) : v)).join(" × ")} mm`;
+const sizeWords = (s) => isStill(s) ? "nothing for X, Y and Z" : s.area && !s.round && !s.belt ? `${s.area.map(Math.round).join(" × ")} × ${Math.round(s.size[2] + Math.min(0, s.min[2]))} mm` : s.round ? `${Math.round(s.area ? s.area[0] : 2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.filter((v, k) => k < 2 || v > 0).map((v, k) => Math.round(s.kind === "printer" ? v + Math.min(0, s.min[k]) : v)).join(" × ")} mm`;
 let reach = 10; // How far a tap on the pad moves, mm.
 // Says so if the printer had more to do than it had time for. It never should.
 function wiring(station) {
@@ -1248,14 +1254,14 @@ function relaySheet(station, i, heat) {
 }
 
 function stationSheet(i) {
-  const station = shop.stations[i], { live } = station, prints = has(station, "printer"), mill = !prints, laser = has(station, "laser"), picks = has(station, "needle"), cuts = laser || has(station, "mill") || picks, flat = !station.size[2];
+  const station = shop.stations[i], { live } = station, prints = has(station, "printer"), mill = !hasHead(station), laser = has(station, "laser"), picks = has(station, "needle"), cuts = laser || has(station, "mill") || picks, flat = !station.size[2];
   const free = live.state === "idle" || (live.state === "waiting" && /mill|needle/.test(live.uses)), busy = !free || station.guide;
   const jog = (label, x, y, z) => `<button data-act="jog" data-i="${i}" data-by="${x},${y},${z}" ${busy || !live.homed ? "disabled" : ""}>${label}</button>`;
   const heat = (name, which) => `<div class="row"><div class="grow"><p>${name}</p><p class="muted small figures">${Math.round(live.heat[which])} °C${live.want[which] ? `, set to ${Math.round(live.want[which])}` : ""}</p></div>
     <div style="width:5.5rem"><input type="number" inputmode="numeric" min="0" max="300" id="heat${which}" placeholder="°C" aria-label="${name}, °C"></div><button class="side" data-act="heat" data-i="${i}" data-which="${which}">Set</button></div>`;
   if (station.relay) return relaySheet(station, i, heat);
   const place = live.pos.map((p, k) => (p - live.zero[k]).toFixed(1));
-  return `${heading(esc(station.name))}<p class="muted small">${esc(station.tools.length < 2 && station.model || [prints && "3D printer", laser && "laser cutter", has(station, "mill") && "CNC machine", picks && "pick and place"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
+  return `${heading(esc(station.name))}<p class="muted small">${esc(station.tools.length < 2 && station.model || [prints && (mill ? "no print head" : "3D printer"), laser && "laser cutter", has(station, "mill") && "CNC machine", picks && "pick and place"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
     ${mill ? "" : `<div class="group">${loadedRows(station, i)}
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div>
         <p class="muted small">${station.belt ? (station.hand ? "Each print stays on the belt until you have seen it, and the next one waits for you." : "Each print goes off the end of the belt, and the next one starts. It needs you for filament when a roll is empty, and if something goes wrong.") : station.hand ? "Every print waits for you." : "The next one starts as soon as you say that the bed is empty."}</p></div>
@@ -1267,8 +1273,8 @@ function stationSheet(i) {
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="100" id="parks" placeholder="°C below" aria-label="Nozzle after a power cut, °C below the print's"></div><button class="side" data-act="parks" data-i="${i}">Park it</button></div>
         ${station.parks ? `<div class="actions"><button class="side" data-act="parks-off" data-i="${i}">Leave it where it is</button></div>` : ""}</div>`}
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
-    ${found(station)}${things(station, i)}${wiring(station)}${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}${partsRow(station, i)}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
-    ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]}${flat ? "" : ` · Z ${place[2]}`}` : live.lost ? placeWords(station) : "It does not know where it is yet"}</p></div>${live.lost ? `<button class="side" data-act="here" data-i="${i}" ${busy ? "disabled" : ""}>It is there</button>` : station.corner && live.homed ? `<button class="side" data-act="let-go" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Let go</button>` : ""}${live.lost || station.corner?.every(Boolean) ? "" : `<button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button>`}</div>
+    ${prints && mill && station.heat[1] > 0 ? `<div class="group">${heat("Bed", 1)}</div>` : ""}${found(station)}${things(station, i)}${wiring(station)}${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}${partsRow(station, i)}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
+    ${live.job && !free || isStill(station) ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]}${flat ? "" : ` · Z ${place[2]}`}` : live.lost ? placeWords(station) : "It does not know where it is yet"}</p></div>${live.lost ? `<button class="side" data-act="here" data-i="${i}" ${busy ? "disabled" : ""}>It is there</button>` : station.corner && live.homed ? `<button class="side" data-act="let-go" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Let go</button>` : ""}${live.lost || station.corner?.every(Boolean) ? "" : `<button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button>`}</div>
       <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${flat ? "" : jog("Z ↑", 0, 0, 1) + jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span ${flat ? 4 : 2}">by ${reach} mm</button></div></div>
       ${station.levels ? `<div class="row"><div class="grow"><p>Bed</p><p class="muted small">${live.bed ? `Uneven by ${(live.bed[1] - live.bed[0]).toFixed(2)} mm. The first layers follow it` : "It is measured before the next print"}</p></div><button class="side" data-act="level" data-i="${i}" ${busy || live.job || !live.homed ? "disabled" : ""}>Measure</button></div>` : ""}
       ${station.belt ? `<div class="row"><div class="grow"><p>Belt</p><p class="muted small">Goes on by ${Math.round(station.belt)} mm after each part</p></div><button class="side" data-act="advance" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Go on</button></div>` : ""}
@@ -1278,10 +1284,10 @@ function stationSheet(i) {
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}
       ${station.at.device ? "" : `<button style="width:100%;text-align:left" data-act="tongues">Language<p class="muted small" translate="no">${TONGUES[shop.tongue] || "English"}</p></button>`}</div>
     ${sightRows(station, i)}${!station.at.device && i === 0 || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${prints && !station.at.device && watched(station, i) ? filmed(station, i) : ""}${prints || shop.lapses ? `<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button>` : ""}</div>` : ""}
-    ${shop.slicer && !station.at.device ? `<div class="group">${[prints && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], (picks || has(station, "mill")) && ["board", "Circuit boards"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
-    ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button></div>` : ""}
+    ${shop.slicer && !station.at.device ? `<div class="group">${[!mill && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], (picks || has(station, "mill")) && ["board", "Circuit boards"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
+    ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button>${shop.recordings && !station.at.device ? `<button style="width:100%;text-align:left" data-act="recordings">Recordings<p class="muted small">What its sensors measured, for another computer</p></button>` : ""}</div>` : ""}
     ${station.own ? `<div class="group">${picks && shop.slicer && !station.at.device ? `<button style="width:100%;text-align:left" data-act="jig" data-i="${i}">Tapes and boards<p class="muted small">Where the needle finds them</p></button>` : ""}${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
-      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${prints ? "Name, size, nozzle, motors and heaters" : "Name, size and motors"}. A print head, a laser or a spindle can be added</p></button>
+      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${mill ? "Name, size and motors" : "Name, size, nozzle, motors and heaters"}. A print head, a laser or a spindle can be added</p></button>
       ${station.model.startsWith("COREONE") && station.macros ? "" : `<button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>`}
       <button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
     ${live.state === "stopped" ? "" : `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>`}`;
@@ -1392,6 +1398,48 @@ async function getLapses() {
   // This printer's first, and of each the newest.
   lapses = [...list.filter((l) => !l.device), ...list.filter((l) => l.device)];
   sheet?.();
+}
+/** What sensors have measured, sample by sample, until the device restarts: crates/hs-shop/src/tape.rs. */
+let tapes = null, saving = null; // The list, and what is being fetched: { id, part, tables, problem, over }.
+async function getTapes() { tapes = (await askHere("recordings")).map((t) => ({ ...t, hertz: +t.hertz })); sheet?.(); }
+const tapeWords = (t) => (!t.ready ? t.hertz ? "One moment…" : "Goes on until it is told to end" : `${esc(t.of)} · ${t.count / t.hertz < 90 ? `${Math.round(t.count / t.hertz)} s` : duration(t.count / t.hertz)} · ${figure(Math.round(t.hertz))} a second${t.cut ? " · there was no room for the rest" : ""}`);
+function tapesSheet() {
+  const row = (t) => `<button style="width:100%;text-align:left" data-act="recording" data-id="${t.id}" ${t.ready ? "" : "disabled"}>${esc(t.name)}<p class="muted small">${tapeWords(t)}</p></button>`;
+  return `${heading("Recordings")}${!tapes ? `<p class="empty">One moment…</p>` : tapes.length ? `<div class="group">${tapes.map(row).join("")}</div>` : `<p class="empty">None. ACCELEROMETER_MEASURE begins one and ends it, and TEST_RESONANCES makes one of each test.</p>`}
+    <p class="muted small" style="margin-top:.6rem">What its sensors measured, for programs on another computer. They are gone when the printer restarts.</p>`;
+}
+function tapeSheet(id) {
+  const t = tapes?.find((t) => t.id === id), mine = saving?.id === id ? saving : null;
+  if (!t) return tapesSheet();
+  const save = (what, words) => `<button class="${what === "table" ? "main" : "side"}" data-act="recording-save" data-id="${id}" data-what="${what}">${words}</button>`;
+  return `${heading(esc(t.name), "Close")}<p class="muted small">${esc(t.machine)} · ${tapeWords(t)}</p>
+    ${mine?.problem ? `<p class="danger small">${esc(mine.problem)}</p>` : !mine?.tables ? `<p class="muted small figures">Getting it${mine?.part ? ` · ${Math.floor(100 * mine.part)}%` : "…"}</p>` : `<div class="actions">${save("table", "Save every sample")}${mine.tables.spectrum ? save("spectrum", "Save its frequencies") : ""}</div>
+    <p class="muted small" style="margin-top:.6rem">Tables (CSV) as Klipper writes them${t.map ? ", for its calibrate_shaper.py and others" : ": how far the motor had turned, in 65,536ths of a turn"}.</p>`}
+    <div class="actions"><button class="side danger" data-act="recording-forget" data-id="${id}">Delete</button></div>`;
+}
+async function openTape(id) {
+  open(() => tapeSheet(id));
+  if (saving?.id === id && saving.tables) return;
+  const mine = saving = { id, part: 0 }, t = tapes.find((t) => t.id === id), REEL = 262144;
+  try {
+    const file = new Uint8Array(t.len);
+    let next = 0, got = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (next < file.length && saving === mine) {
+        const at = next;
+        next += 32768;
+        const { data } = await askHere("readFile", { file: t.files[Math.floor(at / REEL)], at: at % REEL });
+        if (!data?.length) throw new Error("The printer cannot read it");
+        file.set(data.subarray(0, file.length - at), at);
+        mine.part = (got += data.length) / file.length;
+        sheet?.();
+      }
+    }));
+    if (saving !== mine) return;
+    const { table, spectrum } = await script("tapes.js", "hsTapes");
+    mine.tables = { table: table(t, file), spectrum: t.map && t.count > t.hertz ? spectrum(t, file) : null };
+  } catch (error) { mine.problem = REFUSAL[error.message] || error.message; }
+  if (saving === mine) sheet?.();
 }
 const lapseName = (l) => esc(plain(l.name) || "A print");
 function lapsesSheet() {
@@ -2490,6 +2538,15 @@ const ACTS = {
   "sight-none": async (d) => { await tellSight(d, { none: {} }); leaveEye(); close(); }, "sight-touch": async (d) => { await tellSight(d, { touches: {} }); touched = true; },
   "sight-learn": async (d) => { await tellSight(d, { learn: lengthIn("dot") }); again = false; }, "sight-exact": (d) => tellSight(d, { exact: lengthIn("thick") }),
   eye: (d) => openEye(+d.i), "look-through": (d) => lookThrough(+d.i), films: (d) => filament(d.i, { films: !shop.stations[d.i].films }),
+  recordings: () => { open(tapesSheet); return getTapes(); }, recording: (d) => { openTape(+d.id); },
+  "recording-save": async (d) => {
+    const { name } = tapes.find((t) => t.id === +d.id), of = d.what === "table" ? name : name.replace(/^raw_data/, "resonances");
+    // A page of before the end of 2026 knows no tables.
+    const old = (error) => { throw /picture/.test(error.message) ? new Refused("old page") : error; };
+    const answer = await askPage({ picture: saving.tables[d.what], name: of === name && d.what !== "table" ? `resonances_${name}` : of, how: "save" }).catch(old);
+    if (answer?.length) throw new Refused("old page");
+  },
+  "recording-forget": async (d) => { await askHere("forgetRecording", +d.id); saving = null; tapes = tapes.filter((t) => t.id !== +d.id); open(tapesSheet); },
   lapses: () => { open(lapsesSheet); return getLapses(); }, lapse: (d) => { openLapse(+d.id); },
   "lapse-save": async (d) => { const { machine, name } = lapses.find((l) => l.id === +d.id); const answer = await askPage({ picture: film.video, name: `${plain(name)} on ${machine}`, how: "save" }); if (answer?.length) throw new Refused("old page"); },
   "lapse-forget": async (d) => {
@@ -2578,7 +2635,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["tag", "let-watch", "strand", "farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "sight", "sight-is", "sight-again", "sight-other", "sight-keep", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["tag", "let-watch", "strand", "farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "sight", "sight-is", "sight-again", "sight-other", "sight-keep", "look-through", "lapses", "lapse", "lapse-save", "recordings", "recording", "recording-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

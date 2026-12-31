@@ -28,14 +28,16 @@ use crate::extra::{
     BLTOUCH_PIN, BOARD_SENSORS, CHAIN_PIN, CHIP, FILAMENT_PIN, LASER_PINS, PROBE_PIN, SERVO,
     extra_sections, is_extra,
 };
+use crate::one_wire;
 use crate::{
     Air, BED, BEHIND, BUTTONS, BedArea, ByCarriage, CARRIAGES, COMBINED, CUT, Carriage, Carriages,
     Combined, Control, Cooling, DOOR, Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS,
     FAULTS, FEELERS, FIRST_SWITCHES, FanConfig, Faults, Feeder, Feeler, FilamentSensor, Filter,
     Gantry, Gauge, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MESH, MORE_MOTORS, More,
-    Motor, NOZZLE, Names, NozzleFan, Ohms, Order, PRESSED, Pin, PinHow, Presses, Probe, Profile,
-    Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping,
-    Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist, Verify, What, Words,
+    Motor, NOZZLE, Names, NozzleFan, Ohms, OneWire, Order, PRESSED, Pin, PinHow, Presses, Probe,
+    Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
+    Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist, Verify, WIRED, What,
+    Words,
 };
 use hs_motion::{
     BeamConfig, Curve, Delta, EngineConfig, Kinematics, Limits, MEASURED, MachineConfig, Round,
@@ -50,6 +52,8 @@ pub struct Settings {
     pub profile: Profile,
     /// The sensors of the nozzle and the bed, and those on [`SENSE_PINS`].
     pub sensors: [Thermistor; HEATERS],
+    /// Those that say it over one wire.
+    pub wires: [Option<OneWire>; WIRED],
     /// Whether the switch of X, Y and Z connects its pin to ground when it is
     /// pressed, and not when it is let go; then the same of a probe that is not Z's
     /// switch, and of the filament's switch while there is filament.
@@ -314,6 +318,8 @@ const TOWERS: [&str; 3] = ["stepper_a", "stepper_b", "stepper_c"];
 const BELT: (f32, f32) = (15_000.0, 10_000.0);
 /// As far as the planner reckons, in millimetres.
 const FAR: f32 = 1000.0;
+/// How far a machine that has nothing for X, Y and Z may be told to go.
+const STILL: f32 = 2000.0;
 /// As fast as the planner goes, in mm/s. Settings may say more, and often do.
 const FASTEST: f32 = hs_motion::FASTEST;
 /// As hard as the planner accelerates, in mm/s².
@@ -376,6 +382,7 @@ impl Settings {
             Some("polar") if prints => return Self::polar(config, out),
             Some("winch") if prints => return Self::winch(config, out),
             Some("generic_cartesian") if prints => return Self::generic(config, out),
+            Some("none") if prints => return Self::still(config, out),
             Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
             None => return Err(wrong("printer", "kinematics", Why::Missing)),
         };
@@ -390,11 +397,7 @@ impl Settings {
                 false => stepper(config, z, 2)?,
             },
             // The engine has four, whether or not there is a fourth.
-            match prints {
-                true => stepper(config, "extruder", 3)?,
-                false if turns(config) => stepper(config, NEEDLE, 3)?,
-                false => motor(3, 100.0, false),
-            },
+            fourth(config)?,
         ];
         let (mut min, mut max) = ([0.0; 3], [0.0; 3]);
         let mut home = [HomeConfig {
@@ -518,13 +521,26 @@ impl Settings {
     }
 
     /// What is the same however the head moves: speeds, heaters and the rest. How it
-    /// finds its place is for the caller to fill in.
-    #[inline(never)]
+    /// finds its place is for the caller to fill in. One after the other, and each in its place, as all of it
+    /// together takes much of a small stack.
     fn others<'o>(
         config: &Config<'_>,
         frame: Frame<'_>,
         out: &'o mut Option<Self>,
     ) -> Result<&'o mut Self, Wrong> {
+        let (all, taken) = Self::frame_and_motors(config, frame, out)?;
+        all.add_sensors(config, taken)?;
+        all.add_rest(config)?;
+        Ok(all)
+    }
+
+    /// Its frame and motors, what feels things there, and which pins all that takes.
+    #[inline(never)]
+    fn frame_and_motors<'o>(
+        config: &Config<'_>,
+        frame: Frame<'_>,
+        out: &'o mut Option<Self>,
+    ) -> Result<(&'o mut Self, u64), Wrong> {
         let Frame {
             mut kinematics,
             steppers,
@@ -570,6 +586,8 @@ impl Settings {
                 }
             }
         }
+        // One without has no filament either.
+        let prints = prints && config.has("extruder");
         let max_speed = config.number("printer", "max_velocity", 1.0..=100_000.0)?;
         // How much faster than the head a motor may have to go.
         let most = match kinematics {
@@ -726,7 +744,8 @@ impl Settings {
             .enumerate()
         {
             // What turns the bed is no motor of X's.
-            if i > 1 || !matches!(kinematics, Kinematics::Polar(_)) {
+            let turns = i < 2 && matches!(kinematics, Kinematics::Polar(_));
+            if !turns && motor.steps_per_mm != hs_motion::NO_MOTOR {
                 *speed = speed.min(MOST_STEPS / motor.steps_per_mm);
             }
         }
@@ -821,7 +840,7 @@ impl Settings {
                 pauses: feelers(config)
                     .next()
                     .is_none_or(|name| pauses(config, name)),
-                feelers: match prints {
+                feelers: match tools.has(Kind::Printer) {
                     true => more_feelers(config, &mut taken)?,
                     false => [None; FEELERS],
                 },
@@ -842,6 +861,7 @@ impl Settings {
                 buttons,
             },
             sensors: [Thermistor::epcos(); HEATERS],
+            wires: [None; WIRED],
             closes: [
                 false,
                 false,
@@ -865,34 +885,44 @@ impl Settings {
             names: Names::NONE,
             ohms: ohms(config)?,
         });
-        all.add_rest(config, taken)?;
-        Ok(all)
+        Ok((all, taken))
     }
 
-    /// What it has of heaters, sensors and other things, and what macros are called. By itself, and
-    /// in its place, as all of it together takes much of a small stack.
+    /// What it has of heaters, sensors and other things.
     #[inline(never)]
-    fn add_rest(&mut self, config: &Config<'_>, taken: u64) -> Result<(), Wrong> {
+    fn add_sensors(&mut self, config: &Config<'_>, mut taken: u64) -> Result<(), Wrong> {
         let Profile {
             heaters,
             extras: things,
-            more: rest,
             tools,
+            ..
+        } = &mut self.profile;
+        let sensors = &mut self.sensors;
+        if tools.has(Kind::Printer) {
+            let e = "extruder";
+            if config.has(e) {
+                (heaters[NOZZLE], sensors[NOZZLE]) = heater(config, e, e)?;
+            }
+            if config.has("heater_bed") {
+                (heaters[BED], sensors[BED]) = heater(config, "heater_bed", "heater_bed")?;
+            }
+        }
+        self.wires = one_wires(config, &mut taken)?;
+        extras(config, taken, heaters, sensors, things)?;
+        wired(config, heaters, sensors)
+    }
+
+    /// The rest, and what macros are called.
+    #[inline(never)]
+    fn add_rest(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        let Profile {
+            extras: things,
+            more: rest,
             firsts,
             engine,
             ..
         } = &mut self.profile;
         let steps_per_mm = [0, 1, 2].map(|i| engine.machine.steppers[i].steps_per_mm);
-        let sensors = &mut self.sensors;
-        if tools.has(Kind::Printer) {
-            let e = "extruder";
-            (heaters[NOZZLE], sensors[NOZZLE]) = heater(config, e, e)?;
-            if config.has("heater_bed") {
-                (heaters[BED], sensors[BED]) = heater(config, "heater_bed", "heater_bed")?;
-            }
-        }
-        extras(config, taken, heaters, sensors, things)?;
-        wired(config, heaters, sensors)?;
         *rest = More {
             swelling: swelling(config, things)?,
             gauge: gauge(config)?,
@@ -917,6 +947,17 @@ impl Settings {
         self.names =
             Names::read(config.0).ok_or(wrong("gcode_macro", "gcode", Why::Unsupported))?;
         Ok(())
+    }
+
+    /// A machine that has nothing for X, Y and Z, but heaters, fans or motors that go by themselves: Klipper's
+    /// `kinematics/none.py`. Moves take as long as they would.
+    #[inline(never)]
+    fn still<'o>(config: &Config<'_>, out: &'o mut Option<Self>) -> Result<&'o mut Self, Wrong> {
+        let none = |axis| motor(axis, hs_motion::NO_MOTOR, false);
+        let steppers = [none(0), none(1), none(2), fourth(config)?];
+        let ends = [[-STILL; 3], [STILL; 3]];
+        let frame = Frame::new(Kinematics::Cartesian, steppers, ends, AXES);
+        Self::others(config, frame, out)
     }
 
     /// A printer whose head hangs from three carriages: Klipper's
@@ -990,7 +1031,7 @@ impl Settings {
             stepper(config, a, 0)?,
             stepper(config, b, 1)?,
             stepper(config, c, 2)?,
-            stepper(config, "extruder", 3)?,
+            fourth(config)?,
         ];
         // Everything that is not about how it moves is as with any other printer.
         let mut frame = Frame::new(Kinematics::Delta(delta), steppers, [min, max], TOWERS);
@@ -1036,13 +1077,22 @@ const OTHERS: [(Kind, &str); 3] = [
 /// switches the vacuum is an `[output_pin vacuum]`.
 const NEEDLE: &str = "needle";
 
+/// The motor on the fourth line: the filament's or the needle's, or one that is not there.
+fn fourth(config: &Config<'_>) -> Result<StepperConfig, Wrong> {
+    match config.has("extruder") {
+        true => stepper(config, "extruder", 3),
+        false if turns(config) => stepper(config, NEEDLE, 3),
+        false => Ok(motor(3, 100.0, false)),
+    }
+}
+
 /// Whether a motor turns the needle.
 fn turns(config: &Config<'_>) -> bool {
     config.get(NEEDLE, "rotation_distance").is_some() && !config.has("extruder")
 }
 
 /// What a machine has, by its sections: `[extruder]`, `[spindle]`, `[laser]` and `[needle]`, in any
-/// combination. One with none of them is a printer whose extruder has been forgotten.
+/// combination. One with none of them goes by files as a printer does: [`More::headless`](crate::More).
 fn tools(config: &Config<'_>) -> Tools {
     OTHERS
         .into_iter()
@@ -1515,6 +1565,8 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
             Some(_) => return Err(wrong("home_secure", "expansion_joints", Why::Number)),
         },
         prusa: config.is_yes("home_secure", "prusa_gcode"),
+        headless: !config.has("extruder"),
+        still: config.get("printer", "kinematics") == Some("none"),
         ..More::NONE
     };
     let skew = "skew_correction";
@@ -2286,6 +2338,14 @@ fn wired(
         if !has_sensor(config, section) || is_combined(config, section) {
             continue;
         }
+        if config.get(section, "sensor_type") == Some(one_wire::KIND) {
+            // It is on this chip, and what heats on a board that board has to see.
+            let heats = config.get(section, "heater_pin");
+            if heats.is_some_and(|pin| config.is_on_board(pin)) {
+                return Err(wrong(kind, "sensor_pin", Why::Clash));
+            }
+            continue;
+        }
         let at = sensor_of(config, section, kind)?;
         let limit = |key, usual| config.number_in(section, kind, key, usual, -1000.0..=1e9);
         let limits = [limit("min_temp", -273.15)?, limit("max_temp", 1e9)?];
@@ -2395,8 +2455,8 @@ fn has_sensor(config: &Config<'_>, section: &str) -> bool {
             config.boards().any(|(board, _)| board == of)
         }
         Some("temperature_host") => false,
-        // It counts as one of those.
-        Some("temperature_combined") => true,
+        // They count as those.
+        Some("temperature_combined" | one_wire::KIND) => true,
         Some(kind) if BEHIND.contains(&kind) => behind(config, section).is_some(),
         _ if is_paired(config, section) => {
             let of = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
@@ -3580,10 +3640,68 @@ fn heater(
         pid_kd: kd,
         max_delta,
         is_told,
+        every: match config.get(section, "sensor_type") {
+            Some(one_wire::KIND) => or("ds18_report_time", 3.0, 1.0..=600.0)?,
+            _ => 0.0,
+        },
         smooth_time: or("smooth_time", SMOOTH_TIME, 0.01..=60.0)?,
         verify,
     };
     Ok((Some(heater), sensor(config, section, known)?))
+}
+
+/// Those that say how warm it is over one wire: `sensor_type: DS18B20`. With Klipper they are on the computer beside the
+/// printer's board. Here they are on this chip, so that they need a `sensor_pin`, which several of them may have.
+#[inline(never)]
+fn one_wires(config: &Config<'_>, taken: &mut u64) -> Result<[Option<OneWire>; WIRED], Wrong> {
+    let mut out: [Option<OneWire>; WIRED] = [None; WIRED];
+    let heads = config.has("extruder").then_some(("extruder", NOZZLE));
+    let bed = config.has("heater_bed").then_some(("heater_bed", BED));
+    let others = extra_sections(config.0).filter_map(|section| {
+        let kind = is_extra(section)?.0;
+        let known = KNOWN.into_iter().find(|name| *name == kind)?;
+        Some((section, known, None))
+    });
+    let first = heads.into_iter().chain(bed);
+    let all = first.map(|(section, at)| (section, section, Some(at)));
+    let is_it = |(section, ..): &(&str, &'static str, _)| {
+        config.get(section, "sensor_type") == Some(one_wire::KIND)
+    };
+    for (section, known, at) in all.chain(others).filter(is_it) {
+        let no = |key, why| wrong(known, key, why);
+        let at = match at {
+            Some(at) => at,
+            None => sensor_of(config, section, known)?,
+        };
+        let number = match config.get(section, "serial_no") {
+            None => return Err(no("serial_no", Why::Missing)),
+            Some("any") => None,
+            Some(text) => Some(OneWire::number(text).ok_or(no("serial_no", Why::Number))?),
+        };
+        let name = config.get(section, "sensor_pin");
+        let name = name.ok_or(no("sensor_pin", Why::Missing))?;
+        let pin = name.trim().trim_start_matches(['^', '~']);
+        let pin = pin.strip_prefix("gpio").and_then(|n| n.parse::<u8>().ok());
+        let is_other = |other: &&OneWire| Some(other.pin) == pin;
+        let pin = match out.iter().flatten().find(is_other) {
+            // Whoever has no number is alone.
+            Some(other) if other.number.is_none() || number.is_none() => {
+                return Err(no("serial_no", Why::Clash));
+            }
+            Some(other) if other.number == number => return Err(no("serial_no", Why::Clash)),
+            Some(other) => other.pin,
+            None => take_listening(name, taken).map_err(|why| no("sensor_pin", why))?,
+        };
+        let one = OneWire {
+            at: at as u8,
+            pin,
+            number,
+            every: config.number_in(section, known, "ds18_report_time", 3.0, 1.0..=600.0)?,
+        };
+        let to = out.iter_mut().find(|to| to.is_none());
+        *to.ok_or(no("sensor_pin", Why::Unsupported))? = Some(one);
+    }
+    Ok(out)
 }
 
 /// What reads how warm something is that has a pin of its own for that: `sensor_pin`.
@@ -3640,7 +3758,11 @@ fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<The
         config
             .get(section, "sensor_type")
             .ok_or(wrong(known, "sensor_type", Why::Missing))?;
-    if is_paired(config, section) || is_combined(config, section) || BEHIND.contains(&name) {
+    if name == one_wire::KIND
+        || is_paired(config, section)
+        || is_combined(config, section)
+        || BEHIND.contains(&name)
+    {
         // What it says needs nothing made of it.
         return match has_sensor(config, section) {
             true => Ok(Thermistor::epcos()),

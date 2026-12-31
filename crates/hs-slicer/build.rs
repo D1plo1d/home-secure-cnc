@@ -37,6 +37,7 @@ fn main() {
         ("assembly.js", "shop-app/assembly.js"),
         ("book.js", "shop-app/book.js"),
         ("macros.js", "shop-app/macros.js"),
+        ("tapes.js", "shop-app/tapes.js"),
         ("film.js", "../home-safe/web/film/film.js"),
         ("klipper.json", "printers/klipper.json"),
         ("relay.json", "printers/relay.json"),

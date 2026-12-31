@@ -11,7 +11,9 @@ all of a language.
 |---|---|
 | `cs.tsv` … `uk.tsv` | a line for each sentence: in English, a tab, and in that language. `{1}` stands for what is only known when it is said, and `<1>…</1>` for what is written otherwise. In the other language they may be in another order |
 | `screen.txt` | those of them that the printers' screens need |
-| `english.txt` | what is in English everywhere: what lasers, mills, circuit boards, cameras, belt printers and printers with a firmware of their own need, setting a printer up by hand, and looking after slicers |
+
+What is not in them is in English everywhere: what lasers, mills, circuit boards, cameras, belt printers and printers with a
+firmware of their own need, setting a printer up by hand, and looking after slicers. `node tools/words/words.mjs --left` lists it.
 
 ## To check a language
 
@@ -30,9 +32,9 @@ Look twice at what is about heat, mains power, fire and moving parts, and at wha
 
 ## Something new to say
 
-Write it in English, in the app, the screens or a macro, and then `node tools/words/words.mjs --write`: it is found in the source, and
-noted in `english.txt`. To have it in the other languages, put it into all eight files, and do that again. A test says so if this was
-forgotten.
+Write it in English, in the app, the screens or a macro. It is in English everywhere then. To have it in the other languages, put it
+into all eight files, as `node tools/words/words.mjs --left` has it, and run that with `--write`. A test looks whether the eight say
+the same things.
 
 `tools/words/extract.mjs` finds what is said, `web/shop-app/words.js` puts it into another language in the app, and
 `crates/hs-screen/src/tongue.rs` does on a screen. Both look for whole sentences. What there is no room for on a screen is in English there, and on

@@ -99,6 +99,14 @@ pin: EBB:PD3
 [temperature_sensor EBB]
 sensor_type: temperature_mcu
 sensor_mcu: EBB
+[adxl345]
+cs_pin: EBB:PB12
+[resonance_tester]
+accel_chip: adxl345
+probe_points: 125, 125, 20
+min_freq: 20
+max_freq: 60
+hz_per_sec: 2
 `;
 
 /** A square of twelve layers, and what melts it. */
@@ -200,9 +208,59 @@ try {
   await picture("head-done");
   step("it prints, with the filament's motor, the heater and the fan on the bus");
 
-  // ---- the cable comes off in the middle of another
+  // ---- what its accelerometer measures
 
   await card().getByRole("button", { name: "It came out well" }).click();
+  await card().getByRole("button", { name: /More about/ }).click();
+  await sheet().getByRole("button", { name: /^Macros/ }).click();
+  const type = async (line) => { await until("it rests", (s) => s.live.state === "idle" && !s.live.moving, 90); await sheet().locator("#say").fill(line); await page.keyboard.press("Enter"); };
+  const kinds = () => app.locator("body").evaluate(async () => await askHere("recordings"));
+  await type("ACCELEROMETER_MEASURE");
+  await sheet().getByText("accelerometer measurements started").waitFor({ timeout: 20000 });
+  await type("G1 X200 F9000");
+  await new Promise((r) => setTimeout(r, 2500));
+  await type("ACCELEROMETER_MEASURE NAME=there");
+  await sheet().getByText("Writing raw accelerometer data to adxl345-there.csv").waitFor({ timeout: 20000 });
+  await type("TEST_RESONANCES AXIS=X OUTPUT=raw_data NAME=it");
+  await sheet().getByText(/Shaken along X it rings most at/).waitFor({ timeout: 120000 });
+  await page.keyboard.press("Escape");
+  await card().getByRole("button", { name: /More about/ }).click();
+  await sheet().getByRole("button", { name: /^Recordings/ }).click();
+  for (let n = 0; n < 100 && !(await kinds()).every((t) => t.ready); n += 1) await new Promise((r) => setTimeout(r, 200));
+  await app.locator("body").evaluate(() => getTapes());
+  await sheet().getByRole("button", { name: /raw_data_x_it/ }).waitFor();
+  await picture("recordings");
+  /** Taps it, and reads what comes. */
+  const saves = async (name, what) => {
+    const [got] = await Promise.all([page.waitForEvent("download"), sheet().getByRole("button", { name: what }).click()]);
+    check(got.suggestedFilename() === name, `it is called ${name} (${got.suggestedFilename()})`);
+    const parts = []; for await (const part of await got.createReadStream()) parts.push(part);
+    const [head, ...rows] = Buffer.concat(parts).toString().trim().split("\n");
+    return [head, rows.map((row) => row.split(",").map(Number))];
+  };
+  await sheet().getByRole("button", { name: /adxl345-there/ }).click();
+  const [head, rows] = await saves("adxl345-there.csv", "Save every sample");
+  // The head rings, so that what counts is the middle of how fast it was.
+  let speed = 0;
+  const speeds = rows.slice(1).map(([t, x], k) => (speed += x * (t - rows[k][0]))), fast = speeds.filter((v) => v > 75).sort((a, b) => a - b);
+  check(head === "#time,accel_x,accel_y,accel_z" && rows.length > 5000 && Math.abs(rows[100][3] - 9800) < 800, `every sample is there (${head}, ${rows.length}, ${rows[100]})`);
+  check(Math.abs(fast[fast.length >> 1] - 150) < 10 && Math.abs(speed) < 15, `and says how fast the head went (${fast[fast.length >> 1]}, and ${speed} in the end)`);
+  await sheet().getByRole("button", { name: "Close" }).click();
+  await card().getByRole("button", { name: /More about/ }).click();
+  await sheet().getByRole("button", { name: /^Recordings/ }).click();
+  await sheet().getByRole("button", { name: /raw_data_x_it/ }).click();
+  await picture("recording");
+  const [names, power] = await saves("resonances_x_it.csv", "Save its frequencies");
+  const most = power.filter(([f]) => f > 15).reduce((a, b) => (b[4] > a[4] ? b : a));
+  check(names === "freq,psd_x,psd_y,psd_z,psd_xyz" && Math.abs(most[0] - 52) < 4, `it rings at 52 Hz (${names}, ${most})`);
+  await sheet().getByRole("button", { name: "Delete" }).click();
+  await sheet().getByRole("button", { name: /raw_data_x_it/ }).waitFor({ state: "detached" });
+  check((await kinds()).length === 1, "and one can be deleted");
+  await page.keyboard.press("Escape");
+  step("what its accelerometer measures can be saved, sample by sample and by frequency");
+
+  // ---- the cable comes off in the middle of another
+
   await put("second");
   await until("it prints", (s) => s.live.layer >= 3, 120);
   await bed("/cable");

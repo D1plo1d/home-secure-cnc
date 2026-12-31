@@ -15,6 +15,7 @@ use crate::{
     Part, Roll, RollId, Sees, Shape, Share, Shop, Speaks, Spot, Station, StationConfig, Step, Want,
     Way, Which, Wish, roll_id, roll_name, wire,
 };
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
@@ -471,6 +472,8 @@ impl<F: Files> Shop<F> {
                 let left = of.left.filter(|left| *left >= 0.0);
                 no(self.set_left(roll_id(&of.id)?, left), "gone")
             }
+            What::Recordings => Some(Ok(Said::Json(self.recordings()))),
+            What::ForgetRecording(id) => no(self.forget_tape(id), "gone"),
             What::Lapses => Some(Ok(Said::Json(self.lapse_list()))),
             What::ForgetLapse(id) => no(self.forget_lapse(id), "gone"),
             What::ForgetLapsesOf(device) => {
@@ -623,6 +626,48 @@ impl<F: Files> Shop<F> {
             return Some(Err("busy"));
         }
         Some(Ok(Said::Text(wire::from_roll_id(to))))
+    }
+
+    /// What there is of [`crate::tape`], the latest first.
+    fn recordings(&self) -> String {
+        let mut json = Json::new();
+        json.list("", |j| {
+            for tape in self.tapes.iter().rev() {
+                j.object("", |j| {
+                    j.count("id", tape.id);
+                    j.text("name", &tape.name);
+                    j.text("machine", self.taped_on(tape));
+                    j.text("of", &tape.of.section);
+                    j.count("count", tape.count);
+                    j.count("len", tape.len);
+                    j.list("files", |j| {
+                        tape.reels.iter().for_each(|id| j.count("", *id))
+                    });
+                    j.yes("cut", tape.is_cut);
+                    j.yes("ready", tape.is_ready());
+                    if let Some((hertz, from)) = tape.ends {
+                        // As text, as both are longer than a number may be here.
+                        j.text("hertz", &format!("{hertz}"));
+                        j.text(
+                            "from",
+                            &format!("{}.{:06}", from / 1_000_000, from % 1_000_000),
+                        );
+                    }
+                    if let Some(calibrate) = &tape.of.calibrate {
+                        j.text("calibrate", calibrate);
+                    }
+                    if let Some(map) = tape.of.map {
+                        j.list("map", |j| {
+                            for (at, step) in map {
+                                j.count("", at.into());
+                                j.text("", &format!("{step}"));
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        json.end()
     }
 
     /// All that can be seen, the latest of each device first.
@@ -860,6 +905,7 @@ impl<F: Files> Shop<F> {
                 });
             }
             j.count("lapses", self.lapses.all().count() as u32);
+            j.count("recordings", self.tapes.len() as u32);
             for (role, name) in Role::ALL
                 .into_iter()
                 .zip(["pack", "mills", "reads", "cuts", "lists", "boards"])

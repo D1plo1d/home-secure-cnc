@@ -34,6 +34,7 @@ The bed is kept at {1} °C.
 Take off what there is
 Stop
 Next machine
+bed {1} °C
 {1} bed {2} °C
 The lid is open
 It is not cooled
