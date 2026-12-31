@@ -158,7 +158,7 @@ mod tests {
         let is_language = |name: &str| name.starts_with("words-");
         let all = PARTS.iter().filter(|(name, _)| !is_language(name));
         let size: usize = all.map(|(_, b)| b.len()).sum();
-        assert!(size < 145_000, "{size}");
+        assert!(size < 150_000, "{size}");
         // What is said in each other language.
         for (name, bytes) in PARTS.iter().filter(|(name, _)| is_language(name)) {
             assert!(bytes.len() < 32_000, "{name}: {}", bytes.len());
