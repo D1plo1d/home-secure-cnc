@@ -17,7 +17,7 @@ in.
 The app takes models (STL, OBJ, 3MF, STEP) as well as G-code, and slices them itself, in
 the browser: `web/slicer`, with Cura ported to WebAssembly
 ([cura-wasm](https://github.com/D1plo1d/cura-wasm)). The app gets the
-slicer when somebody has a model, 1.1 MB: from the device's SD card, which works without the
+slicer when somebody has a model, 1.4 MB: from the device's SD card, which works without the
 internet, or if there is no card from the browser, which has got it once. There is no other
 server to trust. Models never leave the browser.
 [Where the slicer is](#where-the-slicer-is) says how the device came by it.

@@ -52,7 +52,7 @@ There is one for each thing that they do: what prints, what mills, what reads fi
 laser, what makes circuit boards, and one that does nothing and is **the lists**: 617 printers for the
 [setup](setup.md) and 13,616 filaments by barcode (`Role` in `proto/shop.proto`). All of this is the same for
 each of them. None is in the firmware, which would have no room for them, but only the releases that it was
-built with (`hs_slicer::RELEASES`), to know what to ask for: 4.1 MB in all.
+built with (`hs_slicer::RELEASES`), to know what to ask for: 4.4 MB in all.
 
 **With an SD card** the printer keeps them on it, for everybody who uses it. They get there in any of
 these ways, whichever is first:

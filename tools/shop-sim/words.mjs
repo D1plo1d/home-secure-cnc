@@ -100,6 +100,24 @@ try {
     const left = await inside.locator("body").evaluate(() => [...hsTongue.missed]);
     if (process.env.LEFT) console.log(left);
     check(!left.some((it) => / .* /.test(it)), `all of it is in German: ${left}`);
+    if (frame === "#slicer") {
+      // Cura's own settings are in the words of Cura's translation, and are found by them.
+      const curas = readFileSync(join(import.meta.dirname, "../../web/slicer/words/de.tsv"), "utf8").split("\n").map((line) => line.split("\t")), of = (whose) => curas.find(([it]) => it === whose)[2];
+      await inside.getByRole("button", { name: de.get("More settings"), exact: true }).click();
+      const list = inside.locator("#setting-list");
+      await list.locator("summary", { hasText: of("infill label") }).click();
+      await picture("curas-settings");
+      const names = new Set(curas.map((line) => line[2])), shown = await list.locator(".setting .label").allInnerTexts();
+      const english = shown.filter((it) => !names.has(it));
+      check(shown.length > 10 && !english.length, `Cura's settings are in German: ${shown.length}, ${english}`);
+      await inside.locator("#find-setting").fill(of("infill_pattern label"));
+      await list.getByRole("button", { name: of("infill_pattern label") }).first().click();
+      const about = await list.locator(".about:visible").first().innerText();
+      check(about.includes("•") && !about.includes("<") && about.includes("Gyroid"), `what it does is said in German, too: ${about}`);
+      check((await list.locator("select").first().locator("option").allInnerTexts()).includes(of("infill_pattern option triangles")), "and so are its choices");
+      await picture("curas-setting");
+      await inside.locator("#settings-close").click();
+    }
     await app.locator("body").evaluate(() => Object.values(benches).forEach((it) => it?.open && leaveBench(it)));
   }
   step("a slicer is in the language of the app");

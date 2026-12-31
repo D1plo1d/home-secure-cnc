@@ -36,4 +36,6 @@ AGPL 3, the rest under the LGPL 3. Whoever is given an app with it in, over a
 network too, has to be able to get the source of all of it.
 S
 cd ../../..
+# If its settings say something else now, this stops: `web/slicer/words/take.py <Cura's resources/i18n> "$from/web/dist"`,
+# and then the line below by itself.
 web/slicer/pack.py release cura "$from/web/dist"

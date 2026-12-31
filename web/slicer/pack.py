@@ -185,6 +185,40 @@ def lists():
     }
 
 
+HIDDEN = {"polygon", "polygons", "extruder", "optional_extruder"}  # As in `cura/settings.js`.
+
+
+def said(base):
+    """What the settings say in English: `(whose, text)` of each name, explanation and choice that is shown."""
+
+    def walk(settings):
+        for key, one in settings.items():
+            is_group = one.get("type") == "category"
+            if one.get("type") not in HIDDEN:
+                yield f"{key} label", one["label"]
+                if one.get("description") and not is_group:
+                    yield f"{key} description", one["description"]
+                for choice, text in (one.get("options") or {}).items():
+                    yield f"{key} option {choice}", text
+            yield from walk(one.get("children") or {})
+
+    return list(walk(base["settings"]))
+
+
+def words(base):
+    """The same in other languages, `words/README.md`: whose each text is, once, and the texts of each language in that order."""
+    english = said(json.loads(base))
+    compact = lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode()
+    out = {"words.json": compact([whose for whose, _ in english])}
+    for file in sorted((HERE / "words").glob("*.tsv")):
+        rows = [line.split("\t") for line in file.read_text().splitlines()]
+        plain = lambda text: re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], text)
+        if [(row[0], plain(row[1])) for row in rows] != english:
+            sys.exit(f"{file.relative_to(ROOT)} is not of what this Cura says: web/slicer/words/take.py")
+        out[f"words-{file.stem}.json"] = compact([plain(row[2]) for row in rows])
+    return out
+
+
 def blocks(data, lc, count):
     size = -(-len(data) // count)
     for at in range(0, len(data), size):
@@ -256,6 +290,10 @@ def parts_of(name, dist, parts):
             ]:
                 parts[part] = list(blocks((dist / path).read_bytes(), lc, count))
         parts["printers.json"] = list(blocks(printers(), 4, 1))
+        # Last, so that nobody waits for a language to begin.
+        parts = {part: some for part, some in parts.items() if not part.startswith("words")}
+        base = b"".join(map(unblock, parts["base.json"]))
+        parts |= {part: list(blocks(text, 3, 1)) for part, text in words(base).items()}
     elif name in ENGINES:
         parts["engine.wasm"] = list(blocks(ENGINES[name].read_bytes(), 4, 1))
     elif name == "lists":
@@ -283,6 +321,7 @@ def is_of_what_is_here(name):
     same = screen == PAGES[name]()
     if name == "cura":
         same &= whole("printers.json") == printers()
+        same &= {part: whole(part) for part in parts if part.startswith("words")} == words(whole("base.json"))
     elif name in ENGINES:
         same &= whole("engine.wasm") == ENGINES[name].read_bytes()
     else:
@@ -340,4 +379,5 @@ def main():
             sys.exit(__doc__)
 
 
-main()
+if __name__ == "__main__":
+    main()
