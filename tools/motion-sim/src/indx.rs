@@ -75,8 +75,6 @@ pub struct Indx {
     samples: VecDeque<(u32, i32)>,
     /// What its accelerometer has measured that nobody has asked for yet, as it sends that.
     shook: VecDeque<u32>,
-    /// It takes 1600 a second: `SAMPLE_RATE` of `klippy/extras/indx_accelerometer.py`. That is half of what there is.
-    skips: bool,
     /// What gets lost as nobody has asked for it.
     pub lost: u32,
 }
@@ -111,7 +109,6 @@ impl Default for Indx {
             next: 0.0,
             samples: VecDeque::new(),
             shook: VecDeque::new(),
-            skips: false,
             lost: 0,
         }
     }
@@ -124,10 +121,6 @@ impl Indx {
             return self.shook.clear();
         }
         for [x, y, z] in all {
-            self.skips = !self.skips;
-            if self.skips {
-                continue;
-            }
             // The chip stands upright in it.
             let ten = |is: f64| (is / 3.906).clamp(-512.0, 511.0) as i32 as u32 & 0x3ff;
             self.shook

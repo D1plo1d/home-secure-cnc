@@ -191,12 +191,16 @@ fn it_stops_if_a_driver_has_lost_count() {
 
 #[test]
 fn it_finds_out_how_uneven_its_motors_are() {
-    // The accelerometer in the head of an INDX goes to 2 g only.
+    // The accelerometer in the head of an INDX goes to 2 g only, and says how it is half as often.
     for (text, share) in [(ONE, 1.0), (INDX, 0.5)] {
         let Some(mut m) = printer(text, false) else {
             return;
         };
-        m.rings = Some(Rings::new([190.0, 190.0]));
+        let mut rings = Rings::new([190.0, 190.0]);
+        if share < 1.0 {
+            rings.samples_a_second = 1604.0;
+        }
+        m.rings = Some(rings);
         let of = |two, from, four, other| {
             [
                 [0.0; 2],
