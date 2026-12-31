@@ -155,8 +155,14 @@ mod tests {
     /// says early what has grown.
     #[test]
     fn is_small() {
-        let size: usize = PARTS.iter().map(|(_, b)| b.len()).sum();
+        let is_language = |name: &str| name.starts_with("words-");
+        let all = PARTS.iter().filter(|(name, _)| !is_language(name));
+        let size: usize = all.map(|(_, b)| b.len()).sum();
         assert!(size < 145_000, "{size}");
+        // What is said in each other language.
+        for (name, bytes) in PARTS.iter().filter(|(name, _)| is_language(name)) {
+            assert!(bytes.len() < 32_000, "{name}: {}", bytes.len());
+        }
     }
 
     /// Every one of Klipper's settings that is offered is one that the firmware
