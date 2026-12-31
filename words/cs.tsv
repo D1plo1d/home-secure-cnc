@@ -1,0 +1,1149 @@
+nozzle	tryska
+bed	podložka
+chamber	komora
+belt	pás
+table	stůl
+print	tisk
+head	hlava
+left	vlevo
+right	vpravo
+front	vpředu
+back	vzadu
+white	bílá
+black	černá
+grey	šedá
+red	červená
+orange	oranžová
+yellow	žlutá
+green	zelená
+blue	modrá
+purple	fialová
+pink	růžová
+brown	hnědá
+clear	čirá
+silk	hedvábná
+matte	matná
+minutes	minut
+{1} min	{1} min
+the filament	filament
+the print	tisk
+the file	soubor
+off	vypnuto
+on	zapnuto
+Add something to make	Přidat něco k výrobě
+Could not reach the device: {1}	K zařízení se nelze připojit: {1}
+It is not in the queue any more: done, or taken out.	Už to není ve frontě: hotovo, nebo odebráno.
+It is done.	Je to hotové.
+Being printed on {1}	Tiskne se na: {1}
+Waiting on {1}	Čeká na: {1}
+It is held back for now.	Zatím je to odložené.
+It waits its turn.	Čeká, až na to přijde řada.
+Being printed	Tiskne se
+Waiting	Čeká
+{1} of {2} done	hotovo {1} z {2}
+about {1} left	ještě asi {1}
+{1} h {2} min	{1} h {2} min
+Empty	Prázdné
+Prints with more filaments than a printer here has room for	Tiskne více filamenty, než se do zdejší tiskárny vejde
+No machine here can make this kind of file	Žádný zdejší stroj neumí vyrobit tento druh souboru
+Made for another model of machine	Připraveno pro jiný model stroje
+Its machine cannot make it	Jeho stroj to vyrobit neumí
+Too big for any machine here	Příliš velké pro všechny zdejší stroje
+Needs another nozzle	Potřebuje jinou trysku
+Its layers are too thin for any machine here	Vrstvy jsou příliš tenké pro všechny zdejší stroje
+Needs more heat than any machine here has	Potřebuje více tepla, než má kterýkoli zdejší stroj
+Sliced for a printer that is not here.	Připraveno pro tiskárnu, která tu není.
+Add the model again	Přidejte model znovu
+a line of the file could not be read	řádek souboru se nepodařilo přečíst
+the file goes outside the machine	soubor jede mimo stroj
+the file moves before homing	soubor se pohybuje před nalezením výchozí polohy
+the file pushes filament through a cold nozzle	soubor tlačí filament studenou tryskou
+the file wants more heat than allowed	soubor chce více tepla, než je dovoleno
+the file asks for something this machine cannot do	soubor žádá něco, co tento stroj neumí
+the file pushes more filament at once than the settings allow	soubor tlačí najednou více filamentu, než dovoluje nastavení
+the bed's screws need a turn	šrouby podložky je třeba dotáhnout
+the motors that lift it could not put it straight	motory, které ji zvedají, ji nedokázaly srovnat
+something that the machine itself has to work out did not come out	něco, co si stroj musí zjistit sám, se nepodařilo
+its accelerometer says nothing that anything can be made of	jeho akcelerometr nedává nic použitelného
+the nozzle came off its head	tryska odpadla z hlavy
+That is up to an admin	To může jen správce
+There is no filament in it: put some in first	Není v ní filament: nejdřív nějaký vložte
+It is not known any more	Už to není známé
+It cannot be reached now	Teď není dostupné
+Not while it is doing something else	Ne, když dělá něco jiného
+Home the machine first	Nejdřív najeďte strojem do výchozí polohy
+Push it to its place by hand first, and say so	Nejdřív jej rukou posuňte na místo a potvrďte to
+The nozzle is too cold	Tryska je příliš studená
+That is hotter than allowed	To je teplejší, než je dovoleno
+That is outside the machine	To je mimo stroj
+There is no room for this file on the device	Na zařízení není pro tento soubor místo
+The queue is full: remove something first	Fronta je plná: nejdřív něco odeberte
+The shared queue is full: remove what is made first	Sdílená fronta je plná: nejdřív odeberte, co je hotové
+Not while more than half of the devices that share the queue cannot be reached	Ne, dokud je nedostupná více než polovina zařízení, která sdílejí frontu
+The SD card is not in	Není vložena SD karta
+This device cannot drive another machine	Toto zařízení nemůže řídit další stroj
+This machine cannot do that	To tento stroj neumí
+Somebody has to measure first how far its motors move it	Nejdřív musí někdo změřit, jak daleko jím motory pohnou
+Say first whether the print goes on	Nejdřív řekněte, zda má tisk pokračovat
+It is open: shut the lid or the door first	Je otevřená: nejdřív zavřete víko nebo dvířka
+One of its own boards does not answer yet	Jedna z jejích vlastních desek ještě neodpovídá
+Say how many mm that is	Uveďte, kolik je to mm
+the board {1}	deska {1}
+Stopped	Zastaveno
+Everything is off.	Všechno je vypnuté.
+Make sure that it is safe before going on.	Než budete pokračovat, ujistěte se, že je to bezpečné.
+The {1} sensor is not reading	Senzor nedává údaje: {1}
+Switch the machine off at the wall and check the sensor's wire.	Vypněte stroj ze zásuvky a zkontrolujte vodič senzoru.
+The {1} got too hot	Přehřátí: {1}
+It was hotter than allowed, or its sensor is shorted.	Teplota byla vyšší, než je dovoleno, nebo má senzor zkrat.
+The {1} is not getting hotter	Přestalo se zahřívat: {1}
+The heater or its sensor may have come loose.	Topení nebo jeho senzor se možná uvolnily.
+The {1} lost its heat	Ztráta tepla: {1}
+It did not find the bed	Podložka nebyla nalezena
+{1} did not find its switch	{1}: koncový spínač nebyl nalezen
+Check that nothing is in the way and that the switch clicks.	Zkontrolujte, že nic nepřekáží a že spínač cvakne.
+{1} does not answer	Neodpovídá: {1}
+Check the cable to it.	Zkontrolujte kabel, který tam vede.
+A sensor on {1} is not reading	Senzor nedává údaje: {1}
+Switch the machine off at the wall and check the wires of its sensors.	Vypněte stroj ze zásuvky a zkontrolujte vodiče jeho senzorů.
+{1} was told too late	Příkazy dorazily příliš pozdě: {1}
+What drives a motor on {1} does not answer	Neodpovídá ovladač motoru: {1}
+The nozzle's load cell on {1} is not right	Tenzometr trysky není v pořádku: {1}
+It says nothing, or that the nozzle is pushed far too hard.	Nehlásí nic, nebo hlásí, že je tryska tlačena příliš silně.
+Check that nothing pushes on the nozzle, and the cell's cable.	Zkontrolujte, že na trysku nic netlačí, a také kabel tenzometru.
+{1}: its switch closed at the wrong place	{1}: spínač sepnul na špatném místě
+It may be loose, or have been moved.	Možná je uvolněný nebo posunutý.
+Look whether something is in its way, and at its cable.	Podívejte se, zda mu něco nepřekáží, a na jeho kabel.
+The door was opened while something moved	Dvířka se otevřela, když se něco pohybovalo
+Shut it, and start again.	Zavřete je a začněte znovu.
+The head ran into something	Hlava do něčeho narazila
+Take away what is in its way, and start the print again.	Odstraňte, co překáží, a spusťte tisk znovu.
+The motors could not keep up	Motory nestíhaly
+This is a fault in the software: please report it.	Je to chyba v softwaru: prosíme, nahlaste ji.
+Switch the printer off at the wall.	Vypněte tiskárnu ze zásuvky.
+The chamber's board does not answer	Deska komory neodpovídá
+Check the cable to it, and that it still has Prusa's firmware.	Zkontrolujte její kabel a že má stále firmware od Prusy.
+The bed's own board waits for its firmware's name	Deska podložky čeká na název svého firmwaru
+It only listens to somebody who has the same Prusa firmware that this printer had last.	Poslouchá jen toho, kdo má stejný firmware od Prusy, jaký měla tato tiskárna naposledy.
+Put that file on the card as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	Uložte ten soubor na kartu jako PRUSA/FIRMWARE.BBF a tiskárnu vypněte a zapněte.
+The bed's board has switched the mains off	Deska podložky odpojila síťové napětí
+Some of the current went elsewhere: the residual-current protection has tripped.	Část proudu odtekla jinam: zapůsobil proudový chránič.
+Do not use the printer before somebody who knows about mains voltage has looked at it.	Nepoužívejte tiskárnu, dokud ji neprohlédne někdo, kdo rozumí síťovému napětí.
+The mains went away	Vypadlo síťové napětí
+The bed's board says that the power failed.	Deska podložky hlásí výpadek proudu.
+The fan of the power supply does not turn	Ventilátor zdroje se netočí
+Check that nothing is in its way.	Zkontrolujte, že mu nic nepřekáží.
+The bed's sensor is not reading	Senzor podložky nedává údaje
+Check its wire.	Zkontrolujte jeho vodič.
+The bed's sensor is shorted	Senzor podložky má zkrat
+A fan under the bed does not turn	Ventilátor pod podložkou se netočí
+The other fan under the bed does not turn	Druhý ventilátor pod podložkou se netočí
+The mains are not right	Síťové napětí není v pořádku
+The bed's board says that their voltage or frequency is not what it should be.	Deska podložky hlásí, že napětí nebo frekvence nejsou správné.
+The bed does not draw what it should	Podložka neodebírá tolik proudu, kolik by měla
+Its heater or the wire to that may be broken.	Její topení nebo vodič k němu mohou být vadné.
+The power supply is not right	Napájecí zdroj není v pořádku
+The bed is not getting hotter as it should	Podložka se nezahřívá, jak by měla
+Its heater or its sensor may have come loose.	Její topení nebo senzor se možná uvolnily.
+The bed's board is too hot	Deska podložky je příliš horká
+Let it cool down, and check its fan.	Nechte ji vychladnout a zkontrolujte její ventilátor.
+The bed's board was told nothing for too long	Deska podložky příliš dlouho nic nedostala
+It switched the bed off by itself, as it should.	Podložku sama vypnula, jak má.
+The print head does not answer	Tisková hlava neodpovídá
+Check the cable to the head.	Zkontrolujte kabel hlavy.
+The head does not see how hot the nozzle is	Hlava nevidí, jak horká je tryska
+It has put far more heat into it than it sees.	Dala jí mnohem více tepla, než vidí.
+Let it cool down, and look whether the nozzle sits right and what looks at it is clean.	Nechte ji vychladnout a podívejte se, zda tryska dobře sedí a její senzor je čistý.
+The nozzle is colder than it can be	Tryska hlásí nižší teplotu, než je možné
+The head's sensor for the nozzle may be broken or dirty.	Senzor trysky v hlavě může být vadný nebo špinavý.
+The head cannot read how hot the nozzle is	Hlava nedokáže zjistit, jak horká je tryska
+Look whether what looks at the nozzle is clean.	Podívejte se, zda je senzor, který míří na trysku, čistý.
+The nozzle got too hot	Tryska se příliš zahřála
+Let it cool down.	Nechte ji vychladnout.
+If it happens again, the head needs a repair.	Pokud se to stane znovu, hlava potřebuje opravu.
+The head's load cell is not right	Tenzometr hlavy není v pořádku
+What it says does not come through whole.	Jeho údaje nedorazí celé.
+Check the head's cable.	Zkontrolujte kabel hlavy.
+The print head has started anew by itself	Tisková hlava se sama restartovala
+If it happens again, check the head's cable.	Pokud se to stane znovu, zkontrolujte kabel hlavy.
+The print head is too cold	Tisková hlava je příliš studená
+It is made for a warmer room, or its sensor is broken.	Je určena do teplejší místnosti, nebo má vadný senzor.
+The print head is too hot	Tisková hlava je příliš horká
+Let it cool down, and check its fans.	Nechte ji vychladnout a zkontrolujte její ventilátory.
+The chamber may be too warm.	V komoře je možná příliš teplo.
+The print head says that something is wrong	Tisková hlava hlásí, že je něco špatně
+It says number {1}.	Hlásí číslo {1}.
+The bed's board says that something is wrong	Deska podložky hlásí, že je něco špatně
+The printer gave it up.	Tiskárna to vzdala.
+Its screen may say more	Více možná řekne její displej
+Looking for it	Hledá se
+Not reached	Nedostupné
+Sending the file · {1}%	Odesílání souboru · {1}%
+Printing something that is not from here	Tiskne něco, co není odsud
+Finding out how it shakes	Zjišťuje, jak vibruje
+Finding its place	Hledá výchozí polohu
+Running a macro	Spouští makro
+Warming up	Zahřívá se
+Letting the nozzle cool, so that it does not drip	Nechává trysku vychladnout, aby nekapala
+Printing	Tiskne
+Coming to a pause	Brzy se pozastaví
+Warming up again	Znovu se zahřívá
+Going back to where it was	Vrací se tam, kde byla
+The head hit something.	Hlava do něčeho narazila.
+Finding its place again	Znovu hledá výchozí polohu
+Reading how far it was	Čte, jak daleko byla
+Stopping	Zastavuje se
+Waiting for you	Čeká na vás
+Changing material	Výměna materiálu
+Getting {1} · {2}%	Stahuje {1} · {2}%
+Getting {1}	Stahuje {1}
+Resting	Odpočívá
+Ready	Připravena
+Moving	Pohybuje se
+The bed has gone off.	Podložka se vypnula.
+See whether the print still sticks to it before it goes on.	Než bude pokračovat, podívejte se, zda na ní výtisk stále drží.
+After 10 minutes the nozzle goes off.	Po 10 minutách se tryska vypne.
+The bed stays warm for 24 hours.	Podložka zůstane teplá 24 hodin.
+After 10 minutes the nozzle goes off, and the bed rests at {1} °C.	Po 10 minutách se tryska vypne a podložka zůstane na {1} °C.
+After 10 minutes the nozzle goes off, and the bed with it.	Po 10 minutách se tryska vypne a podložka také.
+, and the bed rests at {1} °C.	, a podložka zůstane na {1} °C.
+, and the bed with it.	, a podložka také.
+It cannot be reached	Není dostupná
+What it prints goes on without this device.	To, co tiskne, pokračuje bez tohoto zařízení.
+Look at its settings	Podívat se na její nastavení
+Give this job up	Vzdát tuto úlohu
+The printer has stopped	Tiskárna se zastavila
+It is safe again	Už je to bezpečné
+Not tried yet	Ještě nevyzkoušeno
+Somebody has to see that its motors and switches are right.	Někdo musí ověřit, že její motory a spínače jsou v pořádku.
+It gets nothing to make before.	Dříve nedostane nic k výrobě.
+Go on	Pokračovat
+Changing the material	Výměna materiálu
+Close	Zavřít
+The filament was taken out	Filament byl vyjmut
+Write <1>{1}</1> on the roll.	Napište <1>{1}</1> na cívku.
+With that it is known again when you put it back on.	Podle toho ji poznáme, až ji znovu nasadíte.
+With that it is known again when you put it back on, with {1}.	Podle toho ji poznáme, až ji znovu nasadíte, s: {1}.
+, with {1}	, s: {1}
+It is on it	Je to na ní
+The roll is empty	Cívka je prázdná
+Change the filament	Vyměnit filament
+Now {1}	Teď {1}
+The print goes on with that.	Tisk pokračuje s ním.
+Change it	Vyměnit
+Another roll	Jiná cívka
+How high is it?	Jak vysoko to je?
+Bring the nozzle down, in mm, until the paper just drags.	Spouštějte trysku, v mm, dokud papír lehce nedrhne.
+It is hot.	Je horká.
+It drags	Drhne
+Stop here	Tady skončit
+There is no filament in it	Není v ní filament
+The print waits for it, with the nozzle out of the way.	Tisk na něj čeká a tryska stojí stranou.
+Carry on	Pokračovat
+The filament does not move	Filament se nehýbe
+It has run out, hangs on its roll, or cannot get through the nozzle.	Došel, zachytil se na cívce, nebo neprojde tryskou.
+The print waits, with the nozzle out of the way.	Tisk čeká a tryska stojí stranou.
+It is free again: carry on	Už je volný: pokračovat
+Do not watch it in this print	Při tomto tisku jej nehlídat
+The filament has run out	Filament došel
+It has not: carry on	Nedošel: pokračovat
+The roll is nearly empty	Cívka je téměř prázdná
+By the count, {1}.	Podle počítání: {1}.
+By the count, hardly anything is left.	Podle počítání už nezbývá téměř nic.
+hardly anything is left	nezbývá téměř nic
+There is more on it: carry on	Je na ní víc: pokračovat
+Time for another filament	Čas na jiný filament
+The print asks for a change here.	Tisk tu žádá o výměnu.
+Put in the {1}	Vložte {1}
+Put in tool {1}	Vložte nástroj {1}
+Give up	Vzdát
+It needs your eyes	Je třeba se podívat
+A pause was planned here	Tady byla naplánovaná pauza
+The print waits for you.	Tisk na vás čeká.
+Do what you want to do, then carry on.	Udělejte, co potřebujete, a pak pokračujte.
+The file asks you to have a look	Soubor vás žádá, abyste se podívali
+The door is open	Dvířka jsou otevřená
+Shut it, and it carries on by itself.	Zavřete je a pokračuje sama.
+The power is going	Vypadává proud
+Its nozzle is off the print.	Tryska je odjetá od výtisku.
+If the power stays after all, it goes on by itself in a few seconds.	Pokud proud přece jen vydrží, za pár sekund pokračuje sama.
+If not, it can go on once that is back.	Pokud ne, může pokračovat, až se vrátí.
+The nozzle did not find one.	Tryska nenašla žádný plát.
+Put one on, all of the way to the back, then carry on: it looks again.	Položte plát, až úplně dozadu, a pokračujte: podívá se znovu.
+The bed leans	Podložka je nakloněná
+It is higher on one side than on the other by more than the nozzle should have to follow.	Na jedné straně je výš než na druhé, a to víc, než by tryska měla vyrovnávat.
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud, and is measured again.	Umí se srovnat sama: sjede úplně dolů, až motory začnou prokluzovat, což je hlasité, a pak se znovu změří.
+Nothing may lie below it.	Pod ní nesmí nic ležet.
+Hang it straight	Srovnat
+Is there room above?	Je nahoře místo?
+The bed goes far up again to make the next thing.	Podložka vyjede zase vysoko, aby vyrobila další kus.
+What is made already may run into the lid or the filament's tube.	Co je už hotové, může narazit do víka nebo do trubičky filamentu.
+If there is room, or the lid is off, carry on.	Pokud je tam místo nebo je víko sundané, pokračujte.
+The nozzle is not clean	Tryska není čistá
+It touched the bed again and again, and something still hangs on it.	Znovu a znovu se dotýkala podložky a stále na ní něco visí.
+Wipe it with a brass brush, and mind that it is hot.	Otřete ji mosazným kartáčkem a pozor, je horká.
+Then carry on.	Pak pokračujte.
+The head has lost its nozzle	Hlava ztratila trysku
+Or it could not take the right one.	Nebo si nemohla vzít tu správnou.
+Look at the head and at the docks, and put the nozzle back into its own dock.	Podívejte se na hlavu a na doky a vraťte trysku do jejího doku.
+It may be hot.	Může být horká.
+Then carry on: the head takes it again by itself.	Pak pokračujte: hlava si ji sama zase vezme.
+The fan for the print does not turn	Ventilátor pro výtisk se netočí
+It gets power, and says that it stands still.	Dostává proud a hlásí, že stojí.
+Look whether something holds it, then carry on.	Podívejte se, zda ho něco nedrží, a pak pokračujte.
+The nozzle's own fan does not turn	Ventilátor trysky se netočí
+Without it the filament melts above the nozzle and blocks it, so the nozzle is off.	Bez něj se filament roztaví nad tryskou a ucpe ji, proto je tryska vypnutá.
+Look whether something holds the fan, then carry on.	Podívejte se, zda ventilátor něco nedrží, a pak pokračujte.
+The head runs into something	Hlava do něčeho naráží
+Again and again.	Znovu a znovu.
+Take away what is in its way, such as a corner that has come up, then carry on.	Odstraňte, co překáží, třeba zvednutý roh, a pak pokračujte.
+Ready to go on	Připravena pokračovat
+It knows where it was, and the nozzle is full again.	Ví, kde byla, a tryska je znovu plná.
+{1} has to come out of it.	Musí z ní vyjít {1}.
+If the changer was at work when the power went, bring it back first: Macros, under ⋯.	Pokud při výpadku proudu pracoval měnič, nejdřív ho vraťte: Makra, pod ⋯.
+Wipe it clean, then carry on.	Otřete ji dočista a pak pokračujte.
+Paused	Pozastaveno
+Is the {1} empty?	Je to prázdné? ({1})
+It has just been switched on.	Právě byla zapnuta.
+Take off anything that is on it.	Sundejte vše, co na ní je.
+It is empty	Je prázdná
+It	To
+One moment	Okamžik
+The nozzle is still hot, so the printer takes it off the print before it sticks.	Tryska je stále horká, proto ji tiskárna odsune od výtisku, než se přilepí.
+Take off what there is	Sundejte, co tam je
+It cannot go on afterwards.	Potom už nepůjde pokračovat.
+The bed is kept at {1} °C.	Podložka se udržuje na {1} °C.
+If the nozzle sticks to it, warm that up first, under ⋯.	Pokud se na něj tryska lepí, nejdřív ji zahřejte, pod ⋯.
+Let the bed cool	Nechat podložku vychladnout
+Back	Zpět
+Go on with {1}?	Pokračovat s {1}?
+It was cut short at {1}%.	Přerušeno na {1}%.
+Have a look first: does it still stick to the bed, is nothing in the way, and is there filament?	Nejdřív se podívejte: drží to stále na podložce, nic nepřekáží a je tam filament?
+Then it warms up and finds its place.	Pak se zahřeje a najde výchozí polohu.
+The nozzle is off the print already.	Tryska už je odjetá od výtisku.
+The bed is kept at {1} °C until then.	Do té doby se podložka udržuje na {1} °C.
+Give it up	Vzdát to
+and put it with <1>{1} no. {2}{3}</1> of {4}	a přidejte k tomu <1>{1} č. {2}{3}</1> z {4}
+{1} is done	{1}: hotovo
+How did it come out?	Jak to dopadlo?
+Take it off the {1}{2}.	Sundejte to z tiskárny ({1}{2}).
+It came out well	Povedlo se
+Make it again	Vyrobit znovu
+On line {1}, {2}: {3}.	Na řádku {1}, {2}: {3}.
+On line {1}, {2}.	Na řádku {1}, {2}.
+On line {1}, something was wrong: {2}.	Na řádku {1} bylo něco špatně: {2}.
+On line {1}, something was wrong.	Na řádku {1} bylo něco špatně.
+It was stopped before it was done.	Zastaveno dřív, než to bylo hotové.
+something was wrong	něco bylo špatně
+{1} is not finished	{1}: nedokončeno
+Take off what there is.	Sundejte, co tam je.
+Take it away	Odebrat
+Where is it?	Kde je?
+It has no switches there to find out by itself.	Nemá tam spínače, aby to zjistila sama.
+Its motors are off until you say that it is there.	Její motory jsou vypnuté, dokud neřeknete, že tam je.
+It is there	Je tam
+Set up for {1}	Připravit na {1}
+the next job	další úlohu
+First let the machine find its place.	Nejdřív najít výchozí polohu.
+Home	Výchozí poloha
+I am next to it: start	Stojím u toho: spustit
+Start	Spustit
+Not enough on the roll	Na cívce není dost
+{1} takes about {2}, and the {3} in {4} ({5}) has {6}.	{1} spotřebuje asi {2} a na {3} v {4} ({5}) je {6}.
+The last {1} of a roll are not relied on.	S posledními {1} cívky se nepočítá.
+Put on another roll, or start with this one: when it is empty the print waits for the next.	Nasaďte jinou cívku, nebo začněte s touto: až bude prázdná, tisk počká na další.
+{1} takes about {2}, and the {3} in {4}.	{1} spotřebuje asi {2}, nasazeno je {3} v {4}.
+{1} takes about {2}, and the {3} ({4}) has {5}.	{1} spotřebuje asi {2} a na {3} ({4}) je {5}.
+{1} takes about {2}, and the {3}.	{1} spotřebuje asi {2}, nasazeno je {3}.
+{1} takes about {2}, and the roll in {3} ({4}) has {5}.	{1} spotřebuje asi {2} a na cívce v {3} ({4}) je {5}.
+{1} takes about {2}, and the roll in {3}.	{1} spotřebuje asi {2}, což je na cívku v {3} moc.
+{1} takes about {2}, and the roll ({3}) has {4}.	{1} spotřebuje asi {2} a na cívce ({3}) je {4}.
+{1} takes about {2}, and the roll.	{1} spotřebuje asi {2}, což je na cívku moc.
+The next part	Další díl
+Put on another roll	Nasadit jinou cívku
+Start with this one	Začít s touto
+Load {1}	Zavést {1}
+{1} needs it, in <1>{2}</1>.	{1} ho potřebuje, v <1>{2}</1>.
+{1} needs it.	{1} ho potřebuje.
+Say what is in it	Říct, co v ní je
+Next: {1}	Další: {1}
+what you added	co jste přidali
+For {1}.	Pro {1}.
+It takes about {1}.	Potrvá to asi {1}.
+Print	Tisknout
+Set it up	Připravit
+There is filament in it	Je v ní filament
+Say what it is, and it can print with it.	Řekněte, co to je, a může s ním tisknout.
+Say what it is	Říct, co to je
+About {1} short: it will wait for another roll.	Bude chybět asi {1}: počká na další cívku.
+More about {1}	Více: {1}
+Pause	Pauza
+Do not wait for that	Nečekat na to
+· layer {1}	· vrstva {1}
+{1}% · {2} left{3}	{1}% · ještě {2}{3}
+{1}% · nearly done{2}	{1}% · téměř hotovo{2}
+{1} °C, cooling	{1} °C, chladne
+bed <1>{1} → {2} °C</1>	podložka <1>{1} → {2} °C</1>
+bed <1>{1} °C</1>	podložka <1>{1} °C</1>
+looking for {1}	hledám {1}
+the lid is open	víko je otevřené
+it is not cooled	není chlazeno
+the door is open: do not reach in, the nozzle burns badly	dvířka jsou otevřená: nesahejte dovnitř, tryska těžce popálí
+the door is open	dvířka jsou otevřená
+: do not reach in, the nozzle burns badly	: nesahejte dovnitř, tryska těžce popálí
+the chamber is far too hot: everything that heats is off	v komoře je až příliš horko: vše, co topí, je vypnuté
+the chamber is too hot: its fans go as fast as they can	v komoře je příliš horko: ventilátory jedou naplno
+{1} do not turn	{1}: netočí se
+{1} does not turn	{1}: netočí se
+the fan for the print	ventilátor pro výtisk
+the nozzle's own fan	ventilátor trysky
+Make {1} next	Vyrobit {1} jako další
+How each of them stands	Jak si který stojí
+No. {1}{2}: all made	Č. {1}{2}: vše hotovo
+No. {1}{2}: {3} of {4} made	Č. {1}{2}: hotovo {3} z {4}
+{1} of {2} made	hotovo {1} z {2}
+Did not come out.	Nepovedlo se.
+Try again	Zkusit znovu
+{1} had begun on it, and cannot be reached.	{1} s tím začala a není dostupná.
+It is not being made	Nevyrábí se
+No machine here can make it	Žádný zdejší stroj to neumí vyrobit
+Waits for {1}	Čeká na {1}
+Waits for {1}.	Čeká na {1}.
+Waits until {1} is on a printer.	Čeká, až bude {1} na tiskárně.
+Have one ask for it	Ať si o něj některá řekne
+, {1} given to other printers	, {1} předáno jiným tiskárnám
+All made · held back	Vše hotovo · odloženo
+All made	Vše hotovo
+{1} · held back	{1} · odloženo
+{1} of {2} complete · {3} of {4} · held back	celých {1} z {2} · {3} z {4} · odloženo
+{1} of {2} complete · {3} of {4}	celých {1} z {2} · {3} z {4}
+{1} of {2} · held back	{1} z {2} · odloženo
+· held back	· odloženo
+Added on a printer further away.	Přidáno na vzdálenější tiskárně.
+The others do not know of it yet.	Ostatní o tom ještě nevědí.
+Build it	Sestavit
+Instructions	Návod
+one moment…	okamžik…
+Some of it did not come out.	Něco se nepovedlo.
+It waits for an answer on a printer next to the one that it was added on.	Čeká na odpověď na tiskárně vedle té, na které to bylo přidáno.
+Show {1} more of {2}	Zobrazit dalších {1} z {2}
+From the top down: each goes to the next free printer that has the right material on.	Shora dolů: každé jde na další volnou tiskárnu se správným materiálem.
+Show {1} more	Zobrazit dalších {1}
+To make	K výrobě
+Made	Hotovo
+The SD card is gone	SD karta je pryč
+It was taken out, or it failed.	Někdo ji vyndal, nebo selhala.
+Nothing can be made without it.	Bez ní nelze nic vyrobit.
+Put it back in, then switch the device off and on: the queue will still be there.	Vraťte ji a zařízení vypněte a zapněte: fronta tam stále bude.
+{1} in the queue is on it.	Je na ní {1} z fronty.
+Put it in, then switch the device off and on.	Vložte ji a zařízení vypněte a zapněte.
+What you add until then is forgotten when you do.	Co do té doby přidáte, se tím zapomene.
+{1} in the queue are on it.	Je na ní {1} z fronty.
+Yes, forget it	Ano, zapomenout
+Yes, forget all {1}	Ano, zapomenout všech {1}
+I no longer have it	Už ji nemám
+{1} cannot be reached	{1} není dostupná
+Some of the devices that share the queue cannot be reached	Některá ze zařízení, která sdílejí frontu, nejsou dostupná
+Nothing new is started from the shared queue	Ze sdílené fronty se nic nového nespouští
+{1}, and could be making the same thing.	{1} a možná vyrábí totéž.
+Printers only start what more than half of the devices agree on.	Tiskárny spouštějí jen to, na čem se shodne více než polovina zařízení.
+What is being made goes on, and what you add now is made by this device alone.	Co se vyrábí, pokračuje, a co teď přidáte, vyrobí jen toto zařízení.
+Go on without them	Pokračovat bez nich
+If they stay away, you can have this one go on without them in a minute or two.	Pokud se neobjeví, za minutu nebo dvě může toto pokračovat bez nich.
+The shared queue is full	Sdílená fronta je plná
+Remove what is made, and there is room again.	Odeberte, co je hotové, a bude zase místo.
+Until then this device makes by itself what you add.	Do té doby vyrobí toto zařízení samo, co přidáte.
+Update this printer.	Aktualizujte tuto tiskárnu.
+Update {1}.	Aktualizujte {1}.
+Which printer is it for?	Pro kterou tiskárnu to je?
+The printer keeps its own firmware.	Tiskárna si ponechá svůj firmware.
+This device gives it what to print.	Toto zařízení jí dává, co má tisknout.
+Set up a printer	Nastavit tiskárnu
+Say which printer it is, and what is sliced here will suit it.	Řekněte, která tiskárna to je, a co se zde připraví, pro ni bude vhodné.
+What does this device drive?	Co toto zařízení řídí?
+Add a machine	Přidat stroj
+This device has just enough power for one machine.	Toto zařízení má výkon právě pro jeden stroj.
+The next one needs a device of its own, and can share this queue.	Další potřebuje vlastní zařízení a může sdílet tuto frontu.
+This device drives {1} machines at most.	Toto zařízení řídí nejvýše {1} stroje.
+This device has just enough power for one machine	Toto zařízení má výkon právě pro jeden stroj
+This device drives {1} machines at most	Toto zařízení řídí nejvýše {1} stroje
+Nothing to make yet.	Zatím není co vyrábět.
+Add the sliced file from the slicer for your printer, as G-code, .bgcode or .gcode.3mf.	Přidejte soubor připravený slicerem pro vaši tiskárnu, jako G-code, .bgcode nebo .gcode.3mf.
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code from your slicer or CAM, one file or a whole assembly.	Přidejte model (STL, OBJ, 3MF nebo STEP), sestavu nebo G-code ze sliceru či CAM, jeden soubor nebo celou sestavu.
+There is no SD card in the device, so this list is forgotten when it is switched off.	V zařízení není SD karta, takže se tento seznam po vypnutí zapomene.
+How many	Kolik
+Let it go ahead	Pustit dál
+Yes, remove it everywhere	Ano, odebrat všude
+Remove	Odebrat
+Hold it back	Odložit
+Make it first	Vyrobit jako první
+{1} not answering	{1} neodpovídají
+All printers	Všechny tiskárny
+Asking them…	Ptám se jich…
+Free	Volná
+{1} · {2} left	{1} · ještě {2}
+· {1} left	· ještě {1}
+{1} is done: take it off	{1}: hotovo, sundejte to
+What it made is done: take it off	Co vyrobila, je hotové: sundejte to
+What it made	Co vyrobila
+Needs filament for {1}	Potřebuje filament pro {1}
+Needs filament	Potřebuje filament
+It has stopped	Zastavila se
+Needs you to have a look	Je třeba se podívat
+Find one by its name	Najít podle jména
+Find a printer by its name	Najít tiskárnu podle jména
+Which ones	Které
+1 printer does not answer.	1 tiskárna neodpovídá.
+It may be switched off, or out of reach of the network.	Možná je vypnutá nebo mimo dosah sítě.
+They may be switched off, or out of reach of the network.	Možná jsou vypnuté nebo mimo dosah sítě.
+{1} printers do not answer.	Tiskárny, které neodpovídají: {1}.
+No printer is called that.	Žádná tiskárna se tak nejmenuje.
+None needs you now.	Žádná vás teď nepotřebuje.
+None now.	Teď žádné.
+Show more of {1}	Zobrazit více z {1}
+‹ All printers	‹ Všechny tiskárny
+It cannot be reached now.	Teď není dostupná.
+Whoever is near it can see whether it is on.	Kdo je poblízku, uvidí, zda je zapnutá.
+One moment…	Okamžik…
+Done	Hotovo
+Fewer	Méně
+More	Více
+Changed for this printer	Upraveno pro tuto tiskárnu
+{1}'s own for this printer	Vlastní od {1} pro tuto tiskárnu
+Not here yet	Ještě tu není
+is on its way	je na cestě
+is there for it	je tu pro ni
+{1} × {2} mm	{1} × {2} mm
+{1} mm round, {2} mm high	průměr {1} mm, výška {2} mm
+It read nonsense {1} since the last job began, for a moment each time.	Od začátku poslední úlohy byly nesmyslné údaje {1}, pokaždé jen na okamžik.
+The heater was off for that moment, and nothing else happened.	V tu chvíli bylo topení vypnuté a nic jiného se nestalo.
+A plug or a wire that moves with the machine is often loose: if it comes off, everything stops.	Často je to uvolněný konektor nebo vodič, který se pohybuje se strojem: pokud se odpojí, vše se zastaví.
+Set	Nastavit
+Fan	Ventilátor
+Fan, goes by itself · {1}	Ventilátor, běží sám · {1}
+Fan, goes by itself · off	Ventilátor, běží sám · vypnuto
+{1}, cooled to {2} · fan {3}%	{1}, chlazeno na {2} · ventilátor {3}%
+{1}, cooled to {2} · fan off	{1}, chlazeno na {2} · ventilátor vypnutý
+Output	Výstup
+On	Zapnuto
+Off	Vypnuto
+Light	Světlo
+Colour of {1}	Barva: {1}
+{1}, set to {2}	{1}, nastaveno na {2}
+The bed is at {1}	Podložka je na {1}
+At X {1}, Y {2}	Na X {1}, Y {2}
+From {1} to {2}, {3} on average	Od {1} do {2}, průměrně {3}
+The screws of its bed	Šrouby podložky
+{1}: turn the others to this one	{1}: ostatní otáčejte podle tohoto
+{1}: is right	{1}: je v pořádku
+Screw {1}{2}	Šroub {1}{2}
+turn the others to this one	ostatní otáčejte podle tohoto
+Leave something out	Něco vynechat
+{1} of {2} is left out	Vynecháno: {1} z {2}
+{1} of {2} are left out	Vynecháno: {1} z {2}
+If one of the things on the bed has come off, the others go on	Pokud se jedna z věcí na podložce uvolnila, ostatní pokračují
+The bed from above	Podložka shora
+What is left out stops where it is, and the rest goes on.	Co je vynecháno, zůstane, jak je, a zbytek pokračuje.
+What the printer has read already is still made, which is up to ten seconds.	Co už tiskárna přečetla, se ještě vyrobí, tedy až deset sekund.
+Left out	Vynecháno
+Leave out	Vynechat
+Being made right now	Právě se vyrábí
+Goes on	Pokračuje
+The head had to wait {1} for the next part of the file.	Hlava musela čekat {1} na další část souboru.
+The motors were {1} ms from running out of steps.	Motorům chybělo {1} ms do vyčerpání kroků.
+It could not keep up	Nestíhala
+{1} {2} This can leave marks on the print.	{1} {2} To může na výtisku zanechat stopy.
+Change	Změnit
+Something nobody has said · {1}{2}	Něco, co nikdo neuvedl · {1}{2}
+Something nobody has said{1}	Něco, co nikdo neuvedl{1}
+Nothing · {1}{2}	Nic · {1}{2}
+Nothing{1}	Nic{1}
+Loaded	Zavedeno
+Something nobody has said	Něco, co nikdo neuvedl
+Nothing	Nic
+· about {1} left	· ještě asi {1}
+Change {1}	Vyměnit {1}
+Starting the next print	Spuštění dalšího tisku
+Rest	Odpočinek
+{1} · {2} · {3} mm nozzle · on the USB cable	{1} · {2} · tryska {3} mm · přes USB kabel
+Rolls of filament	Cívky filamentu
+What is left on each	Kolik na které zbývá
+Gets nothing new to make	Nedostane nic nového k výrobě
+{1} · {2} · {3} mm nozzle · over the network	{1} · {2} · tryska {3} mm · přes síť
+on the USB cable	přes USB kabel
+over the network	přes síť
+By itself	Samo
+When I press Print	Když stisknu Tisknout
+Nozzle	Tryska
+Bed	Podložka
+Speed	Rychlost
+Give up {1}	Vzdát {1}
+Settings	Nastavení
+Its name, nozzle, and where it is	Jméno, tryska a kde je
+Yes, take {1} away	Ano, odebrat {1}
+Stop the print now	Zastavit tisk hned
+Stop everything now	Zastavit vše hned
+{1} °C, set to {2}	{1} °C, nastaveno na {2}
+{1} · {2} · {3} mm nozzle	{1} · {2} · tryska {3} mm
+3D printer	3D tiskárna
+It needs you for filament when a roll is empty, and if something goes wrong.	Potřebuje vás kvůli filamentu, když je cívka prázdná, a když se něco pokazí.
+Every print waits for you.	Každý výtisk na vás čeká.
+The next one starts as soon as you say that the bed is empty.	Další začne, jakmile řeknete, že je podložka prázdná.
+Change rolls in a print	Výměna cívek během tisku
+Starts with what is on, and waits for the next roll when it is empty	Začne s tím, co je nasazené, a až dojde, počká na další cívku
+Bed while a print waits	Podložka, když tisk čeká
+Other, °C	Jiná, °C
+Bed while a print waits, °C	Podložka, když tisk čeká, °C
+As warm as for the print, so that it does not come loose, for up to 24 hours.	Teplá jako při tisku, aby se výtisk neuvolnil, až 24 hodin.
+After a power cut it gets warm again by itself, until you say whether the print goes on.	Po výpadku proudu se sama znovu zahřeje, dokud neřeknete, zda tisk pokračuje.
+Keep it at that	Držet takto
+Rests at {1} °C after 10 minutes, for up to 24 hours.	Po 10 minutách přejde na {1} °C, až 24 hodin.
+Goes off after 10 minutes, and stays off after a power cut until you say that the print goes on.	Po 10 minutách se vypne a po výpadku proudu zůstane vypnutá, dokud neřeknete, že tisk pokračuje.
+A print can come loose from a cold bed.	Od studené podložky se výtisk může uvolnit.
+Stays warm	Zůstává teplá
+Goes off	Vypne se
+As warm as for the print, so that it does not come loose,	Teplá jako při tisku, aby se výtisk neuvolnil,
+Rests at {1} °C after 10 minutes,	Po 10 minutách přejde na {1} °C,
+°C below	°C méně
+Nozzle after a power cut, °C below the print's	Tryska po výpadku proudu, °C pod teplotou tisku
+Nozzle after a power cut	Tryska po výpadku proudu
+If the power comes back in the middle of a print and the nozzle is at most {1} °C below the print's temperature, the printer takes it off the print and parks it, before it sticks.	Pokud se proud vrátí uprostřed tisku a tryska je nejvýše {1} °C pod teplotou tisku, tiskárna ji odsune od výtisku a zaparkuje, než se přilepí.
+Nobody is asked first, so keep your hands away.	Nikoho se předem neptá, proto držte ruce dál.
+Park it	Zaparkovat
+It stays where it is until you say that the print goes on, and may stick to it.	Zůstane, kde je, dokud neřeknete, že tisk pokračuje, a může se přilepit.
+Leave it where it is	Nechat, kde je
+Power	Výkon
+Of what the file says, from now on	Od teď, z toho, co říká soubor
+Move	Pohyb
+by {1} mm	o {1} mm
+It does not know where it is yet	Ještě neví, kde je
+Let go	Uvolnit
+Uneven by {1} mm.	Nerovnost {1} mm.
+The first layers follow it	První vrstvy ji kopírují
+Measure	Změřit
+It is measured before the next print	Změří se před dalším tiskem
+Go	Jeď
+Buttons on its screen	Tlačítka na jejím displeji
+Whoever stands there can start, pause and stop it	Kdo u ní stojí, může spustit, pozastavit a zastavit
+Whoever stands there can pause a print and change the filament	Kdo u ní stojí, může pozastavit tisk a vyměnit filament
+Only Stop works there	Funguje tam jen Stop
+The one plugged into it	Ta, která je do ní zapojená
+None yet	Zatím žádné
+Slicer	Slicer
+Printers and filaments	Tiskárny a filamenty
+Macros	Makra
+Run one of its macros, or a line of G-code	Spustit některé z jejích maker nebo řádek G-code
+Run a line of G-code	Spustit řádek G-code
+Slicing profile	Profil slicování
+Name, size, nozzle, motors and heaters	Jméno, rozměry, tryska, motory a topení
+Name, size and motors	Jméno, rozměry a motory
+Check its motors and switches	Zkontrolovat její motory a spínače
+Needs an SD card in the printer	Vyžaduje SD kartu v tiskárně
+Check	Zkontrolovat
+A print	Výtisk
+{1} · {2} · on that printer	{1} · {2} · na té tiskárně
+{1} · {2} · kept by other printers	{1} · {2} · uchovávají jiné tiskárny
+The printer keeps its last 40.	Tiskárna uchovává posledních 40.
+Printers that share a queue keep copies of each other's.	Tiskárny, které sdílejí frontu, uchovávají kopie jedna druhé.
+None yet.	Zatím žádné.
+The next print will be the first.	Další tisk bude první.
+Getting it · {1}%	Stahuje se · {1}%
+Getting it…	Stahuje se…
+Getting it	Stahuje se
+{1} · {2} · {3} MB	{1} · {2} · {3} MB
+Yes, delete it everywhere	Ano, smazat všude
+Delete	Smazat
+Yes, delete all of {1}'s	Ano, smazat vše z {1}
+Delete all of {1}'s	Smazat vše z {1}
+No printer that has it can be reached now	Žádná tiskárna, která to má, teď není dostupná
+Getting it from another printer	Stahuje se z jiné tiskárny
+It is gone	Je to pryč
+The printer cannot read it	Tiskárna to nedokáže přečíst
+What is on each is counted as it is used.	Co na které je, se počítá podle spotřeby.
+Write its letters on a roll when you take it off, and it is known again.	Když cívku sundáváte, napište na ni její písmena, a zase se pozná.
+A roll is known from when it is put on.	Cívka je známá od chvíle, kdy byla nasazena.
+Roll {1}	Cívka {1}
+Another {1}	Další: {1}
+{1} when full	plná {1}
+Nobody has said how much is left	Nikdo neuvedl, kolik zbývá
+on a printer now	teď na tiskárně
+What is left on it, in grams, if you know better	Kolik na ní zbývá, v gramech, pokud to víte lépe
+Save	Uložit
+Forget it	Zapomenout
+No roll is known by {1}, or it is on a printer.	Žádná cívka není známá jako {1}, nebo je na tiskárně.
+There is a tag in front of the printer's reader that says nothing about filament.	Před čtečkou tiskárny je štítek, který o filamentu nic neříká.
+{1} · {2}<1/>That is what the tag of the spool in front of the printer says.	{1} · {2}<1/>To říká štítek cívky před tiskárnou.
+What is used is counted on it, too.	Spotřeba se počítá i na něm.
+{1}<1/>That is what the tag of the spool in front of the printer says.	{1}<1/>To říká štítek cívky před tiskárnou.
+It is this one	Je to tato
+There is another {1} here.	Je tu jiná cívka {1}.
+Write {1} on this one instead	Napište na tuto místo toho {1}
+Scan again	Skenovat znovu
+Scan the barcode on the spool	Naskenovat čárový kód na cívce
+It is 2.85 mm thick.	Má tloušťku 2,85 mm.
+Most printers, and the slicer here, take 1.75 mm.	Většina tiskáren i zdejší slicer používá 1,75 mm.
+A new one	Nová
+No list has {1}.	{1} není v žádném seznamu.
+Say below what it is, and it will be known here from now on.	Níže řekněte, co to je, a odteď to tu bude známé.
+No roll is known by {1}.	Žádná cívka není známá jako {1}.
+It may be known to a printer that cannot be reached now.	Možná ji zná tiskárna, která teď není dostupná.
+How much is on it?	Kolik na ní je?
+It is counted from then on.	Od té chvíle se počítá.
+All {1}	Všechny {1}
+All	Všechny
+Not all of it	Ne všechno
+Another amount	Jiné množství
+What is on it, in grams	Kolik na ní je, v gramech
+Or what a scale says for the whole roll, in grams.	Nebo co ukazuje váha pro celou cívku, v gramech.
+{1} is loaded	{1}: zavedeno
+It is out	Je venku
+It is in there already	Už tam je
+What is in {1}?	Co je v {1}?
+What is in it?	Co v ní je?
+What goes into {1}?	Co přijde do {1}?
+What are you loading?	Co zavádíte?
+Cancel	Zrušit
+A roll that was on before: the letters on it	Cívka, která už byla nasazená: písmena na ní
+Or a new one	Nebo nová
+It is another	Je to jiný
+Colour	Barva
+How it looks	Jak vypadá
+Plain	Obyčejná
+{1} is in it	{1} je uvnitř
+Nothing is in it	Nic v ní není
+Only take out the {1}	Jen vyjmout {1}
+{1} of {2} °C	{1} z {2} °C
+Write this on it.	Napište na ni toto.
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>	Zadejte to, až cívku znovu nasadíte, a bude stále známo, kolik zbývá.<1>{1}</1>
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>{2}, {3}.	Zadejte to, až cívku znovu nasadíte, a bude stále známo, kolik zbývá.<1>{1}</1>{2}, {3}.
+There is some left	Něco zbývá
+Warming the nozzle	Zahřívá trysku
+So that it lets go of what is in it.	Aby pustila, co v ní je.
+Pushing the old filament out	Vytlačuje starý filament
+Keep a hand on the spool so that it does not tangle.	Držte ruku na cívce, aby se nezamotala.
+Take the old spool away	Odneste starou cívku
+Pull out the piece that is left in the machine.	Vytáhněte kousek, který zůstal ve stroji.
+Is anything left on the spool?	Zbylo něco na cívce?
+Pull the filament the rest of the way out, and fix its end so that it does not tangle.	Vytáhněte filament až do konce a upevněte jeho konec, aby se nezamotal.
+Getting ready for {1}	Připravuje se na {1}
+Push the {1} in	Zasuňte {1}
+Cut the end at a slant, and push until the machine grips it or it stops.	Ustřihněte konec šikmo a tlačte, dokud ho stroj nechytí nebo se nezastaví.
+Its switch does not feel it yet.	Jeho spínač ho ještě necítí.
+It is in	Je uvnitř
+Loading the {1}	Zavádí {1}
+It comes out of the nozzle in a moment.	Za okamžik vyjde z trysky.
+Mind your fingers: it is hot.	Pozor na prsty: je to horké.
+Is it coming out clean?	Vychází čistý?
+It should be {1} all through, with nothing of the last one.	Měl by být celý {1}, bez zbytků předchozího.
+Then pull off what hangs from the nozzle: it goes straight back to the print.	Pak odtrhněte, co visí z trysky: vrací se rovnou k tisku.
+It is clean	Je čistý
+Leave it	Nechat tak
+Push more through	Protlačit víc
+Somebody added this on a printer further away, and that one keeps count of it.	Někdo to přidal na vzdálenější tiskárně a ta to počítá.
+If you remove it here, others make it.	Pokud to tu odeberete, vyrobí to jiné.
+Its colours	Jeho barvy
+Any colour	Libovolná barva
+{1} given to other printers	{1} předáno jiným tiskárnám
+Take them back only if those printers are gone for good.	Vezměte je zpět, jen pokud jsou ty tiskárny pryč napořád.
+What they have begun would be made twice.	Co začaly, by se vyrobilo dvakrát.
+Take back	Vzít zpět
+If those printers are gone for good, an admin can take them back.	Pokud jsou ty tiskárny pryč napořád, může je vzít zpět správce.
+{1} of {2} given to other printers	{1} z {2} předáno jiným tiskárnám
+Let somebody watch	Nechat někoho sledovat
+All of it is made.	Vše je hotové.
+{1} of {2} made.	Hotovo {1} z {2}.
+{1} made, {2} being made on {3}	hotovo {1}, {2} se vyrábí na {3}
+{1} made, {2} being made	hotovo {1}, {2} se vyrábí
+{1} made, being made on {2}	hotovo {1}, vyrábí se na {2}
+{1} made, being made	hotovo {1}, vyrábí se
+{1} made, still to come	hotovo {1}, zbytek přijde
+{1} being made on {2}	{1} se vyrábí na {2}
+{1} being made	{1} se vyrábí
+being made on {1}	vyrábí se na {1}
+still to come	teprve přijde
+Yes, make another	Ano, vyrobit další
+It is no good	Není dobrý
+Print it in	Tisknout v barvě
+{1}: colours	{1}: barvy
+Any	Libovolná
+{1}: colour	{1}: barva
+{1} from {2}, {3}	{1} od {2}, {3}
+Filament from {1}, {2}	Filament od {1}, {2}
+Filament	Filament
+{1} mm layers	vrstvy {1} mm
+It is not here any more	Už tu není
+The printer's SD card cannot be read	SD kartu tiskárny nelze přečíst
+Others	Ostatní
+Use it	Použít
+The file is damaged	Soubor je poškozený
+There is no room for it on this printer	Na této tiskárně pro něj není místo
+The slicer is at work on an assembly	Slicer pracuje na sestavě
+The slicer is at work on something else	Slicer pracuje na něčem jiném
+It was left	Bylo to opuštěno
+There is no such machine	Takový stroj neexistuje
+That is not a file	To není soubor
+There is no room for this on the device: it is {1} MB.	Na zařízení pro to není místo: má to {1} MB.
+Thicker layers make it smaller.	Silnější vrstvy to zmenší.
+There is no such file	Takový soubor neexistuje
+The app does not know what that is	Aplikace neví, co to je
+How is it made?	Jak se to vyrobí?
+Print it	Vytisknout
+More files	Další soubory
+Make {1} · {2}	Vyrobit {1} · {2}
+Make {1}	Vyrobit {1}
+Sending…	Odesílá se…
+Add to the queue	Přidat do fronty
+Parts of one thing	Díly jedné věci
+Each one is finished before the next is begun	Každý se dokončí, než začne další
+Yes	Ano
+No	Ne
+What is it?	Co to je?
+Undo	Zpět
+{1} is next	{1} je na řadě
+{1} is removed	{1}: odebráno
+It is counted from there	Počítá se odtud
+Another is made	Vyrobí se další
+The machine says: {1}	Stroj hlásí: {1}
+Nobody has tried this on a real printer	Nikdo to nezkoušel na skutečné tiskárně
+All of it was tried in a simulation only.	Vše bylo vyzkoušeno jen v simulaci.
+This device takes the place of Prusa's firmware on the main board.	Toto zařízení nahrazuje firmware od Prusy na hlavní desce.
+For that a seal on the board is broken, for good.	Kvůli tomu se natrvalo poruší pečeť na desce.
+Prusa's firmware can be put back from a USB stick.	Firmware od Prusy lze vrátit z USB disku.
+If you want to keep it, take a device that adds the printer as it is.	Pokud si ho chcete ponechat, použijte zařízení, které přidá tiskárnu tak, jak je.
+What do you call it?	Jak se má jmenovat?
+Add it	Přidat ji
+A Prusa CORE One, driven by this device	Prusa CORE One řízená tímto zařízením
+Is it a One+ Gen 2?	Je to One+ Gen 2?
+What changes its filament?	Co v ní mění filament?
+The main board gets its new firmware from a USB stick.	Hlavní deska dostane nový firmware z USB disku.
+PrintSpool's docs/prusa.md says how to make that file, and how to put it on.	Soubor docs/prusa.md v PrintSpoolu popisuje, jak ten soubor vytvořit a nahrát.
+Put Prusa's own firmware file, of the version that the printer had last, on this device's card as PRUSA/FIRMWARE.BBF.	Uložte soubor s firmwarem od Prusy, ve verzi, kterou měla tiskárna naposledy, na kartu tohoto zařízení jako PRUSA/FIRMWARE.BBF.
+Some of its boards only listen to somebody who has it.	Některé z jejích desek poslouchají jen toho, kdo ho má.
+Connect this device to the printer's USB socket.	Připojte toto zařízení k USB zásuvce tiskárny.
+Its bed is on mains power.	Její podložka je na síťové napětí.
+Before anything else, heat it to 40 °C, pull the USB cable next to the plug, and see that the bed goes off within some seconds.	Než cokoli uděláte, zahřejte ji na 40 °C, vytáhněte USB kabel vedle zástrčky a ověřte, že se podložka během několika sekund vypne.
+If it does not, switch the printer off and do not use it like this.	Pokud ne, tiskárnu vypněte a takto ji nepoužívejte.
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>, <3>Indx dock find</3>, <4>Indx bin find</4> and <5>Measure nozzles</5>.	V Makrech: <1>Self test</1>, pak <2>Corexy home calibrate</2>, <3>Indx dock find</3>, <4>Indx bin find</4> a <5>Measure nozzles</5>.
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>.	V Makrech: <1>Self test</1>, pak <2>Corexy home calibrate</2>.
+, <1>Indx dock find</1>, <2>Indx bin find</2> and <3>Measure nozzles</3>	, <1>Indx dock find</1>, <2>Indx bin find</2> a <3>Measure nozzles</3>
+Stay beside its first prints.	U jejích prvních tisků zůstaňte.
+What comes next	Co bude dál
+What was measured on it is in here, too.	Je tu i to, co na ní bylo změřeno.
+If something was added to the printer, or taken off, remove it here and add it again.	Pokud k tiskárně něco přibylo nebo z ní ubylo, odeberte ji zde a přidejte ji znovu.
+Saved	Uloženo
+upper	horní
+lower	dolní
+loose	volné
+tight	napjaté
+loosen	povolily
+tighten	napnuly
+Put it back	Vrátit
+The nozzle	Tryska
+The bed	Podložka
+Which printer is this?	Která tiskárna to je?
+Set this printer up with your phone	Nastavte tuto tiskárnu telefonem
+Say so in the app on your phone.	Řekněte to v aplikaci v telefonu.
+It then goes through everything with you.	Pak s vámi vše projde.
+Scan the code that came with it, and say in the app which printer it is.	Naskenujte kód, který byl přiložen, a v aplikaci řekněte, která tiskárna to je.
+Give up {1}?	Vzdát {1}?
+this job	tuto úlohu
+You can still have it go on after that.	Potom může stále pokračovat.
+A nozzle that sticks to it has to be warmed up first, in the app.	Přilepenou trysku je třeba nejdřív zahřát, v aplikaci.
+Stop	Stop
+Next machine	Další stroj
+{1} bed {2} °C	{1} podložka {2} °C
+The lid is open	Víko je otevřené
+It is not cooled	Není chlazeno
+Its buttons are locked.	Tlačítka jsou zamčená.
+Use the app.	Použijte aplikaci.
+No filament in it	Není v ní filament
+Put it back in, then switch the printer off and on: the queue will still be there.	Vraťte ji a tiskárnu vypněte a zapněte: fronta tam stále bude.
+Its motors and switches have to be tried first.	Nejdřív je třeba vyzkoušet její motory a spínače.
+Go on in the app.	Pokračujte v aplikaci.
+Write {1} on the roll.	Napište {1} na cívku.
+The nozzle is still hot, so it goes off the print before it sticks.	Tryska je stále horká, proto odjede od výtisku, než se přilepí.
+Look first: does it still stick to the bed, is nothing in the way, is there filament?	Podívejte se: drží to, nic nepřekáží, je tam filament?
+It comes from another printer.	Přichází z jiné tiskárny.
+, and this roll has {1}	, a na této cívce je {1}
+{1} takes about {2}{3}.	{1} spotřebuje asi {2}{3}.
+The last {1} are not relied on.	S posledními {1} se nepočítá.
+Start with this	Začít s touto
+It goes into {1}.	Patří do {1}.
+what was added	co bylo přidáno
+It gets nothing new to make.	Nedostane nic nového k výrobě.
+Nothing to make.	Není co vyrábět.
+Add something in the app.	Přidejte něco v aplikaci.
+One thing in the queue waits for something.	Jedna věc ve frontě na něco čeká.
+{1} things in the queue wait for something.	Věci ve frontě, které na něco čekají: {1}.
+Put filament in	Vložit filament
+This job	Tato úloha
+{1} left	ještě {1}
+nearly done	téměř hotovo
+Going back to it	Vrací se tam
+Going back	Vrací se tam
+Cooling the nozzle	Chladí trysku
+Printing layer {1}	Tiskne vrstvu {1}
+About {1} short: it will wait for more	Bude chybět asi {1}: počká na další
+Does the print still stick to it?	Drží na ní výtisk stále?
+New filament	Nový filament
+Down 1 mm	Dolů 1 mm
+Down 0.05 mm	Dolů 0,05 mm
+Up 0.05 mm	Nahoru 0,05 mm
+Lay paper on the print.	Položte na výtisk papír.
+Go down until the nozzle just drags on it.	Spouštějte, dokud o něj tryska lehce nedrhne.
+The print waits for it.	Tisk na něj čeká.
+It is free again	Už je volný
+Do not watch it	Nehlídat ho
+The print waits.	Tisk čeká.
+It has not	Nedošel
+hardly anything left	téměř nic
+By the count there is {1}.	Podle počítání: {1}.
+There is more	Je tam víc
+The print waits for you	Tisk na vás čeká
+It goes on by itself if the power stays.	Pokud proud vydrží, pokračuje sama.
+Put one on, all of the way to the back.	Položte plát, až úplně dozadu.
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud.	Umí se srovnat sama: sjede úplně dolů, až motory začnou prokluzovat, což je hlasité.
+The bed goes far up again.	Podložka vyjede zase vysoko.
+What is made already may run into the lid.	Co je už hotové, může narazit do víka.
+If there is room, carry on.	Pokud je tam místo, pokračujte.
+It could not get rid of what hangs on it.	Nedokázala se zbavit toho, co na ní visí.
+Wipe it with a brass brush.	Otřete ji mosazným kartáčkem.
+Put it back into its dock.	Vraťte ji do jejího doku.
+The head takes it again by itself.	Hlava si ji sama zase vezme.
+There is no right nozzle in the head	V hlavě není správná tryska
+Look whether something holds it.	Podívejte se, zda ho něco nedrží.
+The nozzle is off, so that nothing melts above it.	Tryska je vypnutá, aby se nad ní nic neroztavilo.
+Look whether something holds the fan.	Podívejte se, zda ventilátor něco nedrží.
+Take away what is in its way, then carry on.	Odstraňte, co překáží, a pak pokračujte.
+It knows where it was.	Ví, kde byla.
+Wipe the nozzle clean, then carry on.	Otřete trysku dočista a pak pokračujte.
+{1}, {2}% done.	{1}, hotovo {2}%.
+, for no. {1} of {2}	, pro č. {1} z {2}
+It is good	Je to dobré
+Write {1} on it: it is known by that.	Napište na ni {1}: podle toho se pozná.
+Pull the filament the rest of the way out, and fix its end.	Vytáhněte filament až do konce a upevněte jeho konec.
+It should be {1} all through.	Měl by být celý {1}.
+Push more	Protlačit víc
+Which one?	Která?
+empty	prázdná
+What goes in?	Co přijde dovnitř?
+{1}, for {2}	{1}, pro {2}
+the next part	další díl
+More {1}	Více {1}
+A roll that was on before	Cívka, která už byla nasazená
+Another: say what it is	Jiný: říct, co to je
+Which roll?	Která cívka?
+Which colour?	Která barva?
+push the head to the {1} {2} corner	posuňte hlavu do rohu: {1}, {2}
+push the head all the way to the {1}	posuňte hlavu až na doraz: {1}
+turn Z down to 0	spusťte Z dolů na 0
+turn Z all the way up	zvedněte Z až nahoru
+By hand, {1}{2}{3}.	Rukou: {1}{2}{3}.
+printer's own	deska tiskárny
+extra	přídavná
+An axis	Osa
+If it is where it belongs, find its phase out anew.	Pokud je na svém místě, zjistěte znovu jeho fázi.
+Check the cables to the printer's own boards.	Zkontrolujte kabely k vlastním deskám tiskárny.
+A board does not answer	Deska neodpovídá
+A sensor is not reading	Senzor nedává údaje
+Switch the machine off at the wall and check the sensors' wires.	Vypněte stroj ze zásuvky a zkontrolujte vodiče senzorů.
+A board was told too late	Příkazy dorazily k desce příliš pozdě
+A board stopped	Deska se zastavila
+A motor's driver does not answer	Ovladač motoru neodpovídá
+Check the drivers on the printer's own boards.	Zkontrolujte ovladače na vlastních deskách tiskárny.
+The bed's own board waits	Deska podložky čeká
+Put the file of the Prusa firmware that this printer had last on the card, as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	Uložte soubor s firmwarem od Prusy, který tato tiskárna měla naposledy, na kartu jako PRUSA/FIRMWARE.BBF a tiskárnu vypněte a zapněte.
+Switch the printer off at the wall and check the cable to that board.	Vypněte tiskárnu ze zásuvky a zkontrolujte kabel k té desce.
+Switch the printer off at the wall and check the cable to the head.	Vypněte tiskárnu ze zásuvky a zkontrolujte kabel k hlavě.
+Look whether the nozzle sits right and its sensor is clean.	Podívejte se, zda tryska dobře sedí a její senzor je čistý.
+The app says what it is.	Co to je, řekne aplikace.
+The bed's own board says that something is wrong	Deska podložky hlásí, že je něco špatně
+The nozzle's load cell is not right	Tenzometr trysky není v pořádku
+The door was opened	Dvířka se otevřela
+Everything is off, as something moved.	Všechno je vypnuté, protože se něco pohybovalo.
+it pushes more filament at once than the settings allow	tlačí najednou více filamentu, než dovoluje nastavení
+a macro went wrong	makro se nepovedlo
+the accelerometer says nothing	akcelerometr nic nehlásí
+the printer gave it up	tiskárna to vzdala
+the nozzle came off	tryska odpadla
+It has to find its place first	Nejdřív musí najít výchozí polohu
+The queue is full: remove something in the app first	Fronta je plná: nejdřív něco odeberte v aplikaci
+It has to be measured in the app first	Nejdřív se to musí změřit v aplikaci
+That cannot be done now	To teď nejde
+Set me up	Nastavte mě
+Scan this with your phone's camera.	Naskenujte to fotoaparátem telefonu.
+I hear your phone	Slyším váš telefon
+Keep it close until the music ends.	Držte ho blízko, dokud hudba neskončí.
+Joining the Wi-Fi	Připojování k Wi-Fi
+This takes a moment.	Chvíli to potrvá.
+Wrong Wi-Fi password	Špatné heslo k Wi-Fi
+Try again on your phone.	Zkuste to na telefonu znovu.
+No such Wi-Fi here	Taková Wi-Fi tu není
+Check its name on your phone.	Zkontrolujte její název na telefonu.
+I could not hear that	Nebylo to slyšet
+Turn your phone up and try again.	Zesilte telefon a zkuste to znovu.
+That was for another device	To bylo pro jiné zařízení
+Scan the code on this screen.	Naskenujte kód na tomto displeji.
+The chamber's filter has 100 hours left	Filtru komory zbývá 100 hodin
+The chamber's filter has had its 600 hours: put in a new one, then FILTER_CHANGED	Filtr komory má za sebou svých 600 hodin: vložte nový, pak FILTER_CHANGED
+The chamber's filter is new	Filtr komory je nový
+Which hotend is it?	Který hotend to je?
+Is this the hotend for 400 °C?	Je to hotend pro 400 °C?
+Its sensor is another one than that of the usual hotend, so the settings go by the one for 400 °C now.	Jeho senzor je jiný než u běžného hotendu, proto teď platí nastavení pro ten na 400 °C.
+The usual one, and it was hot	Běžný, a byl horký
+Then the sensor of the nozzle is broken, or it is another hotend.	Pak je senzor trysky vadný, nebo je to jiný hotend.
+Nothing heats like this	Takhle nic netopí
+Dock {1}	Dok {1}
+Tighten its silver screws.	Utáhněte jeho stříbrné šrouby.
+Then push the head into it by hand until it stops.	Pak do něj rukou zatlačte hlavu až na doraz.
+It is in it	Je v něm
+Nothing is changed	Nic se nezměnilo
+Pull the head out of the docks, to the middle of the bed, before it homes.	Vytáhněte hlavu z doků doprostřed podložky, než začne hledat výchozí polohu.
+That was not in the dock.	To nebylo v doku.
+Push the head into it until it stops.	Zatlačte do něj hlavu až na doraz.
+Dock {1} is found	Dok {1} je nalezen
+It is at {1}, {2}.	Je na {1}, {2}.
+On to dock {1}	Dál na dok {1}
+Once all are found, loosen each of their bolts by exactly one turn.	Až budou všechny nalezeny, povolte každý z jejich šroubů přesně o jednu otáčku.
+The cleaner is {1}, {2} mm from where it usually is	Čistič je {1}, {2} mm od obvyklého místa
+Is the gantry square?	Je portál v pravém úhlu?
+Take the nozzles out of the first dock and out of the last.	Vyndejte trysky z prvního doku a z posledního.
+The head puts away its own first.	Hlava nejdřív odloží svou vlastní.
+They are empty	Jsou prázdné
+It did not get into both docks	Nedostala se do obou doků
+Look at the first dock and at the last.	Podívejte se na první dok a na poslední.
+Both have to be empty.	Oba musí být prázdné.
+Again	Znovu
+The gantry is not square	Portál není v pravém úhlu
+The last dock is {1} mm from where the first is, and it should be less than 0.5 mm.	Poslední dok je posunutý o {1} mm proti prvnímu a mělo by to být méně než 0,5 mm.
+X and Y are off: loosen the belts, push the gantry against its ends on both sides, and tighten them again.	X a Y jsou vypnuté: povolte řemeny, přitlačte portál na obou stranách k dorazům a znovu je napněte.
+Look again	Podívat se znovu
+The gantry is square	Portál je v pravém úhlu
+The docks are {1} mm apart.	Doky jsou posunuté o {1} mm.
+Put the nozzles back into their docks.	Vraťte trysky do jejich doků.
+It could not be found out where nozzle {1} is.	Nepodařilo se zjistit, kde je tryska {1}.
+Clean it, and look at the sensor beside the bed.	Vyčistěte ji a podívejte se na senzor vedle podložky.
+It is tried again when the print goes on	Zkusí se to znovu, až tisk bude pokračovat
+The nozzles are too far apart: {1} mm, and {2} mm in height.	Trysky jsou od sebe příliš daleko: {1} mm a {2} mm na výšku.
+Look whether they are clean, and sit right in the head and the docks.	Podívejte se, zda jsou čisté a dobře sedí v hlavě a v docích.
+All are measured again when the print goes on	Všechny se změří znovu, až tisk bude pokračovat
+There is no nozzle in the head any more.	V hlavě už není žádná tryska.
+It was that of tool {1}	Byla to tryska nástroje {1}
+Tool {1} did not stay in its dock	Nástroj {1} nezůstal ve svém doku
+Tool {1} was not taken	Nástroj {1} nebyl převzat
+Look at that dock and at the head.	Podívejte se na ten dok a na hlavu.
+The bin is full.	Nádoba je plná.
+The bin is nearly full	Nádoba je téměř plná
+It has firmware {1}, and needs 3.0.4 or a newer one of version 3.	Má firmware {1} a potřebuje 3.0.4 nebo novější z verze 3.
+It does not answer.	Neodpovídá.
+Look at its cable and its power.	Podívejte se na její kabel a napájení.
+Something is wrong with it, by its number {1}	Hlásí chybu s číslem {1}
+The MMU needs somebody	MMU někoho potřebuje
+Are the screws of the bed out?	Jsou šrouby podložky venku?
+The heated bed is held by screws while it is carried about.	Při přepravě drží vyhřívanou podložku šrouby.
+They are marked with a sticker.	Jsou označené nálepkou.
+Take all of them out before you use the printer, or it breaks something.	Než tiskárnu použijete, všechny vyšroubujte, jinak se něco rozbije.
+They are out	Jsou venku
+Now the fans	Teď ventilátory
+How far the head gets.	Kam až hlava dosáhne.
+Keep the door shut	Nechte dvířka zavřená
+Now the heaters.	Teď topení.
+That takes some minutes	Potrvá to několik minut
+Something is not as it should be	Něco není, jak má být
+Look at how it is plugged in.	Podívejte se, jak je to zapojené.
+All is as it should be	Všechno je, jak má být
+Nothing is left to do.	Nic dalšího není třeba.
+A cold pull	Studené vytažení
+Load PLA, and see that some of it comes out of the nozzle, if it does at all.	Zaveďte PLA a podívejte se, zda z trysky něco vychází, pokud vůbec.
+It is left to cool down in the nozzle, warmed a little, and then pulled out with what clogs it.	Nechá se v trysce vychladnout, trochu se zahřeje a pak se vytáhne i s tím, co ji ucpává.
+That takes some 10 minutes.	Potrvá to asi 10 minut.
+PLA is in it	PLA je uvnitř
+It cools down now	Teď chladne
+Pull it out	Vytáhněte ho
+Take the filament out by hand, also what is still in the extruder.	Vyjměte filament rukou, i to, co je ještě v extruderu.
+Its end should have the shape of the inside of the nozzle, with what clogged it.	Jeho konec by měl mít tvar vnitřku trysky, s tím, co ji ucpávalo.
+If it does not, do it again.	Pokud nemá, udělejte to znovu.
+Once more	Ještě jednou
+The gears of the extruder	Ozubená kola extruderu
+There may be no filament in it.	Nesmí v něm být filament.
+Open its cover, and loosen the three screws of the gearbox by one and a half turns.	Otevřete jeho kryt a povolte tři šrouby převodovky o jednu a půl otáčky.
+Then it turns by itself for 20 seconds.	Pak se sám 20 sekund otáčí.
+They are loose	Jsou povolené
+Tighten the screws	Utáhněte šrouby
+Tighten all three a little, one after the other in the shape of a star, while it turns.	Všechny tři trochu utáhněte, jeden po druhém do hvězdy, zatímco se otáčí.
+Then tighten them firmly.	Pak je utáhněte pevně.
+Turn on	Točit dál
+They are tight	Jsou utažené
+The belts	Řemeny
+Take out what is on the bed, leave the door open, and make it dark.	Sundejte vše z podložky, nechte otevřená dvířka a zhasněte.
+Look at the long free part of the upper belt, at the {1}.	Podívejte se na dlouhou volnou část horního řemenu: {1}.
+Go there	Jet tam
+The {1} belt at {2} Hz	{1} řemen při {2} Hz
+Try others until it swings the widest.	Zkoušejte, až kmitá nejvíc.
+It swings the widest now	Teď kmitá nejvíc
+The upper belt swings at {1} Hz and the lower one at {2} Hz: that is too far apart.	Horní řemen kmitá při {1} Hz a dolní při {2} Hz: to je příliš velký rozdíl.
+Loosen both, push the gantry against its ends until it is square, and begin again.	Oba povolte, tlačte portál k dorazům, dokud není v pravém úhlu, a začněte znovu.
+Begin again	Začít znovu
+The belts are too {1}	Řemeny jsou příliš {1}
+{1} and {2} N, and it should be {3} N.	{1} a {2} N, a mělo by to být {3} N.
+Turn both of their screws by {1} eighths of a turn, to {2} them.	Otočte oběma jejich šrouby o {1} osmin otáčky, aby se {2}.
+Leave it so	Nechat tak
+The belts are right	Řemeny jsou v pořádku
+Language	Jazyk
+Of this app, and of the screen on the printer	Této aplikace a displeje na tiskárně
+This translation was made by a machine, and nobody has checked it.	Tento překlad vytvořil stroj a nikdo ho nezkontroloval.
+Where it matters, as with heat, mains power and what moves, go by the English.	Kde na tom záleží, jako u tepla, síťového napětí a pohybu, řiďte se angličtinou.
+What is not translated yet is in English.	Co ještě není přeloženo, je anglicky.
+Show it in English	Zobrazit anglicky
+I understand	Rozumím
+This app can be in {1}, too.	Tato aplikace umí i jazyk: {1}.
+No, thanks	Ne, děkuji
+Only a part of it has been checked by people.	Lidé zkontrolovali jen část.
+Back to English	Zpět na angličtinu
+nothing loaded	nic není zavedeno
+all made	vše hotovo
+held back	odloženo
+the head	hlava
+the tool	nástroj
+the mainboard	hlavní deska
+the table	stůl
+the bed	podložka
+being made	vyrábí se
+need you	vás potřebují
+needs you	vás potřebuje
+at work	pracuje
+free	volné
+resting	odpočívá
+not answering	neodpovídá
+this printer	tato tiskárna
+1 part	1 díl
+{1} parts	díly: {1}
+1 thing	1 věc
+{1} things	věci: {1}
+1 print	1 tisk
+{1} prints	tisky: {1}
+1 time	jednou
+{1} times	{1}×
+{1} of {2}	{1} z {2}
+Share the queue with another printer	Sdílet frontu s další tiskárnou
+Who shares the queue	Kdo sdílí frontu
+{1} has to come out of the nozzle.	Z trysky musí vyjít {1}.
+, and	, a
+Empty it, then INDX_BIN_EMPTY, and have the print go on	Vyprázdněte ji, pak INDX_BIN_EMPTY, a nechte tisk pokračovat
+{1}: it {2}, and should after {3} to {4} mm	{1}: {2} a mělo by to být {3} až {4} mm
+stops after {1} mm	zastaví se po {1} mm
+does not stop at its end	nezastaví se na konci
+{1}: it does not say how fast it turns	{1}: nehlásí, jak rychle se točí
+{1}: {2} turns a minute, and not {3} to {4}	{1}: {2} otáček za minutu, a ne {3} až {4}
+{1}: {2} °C, and not {3} to {4}	{1}: {2} °C, a ne {3} až {4}
+the nozzle	tryska
+the probe touched nothing	sonda se ničeho nedotkla
+something pushed the probe before it went down	něco stisklo sondu, než sjela dolů
+the probe's pin does not move	kolík sondy se nehýbe
+Z would have to go faster than max_z_accel and max_z_velocity allow	Z by musela jet rychleji, než dovolují max_z_accel a max_z_velocity
+the bed is too uneven for fade_end or fade_target	podložka je příliš nerovná pro fade_end nebo fade_target
+the probe is not steady	sonda měří nestále
+Free the nozzle if something sticks to it.	Uvolněte trysku, pokud na ní něco drží.
+Then the belt takes away what there is.	Pak pás odveze, co tam je.
+Translated by a machine	Přeloženo strojem
+Nobody has checked it.	Nikdo to nezkontroloval.

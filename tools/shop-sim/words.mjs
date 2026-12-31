@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The app and the printer's screen in other languages, in a real Chrome: whoever sees a translation that nobody has checked is
+// told so, and is one tap away from English.
+//
+//   node tools/shop-sim/words.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
+
+import { check, file, picture as shoot, start, step, visit } from "./harness.mjs";
+
+let running, browser, page, app, failed = false;
+const picture = (name) => shoot(page, `words-${name}`);
+const text = async (at) => (await app.locator(at).innerText()).replace(/\s+/g, " ");
+const says = async (at, what) => { try { await app.locator(at).filter({ hasText: what }).first().waitFor({ timeout: 15000 }); } catch { throw new Error(`failed: ${at} does not say ${what}, but ${await text(at)}`); } };
+const screen = async (path) => (await fetch(`http://localhost:${running.manifest.control_port}/screen/${path}`)).json();
+const shows = async (what) => {
+  for (let n = 0; ; n += 1) { const { words } = await screen("words"), now = words.join(" "); if (now.includes(what)) return now; if (n > 100) throw new Error(`failed: the screen does not say ${what}, but ${now}`); await new Promise((r) => setTimeout(r, 100)); }
+};
+try {
+  running = await start(0, [], "", { SHOP_MACHINES: "ada", SHOP_SPEED: "4" });
+  process.env.LOCALE = "de-DE";
+  ({ browser, page, app } = await visit(running, () => { failed = true; }));
+
+  // In a German browser it is offered, with the warning, and all stays in English until somebody says so.
+  await says("#tongue", "Diese App gibt es auch auf Deutsch.");
+  check((await text("#tongue")).includes("niemand hat sie geprüft"), "the offer says that nobody has checked it");
+  await says("#stations", "Is the bed empty?");
+  await picture("offer");
+  await app.locator('#tongue [data-code="de"]').click();
+  await says("#stations", "Ist es leer? (Bett)");
+  await says("#add", "Etwas zum Herstellen hinzufügen");
+  check((await text("#tongue")).includes("niemand hat sie geprüft"), "and it goes on saying so");
+  await shows("Is the bed empty?");
+  step("a browser in German is offered German, with a warning, and the printer stays as it is");
+
+  // What people call something stays.
+  await app.locator("#files").setInputFiles([file("Bed.gcode", "; filament_type = PLA\n; layer_height = 0.2\nG28\nM109 S200\nG1 X50 Y50 Z0.2 F3000\nG1 X90 E10\nM104 S0\n")]);
+  await says("#sheet", "Zur Warteschlange hinzufügen");
+  await app.locator('#sheet [data-act="add-done"]').first().click();
+  await says("#queue", "Wartet auf PLA");
+  await says("#queue", /Bed/);
+  await picture("german");
+  step("names are left as they are");
+
+  // One tap, and all of it is in English again. The browser remembers that.
+  await app.locator('#tongue [data-code=""]').click();
+  await says("#stations", "Is the bed empty?");
+  await says("#queue", "To make");
+  check(await text("#tongue") === "", "and nothing more is offered");
+  step("one tap goes back to English");
+
+  // For the device, and with it for its screen.
+  const pick = async (code) => {
+    await app.locator('#stations [data-act="more"], #stations [aria-label^="More about"], #stations [aria-label^="Mehr zu"]').first().click();
+    await app.locator('#sheet [data-act="tongues"]').click();
+    await app.locator(`#sheet [data-act="tongue-pick"][data-code="${code}"]`).click();
+  };
+  await pick("uk");
+  await says("#sheet", "ніхто його не перевіряв");
+  check((await text("#sheet")).includes("nobody has checked it"), "whoever chooses it is told in both languages");
+  await picture("choose");
+  await app.locator('#sheet [data-act="tongue-set"]').click();
+  await says("#stations", "Чи порожньо? (стіл)");
+  await says("#tongue", "Зрозуміло");
+  await app.locator('#tongue [data-act="tongue-warned"]').click();
+  await says("#tongue", "ніхто його не перевіряв");
+  await shows("Ніхто цього не перевіряв.");
+  const { buttons } = await screen("words"), button = buttons.find((it) => it.label === "I understand");
+  await new Promise((r) => setTimeout(r, 500));
+  await screen(`finger/${button.x}/${button.y}`);
+  await screen("finger");
+  await shows("Чи порожньо?");
+  step("the device's own language is on its screen, too, which warns by itself");
+
+  // Every language does something, and English is there again in the end.
+  for (const [code, is] of [["cs", "Je to prázdné?"], ["es", "¿Está vacío?"], ["fr", "Est-ce vide ?"], ["it", "È vuoto?"], ["ja", "空ですか?"], ["pl", "Czy jest pusto?"]]) {
+    await app.locator("body").evaluate((_, code) => setTongue(code), code);
+    await says("#stations", is);
+    await says("#tongue", /./);
+  }
+  await app.locator("body").evaluate(() => setTongue(""));
+  await says("#stations", "Is the bed empty?");
+  await shows("Is the bed empty?");
+  step("all eight are there, and English again");
+} catch (error) {
+  failed = true;
+  console.error(error);
+  await picture("failed").catch(() => {});
+} finally {
+  await browser?.close();
+  running?.device.kill();
+}
+process.exit(failed ? 1 : 0);

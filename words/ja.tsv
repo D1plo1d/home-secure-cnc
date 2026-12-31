@@ -1,0 +1,1149 @@
+nozzle	ノズル
+bed	ベッド
+chamber	庫内
+belt	ベルト
+table	テーブル
+print	プリント
+head	ヘッド
+left	左
+right	右
+front	手前
+back	奥
+white	白
+black	黒
+grey	灰色
+red	赤
+orange	オレンジ
+yellow	黄
+green	緑
+blue	青
+purple	紫
+pink	ピンク
+brown	茶
+clear	透明
+silk	シルク調
+matte	つや消し
+minutes	分
+{1} min	{1}分
+the filament	フィラメント
+the print	プリント
+the file	ファイル
+off	オフ
+on	オン
+Add something to make	作るものを追加
+Could not reach the device: {1}	デバイスに接続できません: {1}
+It is not in the queue any more: done, or taken out.	もう待ち行列にありません。完了したか、取り除かれました。
+It is done.	完了しました。
+Being printed on {1}	{1}でプリント中
+Waiting on {1}	{1}で待機中
+It is held back for now.	今は保留されています。
+It waits its turn.	順番を待っています。
+Being printed	プリント中
+Waiting	待機中
+{1} of {2} done	{2}個中{1}個完了
+about {1} left	残り約{1}
+{1} h {2} min	{1}時間{2}分
+Empty	空
+Prints with more filaments than a printer here has room for	ここのプリンターに入る数より多くのフィラメントを使います
+No machine here can make this kind of file	この種類のファイルを作れる機械がここにありません
+Made for another model of machine	別の機種向けに作られています
+Its machine cannot make it	対応する機械では作れません
+Too big for any machine here	ここのどの機械にも大きすぎます
+Needs another nozzle	別のノズルが必要です
+Its layers are too thin for any machine here	ここのどの機械にも層が薄すぎます
+Needs more heat than any machine here has	ここのどの機械よりも高い温度が必要です
+Sliced for a printer that is not here.	ここにないプリンター向けにスライスされています。
+Add the model again	モデルをもう一度追加してください
+a line of the file could not be read	ファイルの1行を読めませんでした
+the file goes outside the machine	ファイルが機械の範囲外に出ます
+the file moves before homing	ファイルが原点復帰の前に動かします
+the file pushes filament through a cold nozzle	ファイルが冷たいノズルにフィラメントを押し出します
+the file wants more heat than allowed	ファイルが許可された温度を超えています
+the file asks for something this machine cannot do	ファイルがこの機械にできないことを求めています
+the file pushes more filament at once than the settings allow	ファイルが設定で許された量より多くのフィラメントを一度に押し出します
+the bed's screws need a turn	ベッドのねじを調整する必要があります
+the motors that lift it could not put it straight	持ち上げるモーターでまっすぐにできませんでした
+something that the machine itself has to work out did not come out	機械が自分で調べる必要のあることがうまくいきませんでした
+its accelerometer says nothing that anything can be made of	加速度センサーから使える値が得られません
+the nozzle came off its head	ノズルがヘッドから外れました
+That is up to an admin	管理者だけができます
+There is no filament in it: put some in first	フィラメントがありません。先に入れてください
+It is not known any more	もう記録がありません
+It cannot be reached now	今は接続できません
+Not while it is doing something else	ほかの動作中はできません
+Home the machine first	先に機械を原点復帰させてください
+Push it to its place by hand first, and say so	先に手で所定の位置へ動かし、確認してください
+The nozzle is too cold	ノズルの温度が低すぎます
+That is hotter than allowed	許可された温度を超えています
+That is outside the machine	機械の範囲外です
+There is no room for this file on the device	デバイスにこのファイルを入れる空きがありません
+The queue is full: remove something first	待ち行列がいっぱいです。先に何か取り除いてください
+The shared queue is full: remove what is made first	共有の待ち行列がいっぱいです。先に完了したものを取り除いてください
+Not while more than half of the devices that share the queue cannot be reached	待ち行列を共有するデバイスの半数超に接続できない間はできません
+The SD card is not in	SDカードが入っていません
+This device cannot drive another machine	このデバイスではこれ以上機械を動かせません
+This machine cannot do that	この機械ではできません
+Somebody has to measure first how far its motors move it	先に、モーターで動く距離を測る必要があります
+Say first whether the print goes on	先に、プリントを続けるかどうかを選んでください
+It is open: shut the lid or the door first	開いています。先にふたか扉を閉めてください
+One of its own boards does not answer yet	本体内の基板の1つがまだ応答しません
+Say how many mm that is	何mmかを入力してください
+the board {1}	基板 {1}
+Stopped	停止
+Everything is off.	すべて切れています。
+Make sure that it is safe before going on.	続ける前に、安全を確かめてください。
+The {1} sensor is not reading	センサーの値がありません: {1}
+Switch the machine off at the wall and check the sensor's wire.	機械のコンセントを抜き、センサーの配線を確認してください。
+The {1} got too hot	熱くなりすぎました: {1}
+It was hotter than allowed, or its sensor is shorted.	許可された温度を超えたか、センサーがショートしています。
+The {1} is not getting hotter	温度が上がりません: {1}
+The heater or its sensor may have come loose.	ヒーターかそのセンサーが外れているかもしれません。
+The {1} lost its heat	温度が下がりました: {1}
+It did not find the bed	ベッドが見つかりませんでした
+{1} did not find its switch	{1}のスイッチが見つかりませんでした
+Check that nothing is in the way and that the switch clicks.	邪魔なものがないか、スイッチがカチッと鳴るか確認してください。
+{1} does not answer	応答がありません: {1}
+Check the cable to it.	そこへのケーブルを確認してください。
+A sensor on {1} is not reading	センサーの値がありません: {1}
+Switch the machine off at the wall and check the wires of its sensors.	機械のコンセントを抜き、センサーの配線を確認してください。
+{1} was told too late	指示が届くのが遅すぎました: {1}
+What drives a motor on {1} does not answer	モータードライバーが応答しません: {1}
+The nozzle's load cell on {1} is not right	ノズルのロードセルが異常です: {1}
+It says nothing, or that the nozzle is pushed far too hard.	値がないか、ノズルが強く押されすぎていると示しています。
+Check that nothing pushes on the nozzle, and the cell's cable.	ノズルを押しているものがないか、ロードセルのケーブルを確認してください。
+{1}: its switch closed at the wrong place	{1}: スイッチが違う位置で入りました
+It may be loose, or have been moved.	緩んでいるか、動かされたかもしれません。
+Look whether something is in its way, and at its cable.	邪魔なものがないか、ケーブルとともに確認してください。
+The door was opened while something moved	動作中に扉が開きました
+Shut it, and start again.	閉めて、もう一度始めてください。
+The head ran into something	ヘッドが何かにぶつかりました
+Take away what is in its way, and start the print again.	邪魔なものを取り除き、プリントをやり直してください。
+The motors could not keep up	モーターが追いつけませんでした
+This is a fault in the software: please report it.	ソフトウェアの不具合です。報告をお願いします。
+Switch the printer off at the wall.	プリンターのコンセントを抜いてください。
+The chamber's board does not answer	庫内の基板が応答しません
+Check the cable to it, and that it still has Prusa's firmware.	ケーブルと、Prusaのファームウェアが残っているかを確認してください。
+The bed's own board waits for its firmware's name	ベッドの基板がファームウェア名を待っています
+It only listens to somebody who has the same Prusa firmware that this printer had last.	このプリンターに最後に入っていたものと同じPrusaファームウェアを持つ相手にしか応答しません。
+Put that file on the card as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	そのファイルをPRUSA/FIRMWARE.BBFとしてカードに入れ、プリンターの電源を入れ直してください。
+The bed's board has switched the mains off	ベッドの基板が主電源を切りました
+Some of the current went elsewhere: the residual-current protection has tripped.	電流の一部がほかへ流れ、漏電保護が働きました。
+Do not use the printer before somebody who knows about mains voltage has looked at it.	商用電源に詳しい人が点検するまで、プリンターを使わないでください。
+The mains went away	主電源が失われました
+The bed's board says that the power failed.	ベッドの基板が停電を知らせています。
+The fan of the power supply does not turn	電源のファンが回りません
+Check that nothing is in its way.	邪魔なものがないか確認してください。
+The bed's sensor is not reading	ベッドのセンサーの値がありません
+Check its wire.	配線を確認してください。
+The bed's sensor is shorted	ベッドのセンサーがショートしています
+A fan under the bed does not turn	ベッド下のファンが回りません
+The other fan under the bed does not turn	ベッド下のもう1つのファンが回りません
+The mains are not right	主電源が正常ではありません
+The bed's board says that their voltage or frequency is not what it should be.	ベッドの基板が、電圧か周波数の異常を知らせています。
+The bed does not draw what it should	ベッドの消費電力が正常ではありません
+Its heater or the wire to that may be broken.	ヒーターかその配線が壊れているかもしれません。
+The power supply is not right	電源が正常ではありません
+The bed is not getting hotter as it should	ベッドの温度が正しく上がりません
+Its heater or its sensor may have come loose.	ヒーターかセンサーが外れているかもしれません。
+The bed's board is too hot	ベッドの基板が熱すぎます
+Let it cool down, and check its fan.	冷まして、ファンを確認してください。
+The bed's board was told nothing for too long	ベッドの基板に長い間指示が届きませんでした
+It switched the bed off by itself, as it should.	基板は正しくベッドを自分で切りました。
+The print head does not answer	プリントヘッドが応答しません
+Check the cable to the head.	ヘッドのケーブルを確認してください。
+The head does not see how hot the nozzle is	ヘッドがノズルの温度を検知できません
+It has put far more heat into it than it sees.	検知した温度よりはるかに多くの熱を加えました。
+Let it cool down, and look whether the nozzle sits right and what looks at it is clean.	冷ましてから、ノズルが正しく付いているか、そのセンサーがきれいか確認してください。
+The nozzle is colder than it can be	ノズルの温度がありえないほど低いです
+The head's sensor for the nozzle may be broken or dirty.	ヘッドのノズル用センサーが壊れているか、汚れているかもしれません。
+The head cannot read how hot the nozzle is	ヘッドがノズルの温度を読めません
+Look whether what looks at the nozzle is clean.	ノズルを見るセンサーがきれいか確認してください。
+The nozzle got too hot	ノズルが熱くなりすぎました
+Let it cool down.	冷ましてください。
+If it happens again, the head needs a repair.	また起きたら、ヘッドの修理が必要です。
+The head's load cell is not right	ヘッドのロードセルが異常です
+What it says does not come through whole.	値が完全には届いていません。
+Check the head's cable.	ヘッドのケーブルを確認してください。
+The print head has started anew by itself	プリントヘッドが勝手に再起動しました
+If it happens again, check the head's cable.	また起きたら、ヘッドのケーブルを確認してください。
+The print head is too cold	プリントヘッドが冷えすぎています
+It is made for a warmer room, or its sensor is broken.	もっと暖かい部屋向けか、センサーが壊れています。
+The print head is too hot	プリントヘッドが熱すぎます
+Let it cool down, and check its fans.	冷まして、ファンを確認してください。
+The chamber may be too warm.	庫内が暑すぎるかもしれません。
+The print head says that something is wrong	プリントヘッドが異常を知らせています
+It says number {1}.	番号は{1}です。
+The bed's board says that something is wrong	ベッドの基板が異常を知らせています
+The printer gave it up.	プリンターが中止しました。
+Its screen may say more	詳しくはプリンターの画面に出ているかもしれません
+Looking for it	探しています
+Not reached	接続できません
+Sending the file · {1}%	ファイルを送信中 · {1}%
+Printing something that is not from here	ここからではないものをプリント中
+Finding out how it shakes	振動を調べています
+Finding its place	原点復帰中
+Running a macro	マクロを実行中
+Warming up	加熱中
+Letting the nozzle cool, so that it does not drip	垂れないようにノズルを冷ましています
+Printing	プリント中
+Coming to a pause	まもなく一時停止します
+Warming up again	再加熱中
+Going back to where it was	元の位置に戻っています
+The head hit something.	ヘッドが何かにぶつかりました。
+Finding its place again	もう一度原点復帰中
+Reading how far it was	どこまで進んだか読んでいます
+Stopping	停止しています
+Waiting for you	あなたを待っています
+Changing material	材料の交換中
+Getting {1} · {2}%	{1}を取得中 · {2}%
+Getting {1}	{1}を取得中
+Resting	休止中
+Ready	準備完了
+Moving	移動中
+The bed has gone off.	ベッドが切れました。
+See whether the print still sticks to it before it goes on.	続ける前に、プリントがまだ付いているか確認してください。
+After 10 minutes the nozzle goes off.	10分後にノズルが切れます。
+The bed stays warm for 24 hours.	ベッドは24時間温かいままです。
+After 10 minutes the nozzle goes off, and the bed rests at {1} °C.	10分後にノズルが切れ、ベッドは{1} °Cになります。
+After 10 minutes the nozzle goes off, and the bed with it.	10分後にノズルが切れ、ベッドも切れます。
+, and the bed rests at {1} °C.	、ベッドは{1} °Cになります。
+, and the bed with it.	、ベッドも切れます。
+It cannot be reached	接続できません
+What it prints goes on without this device.	プリント中のものは、このデバイスなしで続きます。
+Look at its settings	設定を見る
+Give this job up	このジョブをやめる
+The printer has stopped	プリンターが停止しました
+It is safe again	もう安全です
+Not tried yet	まだ試していません
+Somebody has to see that its motors and switches are right.	モーターとスイッチが正しいか、人が確認する必要があります。
+It gets nothing to make before.	それまで作るものは渡されません。
+Go on	続ける
+Changing the material	材料の交換中
+Close	閉じる
+The filament was taken out	フィラメントを取り出しました
+Write <1>{1}</1> on the roll.	リールに<1>{1}</1>と書いてください。
+With that it is known again when you put it back on.	次に付けたとき、それで見分けられます。
+With that it is known again when you put it back on, with {1}.	次に付けたとき、それで見分けられます ({1})。
+, with {1}	、{1}
+It is on it	書きました
+The roll is empty	リールは空です
+Change the filament	フィラメントを交換
+Now {1}	現在: {1}
+The print goes on with that.	プリントはそれで続きます。
+Change it	交換する
+Another roll	別のリール
+How high is it?	高さはどのくらいですか?
+Bring the nozzle down, in mm, until the paper just drags.	紙が軽くこすれるまで、ノズルをmm単位で下げてください。
+It is hot.	熱くなっています。
+It drags	こすれます
+Stop here	ここで止める
+There is no filament in it	フィラメントがありません
+The print waits for it, with the nozzle out of the way.	ノズルをよけて、プリントが待っています。
+Carry on	続ける
+The filament does not move	フィラメントが動きません
+It has run out, hangs on its roll, or cannot get through the nozzle.	なくなったか、リールに引っかかったか、ノズルを通れません。
+The print waits, with the nozzle out of the way.	ノズルをよけて、プリントが待っています。
+It is free again: carry on	動くようになった: 続ける
+Do not watch it in this print	このプリントでは監視しない
+The filament has run out	フィラメントがなくなりました
+It has not: carry on	まだある: 続ける
+The roll is nearly empty	リールがほとんど空です
+By the count, {1}.	計算では{1}。
+By the count, hardly anything is left.	計算では、ほとんど残っていません。
+hardly anything is left	ほとんど残っていません
+There is more on it: carry on	まだ残っている: 続ける
+Time for another filament	フィラメントを替える時です
+The print asks for a change here.	ここで交換するよう指定されています。
+Put in the {1}	{1}を入れてください
+Put in tool {1}	ツール{1}を付けてください
+Give up	やめる
+It needs your eyes	確認が必要です
+A pause was planned here	ここで一時停止の予定でした
+The print waits for you.	プリントがあなたを待っています。
+Do what you want to do, then carry on.	必要なことをしてから、続けてください。
+The file asks you to have a look	ファイルが確認を求めています
+The door is open	扉が開いています
+Shut it, and it carries on by itself.	閉めると自動で続きます。
+The power is going	電源が落ちかけています
+Its nozzle is off the print.	ノズルはプリントから離れています。
+If the power stays after all, it goes on by itself in a few seconds.	電源がそのまま続けば、数秒で自動的に再開します。
+If not, it can go on once that is back.	落ちた場合は、復旧後に続けられます。
+The nozzle did not find one.	ノズルがシートを見つけられませんでした。
+Put one on, all of the way to the back, then carry on: it looks again.	シートを奥までしっかり置いてから続けてください。もう一度確認します。
+The bed leans	ベッドが傾いています
+It is higher on one side than on the other by more than the nozzle should have to follow.	片側が反対側より高く、ノズルで補正すべき範囲を超えています。
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud, and is measured again.	自動でまっすぐにできます。モーターが空回りするまで一番下まで下がり、大きな音がします。その後もう一度測ります。
+Nothing may lie below it.	下に何も置かないでください。
+Hang it straight	まっすぐにする
+Is there room above?	上に空きはありますか?
+The bed goes far up again to make the next thing.	次のものを作るため、ベッドがまた高く上がります。
+What is made already may run into the lid or the filament's tube.	すでにできたものが、ふたやフィラメントのチューブに当たるかもしれません。
+If there is room, or the lid is off, carry on.	空きがあるか、ふたを外していれば、続けてください。
+The nozzle is not clean	ノズルが汚れています
+It touched the bed again and again, and something still hangs on it.	何度もベッドに触れましたが、まだ何か付いています。
+Wipe it with a brass brush, and mind that it is hot.	真ちゅうブラシで拭いてください。熱いので注意してください。
+Then carry on.	その後、続けてください。
+The head has lost its nozzle	ヘッドからノズルがなくなりました
+Or it could not take the right one.	または、正しいノズルを取れませんでした。
+Look at the head and at the docks, and put the nozzle back into its own dock.	ヘッドとドックを確認し、ノズルを元のドックに戻してください。
+It may be hot.	熱いかもしれません。
+Then carry on: the head takes it again by itself.	その後、続けてください。ヘッドが自動で取り直します。
+The fan for the print does not turn	プリント用のファンが回りません
+It gets power, and says that it stands still.	電源は来ていますが、止まっていると示しています。
+Look whether something holds it, then carry on.	何かが引っかかっていないか確認してから、続けてください。
+The nozzle's own fan does not turn	ノズルのファンが回りません
+Without it the filament melts above the nozzle and blocks it, so the nozzle is off.	ファンがないとフィラメントがノズルの上で溶けて詰まるため、ノズルは切れています。
+Look whether something holds the fan, then carry on.	ファンに何かが引っかかっていないか確認してから、続けてください。
+The head runs into something	ヘッドが何かにぶつかります
+Again and again.	何度も起きています。
+Take away what is in its way, such as a corner that has come up, then carry on.	めくれた角など、邪魔なものを取り除いてから、続けてください。
+Ready to go on	再開できます
+It knows where it was, and the nozzle is full again.	元の位置がわかっており、ノズルは満たされています。
+{1} has to come out of it.	そこから{1}が出る必要があります。
+If the changer was at work when the power went, bring it back first: Macros, under ⋯.	停電時に交換装置が動いていたなら、先に戻してください: ⋯ の「マクロ」。
+Wipe it clean, then carry on.	きれいに拭いてから、続けてください。
+Paused	一時停止中
+Is the {1} empty?	空ですか? ({1})
+It has just been switched on.	電源を入れたばかりです。
+Take off anything that is on it.	載っているものをすべて取ってください。
+It is empty	空です
+It	それ
+One moment	お待ちください
+The nozzle is still hot, so the printer takes it off the print before it sticks.	ノズルがまだ熱いので、くっつく前にプリントから離します。
+Take off what there is	残っているものを取る
+It cannot go on afterwards.	その後は続けられません。
+The bed is kept at {1} °C.	ベッドは{1} °Cに保たれています。
+If the nozzle sticks to it, warm that up first, under ⋯.	ノズルがくっついている場合は、先に ⋯ から温めてください。
+Let the bed cool	ベッドを冷ます
+Back	戻る
+Go on with {1}?	{1}を続けますか?
+It was cut short at {1}%.	{1}%で中断されました。
+Have a look first: does it still stick to the bed, is nothing in the way, and is there filament?	先に確認してください。まだベッドに付いていますか、邪魔なものはありませんか、フィラメントはありますか?
+Then it warms up and finds its place.	その後、加熱して原点復帰します。
+The nozzle is off the print already.	ノズルはすでにプリントから離れています。
+The bed is kept at {1} °C until then.	それまでベッドは{1} °Cに保たれます。
+Give it up	やめる
+and put it with <1>{1} no. {2}{3}</1> of {4}	{4}の<1>{1} {2}番{3}</1>と一緒に置いてください
+{1} is done	{1}が完了しました
+How did it come out?	仕上がりはどうですか?
+Take it off the {1}{2}.	プリンターから取ってください ({1}{2})。
+It came out well	うまくできました
+Make it again	もう一度作る
+On line {1}, {2}: {3}.	{1}行目、{2}: {3}。
+On line {1}, {2}.	{1}行目、{2}。
+On line {1}, something was wrong: {2}.	{1}行目に問題がありました: {2}。
+On line {1}, something was wrong.	{1}行目に問題がありました。
+It was stopped before it was done.	完了前に停止されました。
+something was wrong	問題がありました
+{1} is not finished	{1}は完成していません
+Take off what there is.	残っているものを取ってください。
+Take it away	取り除く
+Where is it?	どこにありますか?
+It has no switches there to find out by itself.	自分で調べるスイッチがそこにありません。
+Its motors are off until you say that it is there.	そこにあると確認するまで、モーターは切れています。
+It is there	そこにあります
+Set up for {1}	{1}用に準備
+the next job	次のジョブ
+First let the machine find its place.	先に機械を原点復帰させてください。
+Home	原点復帰
+I am next to it: start	そばにいます: 開始
+Start	開始
+Not enough on the roll	リールの残りが足りません
+{1} takes about {2}, and the {3} in {4} ({5}) has {6}.	{1}には約{2}必要です。{4} ({5})の{3}は残り{6}です。
+The last {1} of a roll are not relied on.	リールの最後の{1}は当てにできません。
+Put on another roll, or start with this one: when it is empty the print waits for the next.	別のリールを付けるか、これで始めてください。空になると、プリントは次のリールを待ちます。
+{1} takes about {2}, and the {3} in {4}.	{1}には約{2}必要です。{4}には{3}が入っています。
+{1} takes about {2}, and the {3} ({4}) has {5}.	{1}には約{2}必要です。{3} ({4})は残り{5}です。
+{1} takes about {2}, and the {3}.	{1}には約{2}必要です。{3}が入っています。
+{1} takes about {2}, and the roll in {3} ({4}) has {5}.	{1}には約{2}必要です。{3}のリール ({4})は残り{5}です。
+{1} takes about {2}, and the roll in {3}.	{1}には約{2}必要で、{3}のリールでは足りません。
+{1} takes about {2}, and the roll ({3}) has {4}.	{1}には約{2}必要です。リール ({3})は残り{4}です。
+{1} takes about {2}, and the roll.	{1}には約{2}必要で、このリールでは足りません。
+The next part	次の部品
+Put on another roll	別のリールを付ける
+Start with this one	これで始める
+Load {1}	{1}を入れる
+{1} needs it, in <1>{2}</1>.	{1}に必要です (<1>{2}</1>)。
+{1} needs it.	{1}に必要です。
+Say what is in it	中身を入力
+Next: {1}	次: {1}
+what you added	追加したもの
+For {1}.	{1}用。
+It takes about {1}.	約{1}かかります。
+Print	プリント
+Set it up	準備する
+There is filament in it	フィラメントが入っています
+Say what it is, and it can print with it.	何かを入力すると、それでプリントできます。
+Say what it is	何かを入力
+About {1} short: it will wait for another roll.	約{1}足りません。別のリールを待つことになります。
+More about {1}	{1}の詳細
+Pause	一時停止
+Do not wait for that	待たずに始める
+· layer {1}	· 層{1}
+{1}% · {2} left{3}	{1}% · 残り{2}{3}
+{1}% · nearly done{2}	{1}% · もうすぐ完了{2}
+{1} °C, cooling	{1} °C、冷却中
+bed <1>{1} → {2} °C</1>	ベッド <1>{1} → {2} °C</1>
+bed <1>{1} °C</1>	ベッド <1>{1} °C</1>
+looking for {1}	{1}を探しています
+the lid is open	ふたが開いています
+it is not cooled	冷却されていません
+the door is open: do not reach in, the nozzle burns badly	扉が開いています: 手を入れないでください。ノズルで大やけどをします
+the door is open	扉が開いています
+: do not reach in, the nozzle burns badly	: 手を入れないでください。ノズルで大やけどをします
+the chamber is far too hot: everything that heats is off	庫内が危険なほど熱いため、加熱するものはすべて切れています
+the chamber is too hot: its fans go as fast as they can	庫内が熱すぎるため、ファンが全力で回っています
+{1} do not turn	回りません: {1}
+{1} does not turn	回りません: {1}
+the fan for the print	プリント用のファン
+the nozzle's own fan	ノズルのファン
+Make {1} next	次に{1}を作る
+How each of them stands	それぞれの状況
+No. {1}{2}: all made	{1}番{2}: すべて完了
+No. {1}{2}: {3} of {4} made	{1}番{2}: {4}個中{3}個完了
+{1} of {2} made	{2}個中{1}個完了
+Did not come out.	失敗しました。
+Try again	やり直す
+{1} had begun on it, and cannot be reached.	{1}が始めましたが、接続できません。
+It is not being made	作られていません
+No machine here can make it	ここのどの機械でも作れません
+Waits for {1}	{1}を待っています
+Waits for {1}.	{1}を待っています。
+Waits until {1} is on a printer.	{1}がプリンターに付くまで待ちます。
+Have one ask for it	プリンターに求めさせる
+, {1} given to other printers	、{1}個をほかのプリンターへ
+All made · held back	すべて完了 · 保留
+All made	すべて完了
+{1} · held back	{1} · 保留
+{1} of {2} complete · {3} of {4} · held back	{2}組中{1}組完了 · {4}個中{3}個 · 保留
+{1} of {2} complete · {3} of {4}	{2}組中{1}組完了 · {4}個中{3}個
+{1} of {2} · held back	{2}個中{1}個 · 保留
+· held back	· 保留
+Added on a printer further away.	離れたプリンターで追加されました。
+The others do not know of it yet.	ほかのプリンターはまだ知りません。
+Build it	組み立てる
+Instructions	説明書
+one moment…	お待ちください…
+Some of it did not come out.	一部が失敗しました。
+It waits for an answer on a printer next to the one that it was added on.	追加されたプリンターの隣にあるプリンターで、回答を待っています。
+Show {1} more of {2}	{2}件のうち、さらに{1}件を表示
+From the top down: each goes to the next free printer that has the right material on.	上から順に、合う材料が入った次の空きプリンターへ渡ります。
+Show {1} more	さらに{1}件を表示
+To make	これから作るもの
+Made	完了
+The SD card is gone	SDカードがありません
+It was taken out, or it failed.	抜かれたか、故障しました。
+Nothing can be made without it.	これがないと何も作れません。
+Put it back in, then switch the device off and on: the queue will still be there.	戻して、デバイスの電源を入れ直してください。待ち行列は残っています。
+{1} in the queue is on it.	待ち行列の{1}がそこにあります。
+Put it in, then switch the device off and on.	入れて、デバイスの電源を入れ直してください。
+What you add until then is forgotten when you do.	それまでに追加したものは、そのとき消えます。
+{1} in the queue are on it.	待ち行列の{1}がそこにあります。
+Yes, forget it	はい、消します
+Yes, forget all {1}	はい、{1}すべて消します
+I no longer have it	もう手元にありません
+{1} cannot be reached	{1}に接続できません
+Some of the devices that share the queue cannot be reached	待ち行列を共有するデバイスの一部に接続できません
+Nothing new is started from the shared queue	共有の待ち行列からは新しく始まりません
+{1}, and could be making the same thing.	{1}。同じものを作っているかもしれません。
+Printers only start what more than half of the devices agree on.	プリンターは、半数を超えるデバイスが合意したものだけを始めます。
+What is being made goes on, and what you add now is made by this device alone.	作っているものは続き、今追加したものはこのデバイスだけが作ります。
+Go on without them	それらなしで続ける
+If they stay away, you can have this one go on without them in a minute or two.	戻らない場合は、1、2分後にこのデバイスだけで続けられます。
+The shared queue is full	共有の待ち行列がいっぱいです
+Remove what is made, and there is room again.	完了したものを取り除くと、空きができます。
+Until then this device makes by itself what you add.	それまでは、追加したものをこのデバイスが自分で作ります。
+Update this printer.	このプリンターを更新してください。
+Update {1}.	{1}を更新してください。
+Which printer is it for?	どのプリンター用ですか?
+The printer keeps its own firmware.	プリンターは自分のファームウェアのままです。
+This device gives it what to print.	このデバイスがプリントするものを渡します。
+Set up a printer	プリンターを設定する
+Say which printer it is, and what is sliced here will suit it.	どのプリンターかを選ぶと、ここでのスライスがそれに合います。
+What does this device drive?	このデバイスで何を動かしますか?
+Add a machine	機械を追加
+This device has just enough power for one machine.	このデバイスの性能は機械1台分です。
+The next one needs a device of its own, and can share this queue.	次の機械には専用のデバイスが必要で、この待ち行列を共有できます。
+This device drives {1} machines at most.	このデバイスで動かせる機械は{1}台までです。
+This device has just enough power for one machine	このデバイスの性能は機械1台分です
+This device drives {1} machines at most	このデバイスで動かせる機械は{1}台までです
+Nothing to make yet.	まだ作るものがありません。
+Add the sliced file from the slicer for your printer, as G-code, .bgcode or .gcode.3mf.	プリンター用のスライサーで作ったファイルを追加してください (G-code、.bgcode、.gcode.3mf)。
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code from your slicer or CAM, one file or a whole assembly.	モデル (STL、OBJ、3MF、STEP)、アセンブリ、またはスライサーやCAMのG-codeを追加してください。1ファイルでもアセンブリ全体でも構いません。
+There is no SD card in the device, so this list is forgotten when it is switched off.	デバイスにSDカードがないため、電源を切るとこの一覧は消えます。
+How many	個数
+Let it go ahead	進める
+Yes, remove it everywhere	はい、すべての場所から取り除きます
+Remove	取り除く
+Hold it back	保留する
+Make it first	最初に作る
+{1} not answering	応答なし: {1}
+All printers	すべてのプリンター
+Asking them…	問い合わせ中…
+Free	空き
+{1} · {2} left	{1} · 残り{2}
+· {1} left	· 残り{1}
+{1} is done: take it off	{1}が完了しました: 取ってください
+What it made is done: take it off	完成しました: 取ってください
+What it made	完成したもの
+Needs filament for {1}	{1}用のフィラメントが必要です
+Needs filament	フィラメントが必要です
+It has stopped	停止しました
+Needs you to have a look	確認が必要です
+Find one by its name	名前で探す
+Find a printer by its name	プリンターを名前で探す
+Which ones	どれ
+1 printer does not answer.	1台のプリンターが応答しません。
+It may be switched off, or out of reach of the network.	電源が切れているか、ネットワークの圏外かもしれません。
+They may be switched off, or out of reach of the network.	電源が切れているか、ネットワークの圏外かもしれません。
+{1} printers do not answer.	{1}台のプリンターが応答しません。
+No printer is called that.	その名前のプリンターはありません。
+None needs you now.	今あなたを必要とするものはありません。
+None now.	今はありません。
+Show more of {1}	{1}をさらに表示
+‹ All printers	‹ すべてのプリンター
+It cannot be reached now.	今は接続できません。
+Whoever is near it can see whether it is on.	近くの人なら、電源が入っているか確認できます。
+One moment…	お待ちください…
+Done	完了
+Fewer	減らす
+More	増やす
+Changed for this printer	このプリンター用に変更
+{1}'s own for this printer	このプリンター用の{1}標準
+Not here yet	まだありません
+is on its way	取得中
+is there for it	用意できています
+{1} × {2} mm	{1} × {2} mm
+{1} mm round, {2} mm high	直径{1} mm、高さ{2} mm
+It read nonsense {1} since the last job began, for a moment each time.	前回のジョブの開始以降、おかしな値を{1}、それぞれ一瞬読みました。
+The heater was off for that moment, and nothing else happened.	その瞬間ヒーターは切れており、ほかには何も起きていません。
+A plug or a wire that moves with the machine is often loose: if it comes off, everything stops.	多くは、機械と一緒に動くコネクターか配線の緩みです。外れるとすべて止まります。
+Set	設定
+Fan	ファン
+Fan, goes by itself · {1}	ファン、自動 · {1}
+Fan, goes by itself · off	ファン、自動 · オフ
+{1}, cooled to {2} · fan {3}%	{1}、{2}まで冷却 · ファン{3}%
+{1}, cooled to {2} · fan off	{1}、{2}まで冷却 · ファンはオフ
+Output	出力
+On	オン
+Off	オフ
+Light	ライト
+Colour of {1}	色: {1}
+{1}, set to {2}	{1}、設定{2}
+The bed is at {1}	ベッドは{1}
+At X {1}, Y {2}	X {1}、Y {2}
+From {1} to {2}, {3} on average	{1}から{2}、平均{3}
+The screws of its bed	ベッドのねじ
+{1}: turn the others to this one	{1}: ほかをこれに合わせる
+{1}: is right	{1}: 正しい
+Screw {1}{2}	ねじ {1}{2}
+turn the others to this one	ほかをこれに合わせる
+Leave something out	一部を除く
+{1} of {2} is left out	{2}個中{1}個を除いています
+{1} of {2} are left out	{2}個中{1}個を除いています
+If one of the things on the bed has come off, the others go on	ベッドの上のものが1つ外れても、ほかは続きます
+The bed from above	上から見たベッド
+What is left out stops where it is, and the rest goes on.	除いたものはそこで止まり、残りは続きます。
+What the printer has read already is still made, which is up to ten seconds.	プリンターがすでに読んだ分は作られます (最大10秒)。
+Left out	除外済み
+Leave out	除く
+Being made right now	今作っています
+Goes on	続きます
+The head had to wait {1} for the next part of the file.	ヘッドがファイルの続きを{1}待ちました。
+The motors were {1} ms from running out of steps.	モーターは、あと{1} msで指示が尽きるところでした。
+It could not keep up	追いつけませんでした
+{1} {2} This can leave marks on the print.	{1} {2} プリントに跡が残ることがあります。
+Change	変更
+Something nobody has said · {1}{2}	誰も入力していないもの · {1}{2}
+Something nobody has said{1}	誰も入力していないもの{1}
+Nothing · {1}{2}	なし · {1}{2}
+Nothing{1}	なし{1}
+Loaded	入っています
+Something nobody has said	誰も入力していないもの
+Nothing	なし
+· about {1} left	· 残り約{1}
+Change {1}	{1}を交換
+Starting the next print	次のプリントの開始
+Rest	休止
+{1} · {2} · {3} mm nozzle · on the USB cable	{1} · {2} · ノズル{3} mm · USBケーブル
+Rolls of filament	フィラメントのリール
+What is left on each	それぞれの残り
+Gets nothing new to make	新しく作るものを受け取りません
+{1} · {2} · {3} mm nozzle · over the network	{1} · {2} · ノズル{3} mm · ネットワーク経由
+on the USB cable	USBケーブル
+over the network	ネットワーク経由
+By itself	自動
+When I press Print	「プリント」を押したとき
+Nozzle	ノズル
+Bed	ベッド
+Speed	速度
+Give up {1}	{1}をやめる
+Settings	設定
+Its name, nozzle, and where it is	名前、ノズル、置き場所
+Yes, take {1} away	はい、{1}を取り除きます
+Stop the print now	今すぐプリントを止める
+Stop everything now	今すぐすべてを止める
+{1} °C, set to {2}	{1} °C、設定{2}
+{1} · {2} · {3} mm nozzle	{1} · {2} · ノズル{3} mm
+3D printer	3Dプリンター
+It needs you for filament when a roll is empty, and if something goes wrong.	リールが空のときと、問題が起きたときに、あなたが必要です。
+Every print waits for you.	毎回プリントがあなたを待ちます。
+The next one starts as soon as you say that the bed is empty.	ベッドが空だと伝えると、すぐ次が始まります。
+Change rolls in a print	プリント中のリール交換
+Starts with what is on, and waits for the next roll when it is empty	入っているもので始め、空になると次のリールを待ちます
+Bed while a print waits	プリント待機中のベッド
+Other, °C	その他、°C
+Bed while a print waits, °C	プリント待機中のベッド、°C
+As warm as for the print, so that it does not come loose, for up to 24 hours.	外れないよう、プリント時と同じ温度を最大24時間保ちます。
+After a power cut it gets warm again by itself, until you say whether the print goes on.	停電の後は、続けるかどうかを選ぶまで、自動でまた温まります。
+Keep it at that	この温度に保つ
+Rests at {1} °C after 10 minutes, for up to 24 hours.	10分後に{1} °Cになります (最大24時間)。
+Goes off after 10 minutes, and stays off after a power cut until you say that the print goes on.	10分後に切れ、停電の後は、続けると伝えるまで切れたままです。
+A print can come loose from a cold bed.	冷えたベッドからはプリントが外れることがあります。
+Stays warm	温かいまま
+Goes off	切れます
+As warm as for the print, so that it does not come loose,	外れないよう、プリント時と同じ温度、
+Rests at {1} °C after 10 minutes,	10分後に{1} °C、
+°C below	低くする °C
+Nozzle after a power cut, °C below the print's	停電後のノズル、プリント時より低い °C
+Nozzle after a power cut	停電後のノズル
+If the power comes back in the middle of a print and the nozzle is at most {1} °C below the print's temperature, the printer takes it off the print and parks it, before it sticks.	プリント中に電源が戻り、ノズルがプリント温度より{1} °C以上下がっていなければ、くっつく前にプリントから離して待避させます。
+Nobody is asked first, so keep your hands away.	事前の確認はないので、手を近づけないでください。
+Park it	待避させる
+It stays where it is until you say that the print goes on, and may stick to it.	続けると伝えるまでその場に残り、プリントにくっつくことがあります。
+Leave it where it is	その場に残す
+Power	出力
+Of what the file says, from now on	今から、ファイルの指定に対して
+Move	移動
+by {1} mm	{1} mmずつ
+It does not know where it is yet	まだ位置がわかりません
+Let go	モーターを切る
+Uneven by {1} mm.	{1} mmの凹凸。
+The first layers follow it	最初の層がそれに沿います
+Measure	測る
+It is measured before the next print	次のプリントの前に測ります
+Go	移動
+Buttons on its screen	画面のボタン
+Whoever stands there can start, pause and stop it	その場にいる人が開始、一時停止、停止できます
+Whoever stands there can pause a print and change the filament	その場にいる人がプリントを一時停止し、フィラメントを交換できます
+Only Stop works there	そこでは「停止」だけが使えます
+The one plugged into it	つないであるもの
+None yet	まだありません
+Slicer	スライサー
+Printers and filaments	プリンターとフィラメント
+Macros	マクロ
+Run one of its macros, or a line of G-code	マクロ、またはG-codeを1行実行
+Run a line of G-code	G-codeを1行実行
+Slicing profile	スライス設定
+Name, size, nozzle, motors and heaters	名前、大きさ、ノズル、モーター、ヒーター
+Name, size and motors	名前、大きさ、モーター
+Check its motors and switches	モーターとスイッチを確認
+Needs an SD card in the printer	プリンターにSDカードが必要です
+Check	確認
+A print	プリント
+{1} · {2} · on that printer	{1} · {2} · そのプリンター
+{1} · {2} · kept by other printers	{1} · {2} · ほかのプリンターに保存
+The printer keeps its last 40.	プリンターは最新の40件を保存します。
+Printers that share a queue keep copies of each other's.	待ち行列を共有するプリンターは、互いの控えを保存します。
+None yet.	まだありません。
+The next print will be the first.	次のプリントが最初になります。
+Getting it · {1}%	取得中 · {1}%
+Getting it…	取得中…
+Getting it	取得中
+{1} · {2} · {3} MB	{1} · {2} · {3} MB
+Yes, delete it everywhere	はい、すべての場所から削除します
+Delete	削除
+Yes, delete all of {1}'s	はい、{1}のものをすべて削除します
+Delete all of {1}'s	{1}のものをすべて削除
+No printer that has it can be reached now	それを持つプリンターに今は接続できません
+Getting it from another printer	別のプリンターから取得中
+It is gone	もうありません
+The printer cannot read it	プリンターで読めません
+What is on each is counted as it is used.	使った分は、リールごとに計算されます。
+Write its letters on a roll when you take it off, and it is known again.	外すときにリールへ文字を書いておくと、また見分けられます。
+A roll is known from when it is put on.	リールは、一度付けると記録されます。
+Roll {1}	リール{1}
+Another {1}	もう1つ: {1}
+{1} when full	満杯で{1}
+Nobody has said how much is left	残りの量は誰も入力していません
+on a printer now	今プリンターに付いています
+What is left on it, in grams, if you know better	残りの量 (g)、もっと正確にわかる場合
+Save	保存
+Forget it	記録を消す
+No roll is known by {1}, or it is on a printer.	{1}というリールの記録がないか、プリンターに付いています。
+There is a tag in front of the printer's reader that says nothing about filament.	プリンターの読み取り部の前に、フィラメントの情報がないタグがあります。
+{1} · {2}<1/>That is what the tag of the spool in front of the printer says.	{1} · {2}<1/>プリンターの前にあるリールのタグの内容です。
+What is used is counted on it, too.	使った分はタグにも記録されます。
+{1}<1/>That is what the tag of the spool in front of the printer says.	{1}<1/>プリンターの前にあるリールのタグの内容です。
+It is this one	これです
+There is another {1} here.	ここには別のリール{1}があります。
+Write {1} on this one instead	代わりに、こちらに{1}と書いてください
+Scan again	もう一度読み取る
+Scan the barcode on the spool	リールのバーコードを読み取る
+It is 2.85 mm thick.	太さは2.85 mmです。
+Most printers, and the slicer here, take 1.75 mm.	ほとんどのプリンターと、ここのスライサーは1.75 mm用です。
+A new one	新しいもの
+No list has {1}.	{1}はどの一覧にもありません。
+Say below what it is, and it will be known here from now on.	下に何かを入力すると、今後ここで使えます。
+No roll is known by {1}.	{1}というリールの記録はありません。
+It may be known to a printer that cannot be reached now.	今接続できないプリンターが記録しているかもしれません。
+How much is on it?	残りの量は?
+It is counted from then on.	そこから計算します。
+All {1}	{1}全部
+All	全部
+Not all of it	全部ではない
+Another amount	別の量
+What is on it, in grams	残りの量 (g)
+Or what a scale says for the whole roll, in grams.	または、リールごと量った重さ (g)。
+{1} is loaded	{1}が入りました
+It is out	取り出しました
+It is in there already	もう入っています
+What is in {1}?	{1}には何が入っていますか?
+What is in it?	何が入っていますか?
+What goes into {1}?	{1}に何を入れますか?
+What are you loading?	何を入れますか?
+Cancel	キャンセル
+A roll that was on before: the letters on it	前に付けたリール: 書いてある文字
+Or a new one	または新しいもの
+It is another	別のものです
+Colour	色
+How it looks	見た目
+Plain	普通
+{1} is in it	{1}が入っています
+Nothing is in it	何も入っていません
+Only take out the {1}	{1}を取り出すだけ
+{1} of {2} °C	{2} °C中{1}
+Write this on it.	これをリールに書いてください。
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>	次に付けるときに入力すると、残りの量が引き継がれます。<1>{1}</1>
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>{2}, {3}.	次に付けるときに入力すると、残りの量が引き継がれます。<1>{1}</1>{2}、{3}。
+There is some left	まだ残っています
+Warming the nozzle	ノズルを加熱中
+So that it lets go of what is in it.	中のものが外れるようにします。
+Pushing the old filament out	古いフィラメントを押し出しています
+Keep a hand on the spool so that it does not tangle.	絡まないよう、リールを手で押さえてください。
+Take the old spool away	古いリールを外してください
+Pull out the piece that is left in the machine.	機械に残った切れ端を引き抜いてください。
+Is anything left on the spool?	リールにまだ残っていますか?
+Pull the filament the rest of the way out, and fix its end so that it does not tangle.	フィラメントを最後まで引き抜き、絡まないよう端を留めてください。
+Getting ready for {1}	{1}の準備中
+Push the {1} in	{1}を押し込んでください
+Cut the end at a slant, and push until the machine grips it or it stops.	端を斜めに切り、機械がつかむか止まるまで押し込んでください。
+Its switch does not feel it yet.	センサーはまだ検知していません。
+It is in	入りました
+Loading the {1}	{1}を入れています
+It comes out of the nozzle in a moment.	まもなくノズルから出てきます。
+Mind your fingers: it is hot.	熱いので指に注意してください。
+Is it coming out clean?	きれいに出ていますか?
+It should be {1} all through, with nothing of the last one.	前のものが混ざらず、すべて{1}になるはずです。
+Then pull off what hangs from the nozzle: it goes straight back to the print.	その後、ノズルから垂れているものを取ってください。すぐプリントに戻ります。
+It is clean	きれいです
+Leave it	このままにする
+Push more through	もっと押し出す
+Somebody added this on a printer further away, and that one keeps count of it.	離れたプリンターで追加され、そちらが数を管理しています。
+If you remove it here, others make it.	ここで取り除くと、ほかのプリンターが作ります。
+Its colours	色
+Any colour	どの色でも
+{1} given to other printers	{1}個をほかのプリンターへ
+Take them back only if those printers are gone for good.	それらのプリンターが二度と戻らない場合だけ、取り戻してください。
+What they have begun would be made twice.	始めていた分は二重に作られます。
+Take back	取り戻す
+If those printers are gone for good, an admin can take them back.	それらのプリンターが二度と戻らない場合、管理者が取り戻せます。
+{1} of {2} given to other printers	{2}個中{1}個をほかのプリンターへ
+Let somebody watch	ほかの人に見せる
+All of it is made.	すべて完了しました。
+{1} of {2} made.	{2}個中{1}個完了。
+{1} made, {2} being made on {3}	{1}個完了、{3}で{2}個を作成中
+{1} made, {2} being made	{1}個完了、{2}個を作成中
+{1} made, being made on {2}	{1}個完了、{2}で作成中
+{1} made, being made	{1}個完了、作成中
+{1} made, still to come	{1}個完了、残りはこれから
+{1} being made on {2}	{2}で{1}個を作成中
+{1} being made	{1}個を作成中
+being made on {1}	{1}で作成中
+still to come	これから
+Yes, make another	はい、もう1つ作ります
+It is no good	使えません
+Print it in	プリントする色
+{1}: colours	{1}: 色
+Any	どれでも
+{1}: colour	{1}: 色
+{1} from {2}, {3}	{2}、{3}の{1}
+Filament from {1}, {2}	{1}、{2}のフィラメント
+Filament	フィラメント
+{1} mm layers	層 {1} mm
+It is not here any more	もうここにありません
+The printer's SD card cannot be read	プリンターのSDカードを読めません
+Others	その他
+Use it	使う
+The file is damaged	ファイルが壊れています
+There is no room for it on this printer	このプリンターに空きがありません
+The slicer is at work on an assembly	スライサーがアセンブリを処理中です
+The slicer is at work on something else	スライサーがほかの処理中です
+It was left	中断されました
+There is no such machine	その機械はありません
+That is not a file	それはファイルではありません
+There is no room for this on the device: it is {1} MB.	デバイスに空きがありません。{1} MBあります。
+Thicker layers make it smaller.	層を厚くすると小さくなります。
+There is no such file	そのファイルはありません
+The app does not know what that is	アプリにはそれが何かわかりません
+How is it made?	どうやって作りますか?
+Print it	プリントする
+More files	ほかのファイル
+Make {1} · {2}	{1} · {2}を作る
+Make {1}	{1}を作る
+Sending…	送信中…
+Add to the queue	待ち行列に追加
+Parts of one thing	1つのものの部品
+Each one is finished before the next is begun	1つ終わってから次を始めます
+Yes	はい
+No	いいえ
+What is it?	これは何ですか?
+Undo	元に戻す
+{1} is next	次は{1}です
+{1} is removed	{1}を取り除きました
+It is counted from there	そこから計算します
+Another is made	もう1つ作ります
+The machine says: {1}	機械からのメッセージ: {1}
+Nobody has tried this on a real printer	実物のプリンターではまだ誰も試していません
+All of it was tried in a simulation only.	すべてシミュレーションだけで試しました。
+This device takes the place of Prusa's firmware on the main board.	このデバイスは、メイン基板のPrusaファームウェアに置き換わります。
+For that a seal on the board is broken, for good.	そのために基板の封印を破ります。元には戻せません。
+Prusa's firmware can be put back from a USB stick.	Prusaのファームウェアは、USBメモリーから戻せます。
+If you want to keep it, take a device that adds the printer as it is.	残したい場合は、プリンターをそのまま追加するデバイスを使ってください。
+What do you call it?	名前は何にしますか?
+Add it	追加する
+A Prusa CORE One, driven by this device	このデバイスで動かすPrusa CORE One
+Is it a One+ Gen 2?	One+ Gen 2ですか?
+What changes its filament?	フィラメントを替える装置は?
+The main board gets its new firmware from a USB stick.	メイン基板には、USBメモリーから新しいファームウェアを入れます。
+PrintSpool's docs/prusa.md says how to make that file, and how to put it on.	そのファイルの作り方と入れ方は、PrintSpoolのdocs/prusa.mdにあります。
+Put Prusa's own firmware file, of the version that the printer had last, on this device's card as PRUSA/FIRMWARE.BBF.	プリンターに最後に入っていたバージョンのPrusaのファームウェアファイルを、PRUSA/FIRMWARE.BBFとしてこのデバイスのカードに入れてください。
+Some of its boards only listen to somebody who has it.	一部の基板は、それを持つ相手にしか応答しません。
+Connect this device to the printer's USB socket.	このデバイスをプリンターのUSB端子につないでください。
+Its bed is on mains power.	ベッドは商用電源で動きます。
+Before anything else, heat it to 40 °C, pull the USB cable next to the plug, and see that the bed goes off within some seconds.	まず最初に、40 °Cまで温め、電源プラグの隣のUSBケーブルを抜き、ベッドが数秒以内に切れることを確認してください。
+If it does not, switch the printer off and do not use it like this.	切れない場合は、プリンターの電源を切り、そのまま使わないでください。
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>, <3>Indx dock find</3>, <4>Indx bin find</4> and <5>Measure nozzles</5>.	「マクロ」で: <1>Self test</1>、次に<2>Corexy home calibrate</2>、<3>Indx dock find</3>、<4>Indx bin find</4>、<5>Measure nozzles</5>。
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>.	「マクロ」で: <1>Self test</1>、次に<2>Corexy home calibrate</2>。
+, <1>Indx dock find</1>, <2>Indx bin find</2> and <3>Measure nozzles</3>	、<1>Indx dock find</1>、<2>Indx bin find</2>、<3>Measure nozzles</3>
+Stay beside its first prints.	最初の数回のプリントは、そばで見ていてください。
+What comes next	次にすること
+What was measured on it is in here, too.	測定した値もここに入っています。
+If something was added to the printer, or taken off, remove it here and add it again.	プリンターに何かを付けたり外したりした場合は、ここで取り除いてから追加し直してください。
+Saved	保存しました
+upper	上側
+lower	下側
+loose	緩く
+tight	きつく
+loosen	緩めて
+tighten	締めて
+Put it back	戻す
+The nozzle	ノズル
+The bed	ベッド
+Which printer is this?	これはどのプリンターですか?
+Set this printer up with your phone	スマートフォンでこのプリンターを設定してください
+Say so in the app on your phone.	スマートフォンのアプリで選んでください。
+It then goes through everything with you.	その後、アプリが順に案内します。
+Scan the code that came with it, and say in the app which printer it is.	付属のコードを読み取り、アプリでどのプリンターかを選んでください。
+Give up {1}?	{1}をやめますか?
+this job	このジョブ
+You can still have it go on after that.	その後でも続けられます。
+A nozzle that sticks to it has to be warmed up first, in the app.	くっついたノズルは、先にアプリで温める必要があります。
+Stop	停止
+Next machine	次の機械
+{1} bed {2} °C	{1} ベッド {2} °C
+The lid is open	ふたが開いています
+It is not cooled	冷却されていません
+Its buttons are locked.	ボタンはロックされています。
+Use the app.	アプリを使ってください。
+No filament in it	フィラメントなし
+Put it back in, then switch the printer off and on: the queue will still be there.	戻して、プリンターの電源を入れ直してください。待ち行列は残っています。
+Its motors and switches have to be tried first.	先にモーターとスイッチを試す必要があります。
+Go on in the app.	続きはアプリで行ってください。
+Write {1} on the roll.	リールに{1}と書いてください。
+The nozzle is still hot, so it goes off the print before it sticks.	ノズルがまだ熱いので、くっつく前にプリントから離れます。
+Look first: does it still stick to the bed, is nothing in the way, is there filament?	先に確認: まだ付いていますか、邪魔なものはありませんか、フィラメントはありますか?
+It comes from another printer.	別のプリンターから届きます。
+, and this roll has {1}	、このリールは残り{1}
+{1} takes about {2}{3}.	{1}には約{2}必要です{3}。
+The last {1} are not relied on.	最後の{1}は当てにできません。
+Start with this	これで始める
+It goes into {1}.	{1}に入れてください。
+what was added	追加されたもの
+It gets nothing new to make.	新しく作るものを受け取りません。
+Nothing to make.	作るものがありません。
+Add something in the app.	アプリで何か追加してください。
+One thing in the queue waits for something.	待ち行列の1件が何かを待っています。
+{1} things in the queue wait for something.	待ち行列の{1}件が何かを待っています。
+Put filament in	フィラメントを入れる
+This job	このジョブ
+{1} left	残り{1}
+nearly done	もうすぐ完了
+Going back to it	戻っています
+Going back	戻っています
+Cooling the nozzle	ノズルを冷却中
+Printing layer {1}	層{1}をプリント中
+About {1} short: it will wait for more	約{1}足りません: 追加を待ちます
+Does the print still stick to it?	プリントはまだ付いていますか?
+New filament	新しいもの
+Down 1 mm	1 mm下げる
+Down 0.05 mm	0.05 mm下げる
+Up 0.05 mm	0.05 mm上げる
+Lay paper on the print.	プリントの上に紙を置いてください。
+Go down until the nozzle just drags on it.	ノズルが軽くこすれるまで下げてください。
+The print waits for it.	プリントがそれを待っています。
+It is free again	動くようになった
+Do not watch it	監視しない
+The print waits.	プリントが待っています。
+It has not	まだある
+hardly anything left	ほとんど残っていません
+By the count there is {1}.	計算では{1}。
+There is more	まだある
+The print waits for you	プリントが待っています
+It goes on by itself if the power stays.	電源が続けば自動で再開します。
+Put one on, all of the way to the back.	シートを奥までしっかり置いてください。
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud.	自動でまっすぐにできます。モーターが空回りするまで一番下まで下がり、大きな音がします。
+The bed goes far up again.	ベッドがまた高く上がります。
+What is made already may run into the lid.	すでにできたものがふたに当たるかもしれません。
+If there is room, carry on.	空きがあれば、続けてください。
+It could not get rid of what hangs on it.	付いているものを落とせませんでした。
+Wipe it with a brass brush.	真ちゅうブラシで拭いてください。
+Put it back into its dock.	元のドックに戻してください。
+The head takes it again by itself.	ヘッドが自動で取り直します。
+There is no right nozzle in the head	ヘッドに正しいノズルがありません
+Look whether something holds it.	何かが引っかかっていないか確認してください。
+The nozzle is off, so that nothing melts above it.	上で何も溶けないよう、ノズルは切れています。
+Look whether something holds the fan.	ファンに何かが引っかかっていないか確認してください。
+Take away what is in its way, then carry on.	邪魔なものを取り除いてから、続けてください。
+It knows where it was.	元の位置がわかっています。
+Wipe the nozzle clean, then carry on.	ノズルをきれいに拭いてから、続けてください。
+{1}, {2}% done.	{1}、{2}%完了。
+, for no. {1} of {2}	、{2}の{1}番用
+It is good	良好
+Write {1} on it: it is known by that.	{1}と書いてください。それで見分けます。
+Pull the filament the rest of the way out, and fix its end.	フィラメントを最後まで引き抜き、端を留めてください。
+It should be {1} all through.	すべて{1}になるはずです。
+Push more	もっと押す
+Which one?	どれですか?
+empty	空
+What goes in?	何を入れますか?
+{1}, for {2}	{1}、{2}用
+the next part	次の部品
+More {1}	ほかの{1}
+A roll that was on before	前に付けたリール
+Another: say what it is	別のもの: 何かを選ぶ
+Which roll?	どのリールですか?
+Which colour?	どの色ですか?
+push the head to the {1} {2} corner	ヘッドを{1}・{2}の角へ押してください
+push the head all the way to the {1}	ヘッドを端まで押してください ({1})
+turn Z down to 0	Zを0まで下げてください
+turn Z all the way up	Zを一番上まで上げてください
+By hand, {1}{2}{3}.	手で: {1}{2}{3}。
+printer's own	本体の基板
+extra	追加の基板
+An axis	軸
+If it is where it belongs, find its phase out anew.	正しい位置にあるなら、位相をもう一度調べてください。
+Check the cables to the printer's own boards.	プリンター本体の基板へのケーブルを確認してください。
+A board does not answer	基板が応答しません
+A sensor is not reading	センサーの値がありません
+Switch the machine off at the wall and check the sensors' wires.	機械のコンセントを抜き、センサーの配線を確認してください。
+A board was told too late	基板への指示が遅すぎました
+A board stopped	基板が停止しました
+A motor's driver does not answer	モータードライバーが応答しません
+Check the drivers on the printer's own boards.	プリンター本体の基板のドライバーを確認してください。
+The bed's own board waits	ベッドの基板が待っています
+Put the file of the Prusa firmware that this printer had last on the card, as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	このプリンターに最後に入っていたPrusaファームウェアのファイルを、PRUSA/FIRMWARE.BBFとしてカードに入れ、プリンターの電源を入れ直してください。
+Switch the printer off at the wall and check the cable to that board.	プリンターのコンセントを抜き、その基板へのケーブルを確認してください。
+Switch the printer off at the wall and check the cable to the head.	プリンターのコンセントを抜き、ヘッドへのケーブルを確認してください。
+Look whether the nozzle sits right and its sensor is clean.	ノズルが正しく付いているか、そのセンサーがきれいか確認してください。
+The app says what it is.	内容はアプリに表示されます。
+The bed's own board says that something is wrong	ベッドの基板が異常を知らせています
+The nozzle's load cell is not right	ノズルのロードセルが異常です
+The door was opened	扉が開きました
+Everything is off, as something moved.	動作中だったため、すべて切れています。
+it pushes more filament at once than the settings allow	設定で許された量より多くのフィラメントを一度に押し出します
+a macro went wrong	マクロが失敗しました
+the accelerometer says nothing	加速度センサーの値がありません
+the printer gave it up	プリンターが中止しました
+the nozzle came off	ノズルが外れました
+It has to find its place first	先に原点復帰が必要です
+The queue is full: remove something in the app first	待ち行列がいっぱいです。先にアプリで何か取り除いてください
+It has to be measured in the app first	先にアプリで測る必要があります
+That cannot be done now	今はできません
+Set me up	設定してください
+Scan this with your phone's camera.	スマートフォンのカメラで読み取ってください。
+I hear your phone	音を受信中です
+Keep it close until the music ends.	音楽が終わるまで近くに置いてください。
+Joining the Wi-Fi	Wi-Fiに接続中
+This takes a moment.	少しお待ちください。
+Wrong Wi-Fi password	Wi-Fiのパスワードが違います
+Try again on your phone.	スマートフォンでやり直してください。
+No such Wi-Fi here	そのWi-Fiがここにありません
+Check its name on your phone.	スマートフォンで名前を確認してください。
+I could not hear that	聞き取れませんでした
+Turn your phone up and try again.	音量を上げて、やり直してください。
+That was for another device	別のデバイス向けでした
+Scan the code on this screen.	この画面のコードを読み取ってください。
+The chamber's filter has 100 hours left	庫内フィルターは残り100時間です
+The chamber's filter has had its 600 hours: put in a new one, then FILTER_CHANGED	庫内フィルターが600時間に達しました。新しいものに替え、FILTER_CHANGEDを実行してください
+The chamber's filter is new	庫内フィルターは新しいです
+Which hotend is it?	どのホットエンドですか?
+Is this the hotend for 400 °C?	400 °C用のホットエンドですか?
+Its sensor is another one than that of the usual hotend, so the settings go by the one for 400 °C now.	通常のホットエンドと違うセンサーなので、今は400 °C用の設定になっています。
+The usual one, and it was hot	通常のもので、熱かった
+Then the sensor of the nozzle is broken, or it is another hotend.	それならノズルのセンサーが壊れているか、別のホットエンドです。
+Nothing heats like this	このままでは加熱されません
+Dock {1}	ドック{1}
+Tighten its silver screws.	銀色のねじを締めてください。
+Then push the head into it by hand until it stops.	その後、ヘッドを手で止まるまで押し込んでください。
+It is in it	入りました
+Nothing is changed	何も変更していません
+Pull the head out of the docks, to the middle of the bed, before it homes.	原点復帰の前に、ヘッドをドックからベッドの中央まで引き出してください。
+That was not in the dock.	ドックに入っていませんでした。
+Push the head into it until it stops.	ヘッドを止まるまで押し込んでください。
+Dock {1} is found	ドック{1}が見つかりました
+It is at {1}, {2}.	位置は{1}, {2}です。
+On to dock {1}	ドック{1}へ
+Once all are found, loosen each of their bolts by exactly one turn.	すべて見つかったら、それぞれのボルトをちょうど1回転緩めてください。
+The cleaner is {1}, {2} mm from where it usually is	クリーナーは通常の位置から{1}, {2} mmずれています
+Is the gantry square?	ガントリーは直角ですか?
+Take the nozzles out of the first dock and out of the last.	最初と最後のドックからノズルを取り出してください。
+The head puts away its own first.	ヘッドは先に自分のノズルを戻します。
+They are empty	空です
+It did not get into both docks	両方のドックに入れませんでした
+Look at the first dock and at the last.	最初と最後のドックを確認してください。
+Both have to be empty.	両方とも空でなければなりません。
+Again	もう一度
+The gantry is not square	ガントリーが直角ではありません
+The last dock is {1} mm from where the first is, and it should be less than 0.5 mm.	最後のドックが最初のドックから{1} mmずれています。0.5 mm未満のはずです。
+X and Y are off: loosen the belts, push the gantry against its ends on both sides, and tighten them again.	XとYは切れています。ベルトを緩め、ガントリーを両側とも端に押し当ててから、締め直してください。
+Look again	もう一度確認
+The gantry is square	ガントリーは直角です
+The docks are {1} mm apart.	ドックのずれは{1} mmです。
+Put the nozzles back into their docks.	ノズルを元のドックに戻してください。
+It could not be found out where nozzle {1} is.	ノズル{1}の位置がわかりませんでした。
+Clean it, and look at the sensor beside the bed.	きれいにして、ベッドの横のセンサーを確認してください。
+It is tried again when the print goes on	プリントを続けると、もう一度試します
+The nozzles are too far apart: {1} mm, and {2} mm in height.	ノズルが離れすぎています: {1} mm、高さ{2} mm。
+Look whether they are clean, and sit right in the head and the docks.	きれいか、ヘッドとドックに正しく付いているか確認してください。
+All are measured again when the print goes on	プリントを続けると、すべて測り直します
+There is no nozzle in the head any more.	ヘッドにノズルがありません。
+It was that of tool {1}	ツール{1}のものでした
+Tool {1} did not stay in its dock	ツール{1}がドックに残りませんでした
+Tool {1} was not taken	ツール{1}を取れませんでした
+Look at that dock and at the head.	そのドックとヘッドを確認してください。
+The bin is full.	ごみ受けがいっぱいです。
+The bin is nearly full	ごみ受けがもうすぐいっぱいです
+It has firmware {1}, and needs 3.0.4 or a newer one of version 3.	ファームウェアは{1}ですが、3.0.4かそれより新しいバージョン3が必要です。
+It does not answer.	応答しません。
+Look at its cable and its power.	ケーブルと電源を確認してください。
+Something is wrong with it, by its number {1}	番号{1}の異常があります
+The MMU needs somebody	MMUの確認が必要です
+Are the screws of the bed out?	ベッドのねじは外しましたか?
+The heated bed is held by screws while it is carried about.	輸送中、ヒートベッドはねじで固定されています。
+They are marked with a sticker.	シールで印が付いています。
+Take all of them out before you use the printer, or it breaks something.	プリンターを使う前にすべて外してください。外さないと壊れます。
+They are out	外しました
+Now the fans	次はファンです
+How far the head gets.	ヘッドの可動範囲。
+Keep the door shut	扉を閉めておいてください
+Now the heaters.	次はヒーターです。
+That takes some minutes	数分かかります
+Something is not as it should be	正常でないものがあります
+Look at how it is plugged in.	つなぎ方を確認してください。
+All is as it should be	すべて正常です
+Nothing is left to do.	もうすることはありません。
+A cold pull	コールドプル
+Load PLA, and see that some of it comes out of the nozzle, if it does at all.	PLAを入れ、少しでもノズルから出るか確認してください。
+It is left to cool down in the nozzle, warmed a little, and then pulled out with what clogs it.	ノズルの中で冷まし、少し温めてから、詰まりと一緒に引き抜きます。
+That takes some 10 minutes.	約10分かかります。
+PLA is in it	PLAを入れました
+It cools down now	冷却中です
+Pull it out	引き抜いてください
+Take the filament out by hand, also what is still in the extruder.	フィラメントを手で取り出してください。エクストルーダーに残ったものも取ります。
+Its end should have the shape of the inside of the nozzle, with what clogged it.	先端がノズル内部の形になり、詰まりが付いているはずです。
+If it does not, do it again.	なっていなければ、もう一度行ってください。
+Once more	もう一度
+The gears of the extruder	エクストルーダーのギア
+There may be no filament in it.	フィラメントが入っていてはいけません。
+Open its cover, and loosen the three screws of the gearbox by one and a half turns.	カバーを開け、ギアボックスの3本のねじを1回転半緩めてください。
+Then it turns by itself for 20 seconds.	その後、20秒間自動で回ります。
+They are loose	緩めました
+Tighten the screws	ねじを締めてください
+Tighten all three a little, one after the other in the shape of a star, while it turns.	回っている間に、3本を星形の順に少しずつ締めてください。
+Then tighten them firmly.	その後、しっかり締めてください。
+Turn on	もっと回す
+They are tight	締めました
+The belts	ベルト
+Take out what is on the bed, leave the door open, and make it dark.	ベッドの上のものを取り、扉を開けたまま、暗くしてください。
+Look at the long free part of the upper belt, at the {1}.	上側ベルトの長く空いた部分を見てください: {1}。
+Go there	そこへ移動
+The {1} belt at {2} Hz	{1}のベルト、{2} Hz
+Try others until it swings the widest.	最も大きく揺れる値を探してください。
+It swings the widest now	今が最も大きい
+The upper belt swings at {1} Hz and the lower one at {2} Hz: that is too far apart.	上側のベルトは{1} Hz、下側は{2} Hzで揺れています。差が大きすぎます。
+Loosen both, push the gantry against its ends until it is square, and begin again.	両方を緩め、直角になるまでガントリーを端に押し当て、やり直してください。
+Begin again	やり直す
+The belts are too {1}	ベルトが{1}なりすぎています
+{1} and {2} N, and it should be {3} N.	{1}と{2} Nです。{3} Nになるはずです。
+Turn both of their screws by {1} eighths of a turn, to {2} them.	両方のねじを{1}/8回転回し、{2}ください。
+Leave it so	このままにする
+The belts are right	ベルトは正常です
+Language	言語
+Of this app, and of the screen on the printer	このアプリと、プリンターの画面の言語
+This translation was made by a machine, and nobody has checked it.	この翻訳は機械によるもので、誰も確認していません。
+Where it matters, as with heat, mains power and what moves, go by the English.	熱、商用電源、動く部分など、大切なところは英語に従ってください。
+What is not translated yet is in English.	まだ訳されていないところは英語です。
+Show it in English	英語で表示
+I understand	わかりました
+This app can be in {1}, too.	このアプリは{1}でも使えます。
+No, thanks	いいえ
+Only a part of it has been checked by people.	人が確認したのは一部だけです。
+Back to English	英語に戻す
+nothing loaded	何も入っていません
+all made	すべて完了
+held back	保留
+the head	ヘッド
+the tool	ツール
+the mainboard	メイン基板
+the table	テーブル
+the bed	ベッド
+being made	作成中
+need you	確認が必要
+needs you	確認が必要
+at work	作業中
+free	空き
+resting	休止中
+not answering	応答なし
+this printer	このプリンター
+1 part	部品1個
+{1} parts	部品{1}個
+1 thing	1件
+{1} things	{1}件
+1 print	プリント1件
+{1} prints	プリント{1}件
+1 time	1回
+{1} times	{1}回
+{1} of {2}	{2}個中{1}個
+Share the queue with another printer	別のプリンターと待ち行列を共有する
+Who shares the queue	待ち行列を共有する相手
+{1} has to come out of the nozzle.	ノズルから{1}が出る必要があります。
+, and	、
+Empty it, then INDX_BIN_EMPTY, and have the print go on	空にしてからINDX_BIN_EMPTYを実行し、プリントを続けてください
+{1}: it {2}, and should after {3} to {4} mm	{1}: {2}。{3}から{4} mmのはずです
+stops after {1} mm	{1} mmで止まります
+does not stop at its end	端で止まりません
+{1}: it does not say how fast it turns	{1}: 回転数がわかりません
+{1}: {2} turns a minute, and not {3} to {4}	{1}: 毎分{2}回転 ({3}から{4}のはずです)
+{1}: {2} °C, and not {3} to {4}	{1}: {2} °C ({3}から{4}のはずです)
+the nozzle	ノズル
+the probe touched nothing	プローブが何にも触れませんでした
+something pushed the probe before it went down	下がる前に何かがプローブを押しました
+the probe's pin does not move	プローブのピンが動きません
+Z would have to go faster than max_z_accel and max_z_velocity allow	Zがmax_z_accelとmax_z_velocityの上限を超えてしまいます
+the bed is too uneven for fade_end or fade_target	ベッドの凹凸がfade_endやfade_targetには大きすぎます
+the probe is not steady	プローブの値が安定しません
+Free the nozzle if something sticks to it.	ノズルに何か付いていれば外してください。
+Then the belt takes away what there is.	その後、ベルトが残りを運び出します。
+Translated by a machine	機械による翻訳です
+Nobody has checked it.	誰も確認していません。

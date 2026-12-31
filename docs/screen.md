@@ -97,7 +97,14 @@ a square. A test in Chrome reads it off the screen's pixels with another reader
 ([jsQR](https://github.com/cozmo/jsQR)), and sets the printer up from there.
 
 The letters are [Inter](https://github.com/rsms/inter), under the
-[SIL Open Font License](../crates/hs-screen/font/OFL.txt).
+[SIL Open Font License](../crates/hs-screen/font/OFL.txt), and for Japanese those of
+[Noto Sans CJK](https://github.com/notofonts/noto-cjk), under the same.
+
+## In another language
+
+Under ⋯ in the app somebody can choose what the screen says things in: English, or [one of eight others](../words/README.md). As long as no
+person has checked how that is translated, the screen says so to whoever is there first, and goes back to English with one press. If
+everything is off, the reason is there in both.
 
 ## The one that a Prusa has
 

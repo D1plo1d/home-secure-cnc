@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What the web app of a workshop gets from its device when it needs it: the screens to set a
-//! printer up and for assemblies, what reads barcodes, and Klipper's settings for some printers
-//! (`web/printers`), which have to go with the firmware that reads them.
+//! printer up and for assemblies, what reads barcodes, Klipper's settings for some printers
+//! (`web/printers`), which have to go with the firmware that reads them, and other languages (`words`).
 //!
 //! The slicers are not in here, nor the lists of printers and filaments, but only which ones a
 //! firmware was made with ([`RELEASES`]). They are files that a device has on its SD card or a
@@ -45,6 +45,15 @@ const PARTS: &[(&str, &[u8])] = &[
     part!("assembly.js"),
     part!("book.js"),
     part!("film.js"),
+    part!("words.js"),
+    part!("words-cs.json"),
+    part!("words-de.json"),
+    part!("words-es.json"),
+    part!("words-fr.json"),
+    part!("words-it.json"),
+    part!("words-ja.json"),
+    part!("words-pl.json"),
+    part!("words-uk.json"),
 ];
 
 /// The interfaces between the app and a slicer that this app has, by semantic version: of

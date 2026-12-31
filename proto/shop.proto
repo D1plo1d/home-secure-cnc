@@ -292,7 +292,16 @@ message Request {
     // Answered with JSON: what has come of that so far.
     uint32 surveyed = 37;
     Sight sight = 38;
+    Tongue tongue = 39;
   }
+}
+
+// What the machine's own screen says things in, and the app if nobody has chosen another there.
+message Tongue {
+  // As `de`, or nothing for English.
+  string code = 1;
+  // Whether somebody at the screen has seen that nobody has checked it.
+  bool seen = 2;
 }
 
 // So many from there on.
@@ -1201,6 +1210,7 @@ message State {
   Through through = 15;
   // Those that do not print.
   repeated Release others = 16;
+  Tongue tongue = 17;
 }
 
 // A camera that is a device of its own, in the group only to help.

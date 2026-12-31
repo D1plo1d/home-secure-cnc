@@ -79,6 +79,37 @@ std::thread_local! {
     static SIZE: core::cell::Cell<Which> = const { core::cell::Cell::new(Which::Small) };
 }
 
+std::thread_local! {
+    /// What it says things in.
+    static TONGUE: core::cell::Cell<&'static str> = const { core::cell::Cell::new("") };
+}
+
+std::thread_local! {
+    /// What there was no room for in another language, and how that would have been.
+    static LONG_ONES: core::cell::RefCell<std::collections::BTreeSet<String>> = const { core::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+pub(crate) fn too_long(english: &str, told: &str) {
+    let what = format!(
+        "{} {}: {english} | {told}",
+        TONGUE.get(),
+        SIZE.get() == Which::Large
+    );
+    LONG_ONES.with_borrow_mut(|all| all.insert(what));
+}
+
+const TONGUES: [&str; 8] = ["cs", "de", "es", "fr", "it", "ja", "pl", "uk"];
+
+/// The same in each language, on the screen of a Prusa.
+fn in_each(see: impl Fn()) {
+    SIZE.set(Which::Large);
+    for tongue in TONGUES {
+        TONGUE.set(tongue);
+        see();
+    }
+    TONGUE.set("");
+}
+
 /// The same on both.
 fn on_both(see: impl Fn()) {
     for size in [Which::Small, Which::Large] {
@@ -147,6 +178,7 @@ fn stage(name: &str) -> Stage {
         .controller
         .status();
     (status.heat, status.filament) = ([22.0; 2], None);
+    (shop.tongue, shop.tongue_seen) = (TONGUE.get().into(), true);
     Stage {
         job: Job {
             home: HERE,
@@ -668,6 +700,68 @@ fn every_screen_is_whole_there() {
     assert!(seen > 300);
 }
 
+/// Whoever is at the screen first is told that nobody has checked how it is translated, and can go back to English. Why
+/// everything is off is there in both.
+#[test]
+fn a_translation_that_nobody_has_checked_says_so() {
+    SIZE.set(Which::Large);
+    let mut stage = stage("lamp");
+    stage.shop.stations[0].work = Work::Clear;
+    (stage.shop.tongue, stage.shop.tongue_seen) = ("de".into(), false);
+    assert!(stage.says().contains("Niemand hat es geprüft."));
+    stage.press("I understand");
+    assert!(stage.shop.tongue_seen);
+    let says = stage.says();
+    assert!(
+        says.contains("Bereit") && !says.contains("geprüft"),
+        "{says}"
+    );
+    stage.drive.status.state = State::Stopped(Fault::Crashed);
+    let says = stage.says();
+    assert!(says.contains("Der Kopf ist gegen etwas gestoßen"), "{says}");
+    assert!(
+        says.contains("The head ran into something. Everything is off."),
+        "{says}"
+    );
+    stage.drive.status.state = State::Idle;
+    stage.shop.tongue_seen = false;
+    stage.press("Back to English");
+    assert_eq!(stage.shop.tongue, "");
+    assert!(stage.says().contains("Ready"));
+    // A name is not put into another language, nor one that this software does not have.
+    stage.shop.tongue = "xx".into();
+    assert!(stage.says().contains("Ready"));
+    stage.shop.stations[0].config.name = "Bed".into();
+    (stage.shop.tongue, stage.shop.tongue_seen) = ("de".into(), true);
+    assert!(stage.look().words().any(|word| word == "Bed"));
+}
+
+/// In each language, too. What there is no room for is in English there, but on the screen of a Prusa that is so of nothing.
+#[test]
+fn every_screen_is_whole_in_each_language() {
+    in_each(|| {
+        let mut all = Vec::new();
+        every(|what, mut stage| {
+            let long = stage.shop.queue.packages[0].name == LONG;
+            for seen in [true, false] {
+                stage.shop.tongue_seen = seen;
+                let scene = stage.look();
+                all.extend(faults(
+                    &format!("{} {what} {long}", TONGUE.get()),
+                    &scene,
+                    long,
+                ));
+            }
+        });
+        assert!(all.is_empty(), "{all:#?}");
+    });
+    LONG_ONES.with_borrow(|all| {
+        let short = all.iter().filter(|it| !it.contains("Lampenschirm"));
+        let all: Vec<_> = short.collect();
+        assert!(all.is_empty(), "{} of them: {all:#?}", all.len());
+    });
+}
+
 #[test]
 fn what_can_be_opened_is_whole() {
     on_both(what_can_be_opened_is_whole_there);
@@ -1084,6 +1178,13 @@ fn strokes_are_the_same_picture() {
         lots = lots.max(all.len());
     };
     every(|what, mut stage| see(what, &stage.look()));
+    for tongue in TONGUES {
+        let mut stage = stage("lamp");
+        (stage.shop.tongue, stage.shop.tongue_seen) = (tongue.into(), false);
+        see(&format!("{tongue} warns"), &stage.look());
+        stage.drive.status.state = State::Stopped(Fault::Crashed);
+        see(&format!("{tongue} stopped"), &stage.look());
+    }
     let mut stage = stage("lamp");
     stage.shop.stations[0].work = Work::Clear;
     stage.press("Put filament in");
@@ -1129,6 +1230,17 @@ impl Stage {
 #[test]
 fn what_a_printer_asks_is_whole() {
     SIZE.set(Which::Large);
+    what_a_printer_asks_is_whole_there();
+}
+
+/// In each language, too.
+#[test]
+fn what_a_printer_asks_is_whole_in_each_language() {
+    in_each(what_a_printer_asks_is_whole_there);
+    LONG_ONES.with_borrow(|all| assert!(all.is_empty(), "{} of them: {all:#?}", all.len()));
+}
+
+fn what_a_printer_asks_is_whole_there() {
     let all = [
         include_str!("../../../tools/printers/prusa/service.cfg"),
         include_str!("../../../tools/printers/prusa/hotend.cfg"),
@@ -1170,7 +1282,7 @@ fn what_a_printer_asks_is_whole() {
         macros.hears("action:prompt_show");
         let scene = stage.look();
         assert!(
-            stage.says().contains(of("TITLE").unwrap()),
+            !TONGUE.get().is_empty() || stage.says().contains(of("TITLE").unwrap()),
             "{line}: {}",
             stage.says()
         );

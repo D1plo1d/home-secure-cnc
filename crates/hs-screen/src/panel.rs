@@ -5,7 +5,7 @@
 use crate::code::Code;
 use crate::font::{Font, Size};
 use crate::scene::{Colour, Look, Rect, Scene, colour};
-use crate::words;
+use crate::{tongue, words};
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -328,6 +328,7 @@ impl Panel {
             pressed,
             focus: self.focus.clone().filter(|_| self.by_knob),
             size: self.size,
+            tongue: tongue::find(&shop.tongue),
             ..Scene::default()
         };
         match shop.stations.get(self.machine).filter(|_| count > 0) {
@@ -579,7 +580,7 @@ impl<F: Files> On<'_, F> {
                 .press(Rect::new(0, 0, full - 64, 46), "Next machine", Act::Next);
         }
         self.scene
-            .text(SIDE, 6, wide, Font::Small, colour::INK, &name);
+            .as_it_is(SIDE, 6, wide, Font::Small, colour::INK, &name);
         let (heat, to) = (self.status.heat, self.status.heat_target);
         let line = match self.status.tool {
             Kind::Printer => {
@@ -617,7 +618,8 @@ impl<F: Files> On<'_, F> {
         if let [_, others @ ..] = choices
             && others.len() > 3
         {
-            // Many short ones: three next to each other, below the first.
+            // Many short ones: three next to each other, below the first, and less high, for a line of text above them.
+            const HIGH: i32 = 40;
             let rows = others.len().div_ceil(3) as i32;
             let top = 232 - (rows + 1) * (HIGH + 2);
             let wide = (full - 12) / 3;
@@ -659,13 +661,66 @@ impl<F: Files> On<'_, F> {
         let full = self.full();
         let below = self.choices(choices);
         let ink = if bad { colour::BRICK } else { colour::INK };
-        let y = self
-            .scene
-            .lines((SIDE, TOP), full, 2, Font::Strong, ink, title)
-            + 3;
+        let scene = &mut *self.scene;
+        // In another language it may take more room: with a smaller title then, or in English.
+        let told = [title, text].map(|it| scene.told(it.trim()).into_owned());
+        let most_lines = match scene.needs(full, Font::Strong, title) {
+            ..=2 => usize::MAX,
+            _ => 2,
+        };
+        let fits = |[title, text]: [&str; 2], font: Font| {
+            // What somebody has called something may be too long for any.
+            let lines = scene.needs(full, font, title).min(most_lines);
+            let room = below - TOP - 3 - lines as i32 * font.line();
+            lines <= 2 && scene.needs(full, Font::Small, text) as i32 <= room / Font::Small.line()
+        };
+        let told = [&*told[0], &*told[1]];
+        let (font, [title_, text_]) = match told {
+            _ if scene.tongue.is_none() || fits(told, Font::Strong) => (Font::Strong, told),
+            _ if fits(told, Font::Small) => (Font::Small, told),
+            _ => {
+                scene.rather(text, told[1]);
+                (Font::Strong, [title, text])
+            }
+        };
+        let y = scene.lines_as_they_are((SIDE, TOP), full, 2, font, ink, title_) + 3;
         let most = ((below - y) / Font::Small.line()).max(0) as usize;
-        self.scene
-            .lines((SIDE, y), full, most, Font::Small, colour::MUTED, text);
+        debug_assert!(most > 0 || text_.is_empty(), "no room to say {text_:?}");
+        let small = Font::Small;
+        let y = scene.lines_as_they_are((SIDE, y), full, most, small, colour::MUTED, text_);
+        // Why everything is off is there in English, too, as long as people have not checked the other.
+        if bad && self.is_unchecked() {
+            let english = format!("{title}. {text}");
+            let most = ((below - y - 2) / Font::Small.line()).max(0) as usize;
+            let all = [&*english, title];
+            let fits = |text: &&&str| self.scene.needs(full, Font::Small, text) <= most;
+            if let Some(english) = all.iter().find(fits) {
+                let at = (SIDE, y + 2);
+                #[rustfmt::skip]
+                self.scene.lines_as_they_are(at, full, most, Font::Small, colour::INK, english);
+            }
+        }
+    }
+
+    /// Whether it says things in a language that people have not checked.
+    fn is_unchecked(&self) -> bool {
+        self.scene.tongue.is_some_and(|tongue| !tongue.is_checked)
+    }
+
+    /// Says so, to whoever is there first.
+    fn warn(&mut self) {
+        let code = self.shop.tongue.clone();
+        let to = |code, seen| Act::Ask(RequestWhat::Tongue(w::Tongue { code, seen }));
+        let choices = [
+            (Look::Main, "I understand", to(code, true)),
+            (Look::Side, "Back to English", to(String::new(), false)),
+        ];
+        self.say(
+            "Translated by a machine",
+            "Nobody has checked it. Where it matters, as with heat, mains power and what moves, go by the English.",
+            false,
+            &choices,
+        );
     }
 
     // ---- How it stands ----
@@ -753,6 +808,10 @@ impl<F: Files> On<'_, F> {
         if self.shop.keeps() == Keeps::Lost {
             let text = "Nothing can be made without it. Put it back in, then switch the printer off and on: the queue will still be there.";
             return self.say("The SD card is gone", text, true, &[]);
+        }
+        let waits = matches!(status.state, State::Waiting(_));
+        if self.is_unchecked() && !self.shop.tongue_seen && !self.shop.screen_locked && !waits {
+            return self.warn();
         }
         if station.config.unchecked {
             let text = "Its motors and switches have to be tried first. Go on in the app.";

@@ -112,6 +112,10 @@ impl<F: Files> Shop<F> {
                 .map(Release::to_wire)
                 .collect(),
             screen_locked: self.screen_locked,
+            tongue: (!self.tongue.is_empty()).then(|| w::Tongue {
+                code: self.tongue.clone(),
+                seen: self.tongue_seen,
+            }),
             lapses: self.lapses.list.map(Vec::from).unwrap_or_default(),
             through: self.through.as_ref().map(|through| w::Through {
                 camera: through.camera.to_vec(),
@@ -183,6 +187,7 @@ impl<F: Files> Shop<F> {
         self.rolls = kept.rolls;
         self.label = kept.label;
         self.screen_locked = kept.screen_locked;
+        (self.tongue, self.tongue_seen) = kept.tongue;
         if kept.through.is_some() {
             self.look_through(kept.through);
         }
@@ -325,6 +330,7 @@ struct Kept {
     label: Option<[u8; 2]>,
     releases: Vec<Release>,
     screen_locked: bool,
+    tongue: (String, bool),
     lapses: Option<Shared>,
     through: Option<(Member, String)>,
 }
@@ -671,6 +677,10 @@ fn read(state: w::State) -> Option<Kept> {
             .filter_map(Release::from_wire)
             .collect(),
         screen_locked: state.screen_locked,
+        tongue: state
+            .tongue
+            .map(|it| (it.code, it.seen))
+            .unwrap_or_default(),
         lapses: wire::shared(&state.lapses),
         through: state.through.and_then(wire::through),
     })

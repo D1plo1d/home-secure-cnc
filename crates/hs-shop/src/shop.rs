@@ -855,6 +855,10 @@ pub struct Shop<F> {
     pub has_screen: bool,
     /// See [`Self::has_screen`].
     pub screen_locked: bool,
+    /// What its screen says things in, as `de`, or nothing for English.
+    pub tongue: String,
+    /// Whether somebody at the screen has seen that nobody has checked how that is translated.
+    pub tongue_seen: bool,
     /// The camera that looks at its machines, if there is one: see [`Self::set_camera`].
     pub camera: Option<crate::Camera>,
     /// If that is another device: which. See [`Self::look_through`].
@@ -959,6 +963,8 @@ impl<F: Files> Shop<F> {
             queue: Queue::default(),
             has_screen: false,
             screen_locked: false,
+            tongue: String::new(),
+            tongue_seen: false,
             camera: None,
             through: None,
             usb: None,

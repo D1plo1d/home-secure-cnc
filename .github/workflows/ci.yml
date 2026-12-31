@@ -47,6 +47,10 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - name: What is said is in all languages, or is known to be in English
+        run: |
+          npm install --no-save --no-audit --no-fund acorn
+          node tools/words/words.mjs
       - name: Assemblies are read, and the example is what its directory says
         run: node --test tools/assembly/test.mjs
       - name: Prusa's binary G-code, read as Prusa's own library reads it
@@ -415,6 +419,8 @@ jobs:
         run: timeout 900 node tools/shop-sim/heights.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The printer's own touch screen
         run: timeout 600 node tools/shop-sim/screen.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: In other languages, with a warning
+        run: timeout 300 node tools/shop-sim/words.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The power goes in the middle of a print, and it goes on
         run: timeout 400 node tools/shop-sim/power.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The camera, live and as time lapses

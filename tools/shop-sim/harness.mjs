@@ -56,7 +56,7 @@ export async function start(port = 0, more = [], called = "", env = {}) {
 export async function visit(running, wrong, address, prepare) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--no-proxy-server"] });
   const wide = process.env.WIDE ? { width: 1280, height: 800 } : { width: 390, height: 844 };
-  const context = await browser.newContext({ viewport: wide, deviceScaleFactor: 1, colorScheme: process.env.SCHEME || "light" });
+  const context = await browser.newContext({ viewport: wide, deviceScaleFactor: 1, colorScheme: process.env.SCHEME || "light", locale: process.env.LOCALE || "en-US" });
   await context.route(PUBLISHED, (r) => r.abort("internetdisconnected"));
   const page = await context.newPage();
   page.on("pageerror", (e) => { console.log(`    page exception: ${e.message}`); wrong(e.message); });

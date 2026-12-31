@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Letters, as `font/make.py` has made them of Inter.
+//! Letters, as `font/make.py` has made them of Inter, and for Japanese of Noto Sans CJK.
 
 /// A size and weight of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -143,7 +143,7 @@ impl Font {
             return None;
         }
         let it = of(low);
-        let at = 2 * usize::from(u16::from_le_bytes([it[8], it[9]]));
+        let at = 4 * usize::from(u16::from_le_bytes([it[8], it[9]]));
         Some(Letter {
             wide: it[2].into(),
             high: it[3].into(),
