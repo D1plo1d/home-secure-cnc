@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	À partir de là elle sait où 
 Is there a switch at the top of Z?	Y a-t-il un contacteur en haut de Z ?
 Without one, you turn it all the way up by hand each time.	Sans contacteur, vous le tournez tout en haut à la main à chaque fois.
 It is at the {1}.	Il est ici : {1}.
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	0 si la buse est alors exactement au bord du plateau ({1}), moins de 0 si elle le dépasse.
 Which end you push {1} to	Vers quel bout vous poussez {1}
 Which end {1}'s switch is at	À quel bout est le contacteur de {1}
 The {1}	Côté : {1}
@@ -3562,3 +3561,32 @@ Wipe tower	Tour de purge
 Travel	Déplacement
 Travel, retracted	Déplacement, rétracté
 This browser cannot show 3D.	Ce navigateur ne sait pas afficher la 3D.
+front right corner	coin avant droit
+back left corner	coin arrière gauche
+back right corner	coin arrière droit
+mm to the left	mm vers la gauche
+mm to the front	mm vers l'avant
+mm up	mm vers le haut
+mm down	mm vers le bas
+mm in, towards the nozzle	mm vers l'intérieur, vers la buse
+mm out	mm vers l'extérieur
+mm up the frame	mm vers le haut du cadre
+mm forward, taking away what is on it	mm vers l'avant, en emportant ce qui est dessus
+mm against the clock, seen from above	mm dans le sens antihoraire, vu de dessus
+push the tool to the {1} {2} corner	pousser l'outil dans le coin : {1} {2}
+push the tool all the way to the {1}	pousser l'outil à fond vers : {1}
+push the head to the {1} {2} corner, and turn Z {3}	pousser la tête dans le coin : {1} {2}, et tourner Z {3}
+push the head all the way to the {1}, and turn Z {2}	pousser la tête à fond vers : {1}, et tourner Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	pousser l'outil dans le coin : {1} {2}, et tourner Z {3}
+push the tool all the way to the {1}, and turn Z {2}	pousser l'outil à fond vers : {1}, et tourner Z {2}
+sparkle	pailleté
+glow	phosphorescent
+marble	marbre
+wood	bois
+carbon	carbone
+Nozzle {1} °C.	Buse {1} °C.
+1 change	1 modification
+about {1}	environ {1}
+how is the mainboard connected?	comment la carte principale est-elle connectée ?
+keep it	la maintenir
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	C'est 0 si la buse est alors juste au bord du plateau ({1}), et moins de 0 si elle l'a dépassé.

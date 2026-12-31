@@ -826,7 +826,7 @@ globalThis.hsSetup = (() => {
         if (!delta && !rare) {
           // At which end it is Marlin knows, and not how far from the bed.
           const end = (k, low, high) => (theirs.ends?.[k] ? `It is at the ${theirs.ends[k] > 0 ? high : low}. ` : "");
-          const side = (edge, past) => `0 if the nozzle is right at the ${edge} edge of the bed then, less than 0 if it is past it. ${past}`;
+          const side = (edge, past) => `It is 0 if the nozzle is right at the ${edge} edge of the bed then, less than 0 if it is past it. ${past}`;
           for (const [s, id, name, low, high] of [["stepper_x", "x", "X", "left", "right"], ["stepper_y", "y", "Y", "front", "back"]]) {
             const k = id === "x" ? 0 : 1;
             const hand = isByHand(c, s);

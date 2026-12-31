@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	Da lì in poi sa dov'è, come l
 Is there a switch at the top of Z?	C'è un interruttore in cima a Z?
 Without one, you turn it all the way up by hand each time.	Senza, lo giri ogni volta a mano fino in cima.
 It is at the {1}.	È qui: {1}.
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	0 se in quel momento l'ugello è proprio sul bordo del piano ({1}), meno di 0 se lo supera.
 Which end you push {1} to	Verso quale estremità spingi {1}
 Which end {1}'s switch is at	A quale estremità è l'interruttore di {1}
 The {1}	Lato: {1}
@@ -3562,3 +3561,32 @@ Wipe tower	Torre di spurgo
 Travel	Spostamento
 Travel, retracted	Spostamento, ritratto
 This browser cannot show 3D.	Questo browser non può mostrare il 3D.
+front right corner	angolo anteriore destro
+back left corner	angolo posteriore sinistro
+back right corner	angolo posteriore destro
+mm to the left	mm a sinistra
+mm to the front	mm in avanti
+mm up	mm in su
+mm down	mm in giù
+mm in, towards the nozzle	mm in dentro, verso l'ugello
+mm out	mm in fuori
+mm up the frame	mm in su lungo il telaio
+mm forward, taking away what is on it	mm in avanti, portando via quello che c'è sopra
+mm against the clock, seen from above	mm in senso antiorario, visto dall'alto
+push the tool to the {1} {2} corner	spingi l'utensile nell'angolo: {1} {2}
+push the tool all the way to the {1}	spingi l'utensile fino in fondo: {1}
+push the head to the {1} {2} corner, and turn Z {3}	spingi la testa nell'angolo: {1} {2}, e gira Z {3}
+push the head all the way to the {1}, and turn Z {2}	spingi la testa fino in fondo: {1}, e gira Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	spingi l'utensile nell'angolo: {1} {2}, e gira Z {3}
+push the tool all the way to the {1}, and turn Z {2}	spingi l'utensile fino in fondo: {1}, e gira Z {2}
+sparkle	brillantinato
+glow	fosforescente
+marble	marmo
+wood	legno
+carbon	carbonio
+Nozzle {1} °C.	Ugello {1} °C.
+1 change	1 modifica
+about {1}	circa {1}
+how is the mainboard connected?	com'è collegata la scheda principale?
+keep it	mantenerlo
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	È 0 se l'ugello è allora proprio sul bordo del piano ({1}), e meno di 0 se l'ha superato.

@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	Von da an weiß sie, wo er ist,
 Is there a switch at the top of Z?	Gibt es oben an Z einen Schalter?
 Without one, you turn it all the way up by hand each time.	Ohne einen drehst du es jedes Mal von Hand ganz nach oben.
 It is at the {1}.	Er ist hier: {1}.
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	0, wenn die Düse dann genau am Rand des Betts steht ({1}), kleiner als 0, wenn sie darüber hinaus ist.
 Which end you push {1} to	An welches Ende du schiebst: {1}
 Which end {1}'s switch is at	An welchem Ende der Schalter von {1} ist
 The {1}	Seite: {1}
@@ -3562,3 +3561,32 @@ Wipe tower	Reinigungsturm
 Travel	Leerfahrt
 Travel, retracted	Leerfahrt, zurückgezogen
 This browser cannot show 3D.	Dieser Browser kann kein 3D zeigen.
+front right corner	vordere rechte Ecke
+back left corner	hintere linke Ecke
+back right corner	hintere rechte Ecke
+mm to the left	mm nach links
+mm to the front	mm nach vorne
+mm up	mm nach oben
+mm down	mm nach unten
+mm in, towards the nozzle	mm hinein, zur Düse hin
+mm out	mm heraus
+mm up the frame	mm den Rahmen hinauf
+mm forward, taking away what is on it	mm vorwärts, was darauf liegt, wird mitgenommen
+mm against the clock, seen from above	mm gegen den Uhrzeigersinn, von oben gesehen
+push the tool to the {1} {2} corner	Das Werkzeug in die Ecke {1} {2} schieben
+push the tool all the way to the {1}	Das Werkzeug ganz nach {1} schieben
+push the head to the {1} {2} corner, and turn Z {3}	Den Kopf in die Ecke {1} {2} schieben und Z {3} drehen
+push the head all the way to the {1}, and turn Z {2}	Den Kopf ganz nach {1} schieben und Z {2} drehen
+push the tool to the {1} {2} corner, and turn Z {3}	Das Werkzeug in die Ecke {1} {2} schieben und Z {3} drehen
+push the tool all the way to the {1}, and turn Z {2}	Das Werkzeug ganz nach {1} schieben und Z {2} drehen
+sparkle	Glitzer
+glow	Leuchtend
+marble	Marmor
+wood	Holz
+carbon	Carbon
+Nozzle {1} °C.	Düse {1} °C.
+1 change	1 Änderung
+about {1}	etwa {1}
+how is the mainboard connected?	wie ist die Hauptplatine angeschlossen?
+keep it	warm halten
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Es ist 0, wenn die Düse dann genau am Rand des Betts ist ({1}), und kleiner als 0, wenn sie darüber hinaus ist.

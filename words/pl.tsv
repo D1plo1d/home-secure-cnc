@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	Od tej chwili wie, gdzie jest, 
 Is there a switch at the top of Z?	Czy na górze Z jest wyłącznik?
 Without one, you turn it all the way up by hand each time.	Bez niego za każdym razem ręcznie kręcisz ją na samą górę.
 It is at the {1}.	Jest tutaj: {1}.
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	0, jeśli dysza jest wtedy dokładnie przy krawędzi stołu ({1}), mniej niż 0, jeśli jest za nią.
 Which end you push {1} to	Do którego końca dosuwasz {1}
 Which end {1}'s switch is at	Na którym końcu jest wyłącznik {1}
 The {1}	Strona: {1}
@@ -3562,3 +3561,32 @@ Wipe tower	Wieża czyszcząca
 Travel	Przejazd
 Travel, retracted	Przejazd z cofniętym filamentem
 This browser cannot show 3D.	Ta przeglądarka nie potrafi pokazać 3D.
+front right corner	przedni prawy róg
+back left corner	tylny lewy róg
+back right corner	tylny prawy róg
+mm to the left	mm w lewo
+mm to the front	mm do przodu
+mm up	mm w górę
+mm down	mm w dół
+mm in, towards the nozzle	mm do środka, w stronę dyszy
+mm out	mm na zewnątrz
+mm up the frame	mm w górę ramy
+mm forward, taking away what is on it	mm do przodu, zabierając to, co na nim jest
+mm against the clock, seen from above	mm przeciwnie do ruchu wskazówek zegara, patrząc z góry
+push the tool to the {1} {2} corner	przesuń narzędzie do rogu: {1} {2}
+push the tool all the way to the {1}	przesuń narzędzie do oporu: {1}
+push the head to the {1} {2} corner, and turn Z {3}	przesuń głowicę do rogu: {1} {2}, i obróć Z {3}
+push the head all the way to the {1}, and turn Z {2}	przesuń głowicę do oporu: {1}, i obróć Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	przesuń narzędzie do rogu: {1} {2}, i obróć Z {3}
+push the tool all the way to the {1}, and turn Z {2}	przesuń narzędzie do oporu: {1}, i obróć Z {2}
+sparkle	brokatowy
+glow	świecący
+marble	marmur
+wood	drewno
+carbon	karbon
+Nozzle {1} °C.	Dysza {1} °C.
+1 change	1 zmiana
+about {1}	około {1}
+how is the mainboard connected?	jak podłączona jest płyta główna?
+keep it	utrzymać ciepło
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	To 0, jeśli dysza jest wtedy dokładnie przy krawędzi stołu ({1}), a mniej niż 0, jeśli jest za nią.

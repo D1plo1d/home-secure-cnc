@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	Od té chvíle ví, kde je, jak
 Is there a switch at the top of Z?	Je nahoře na Z spínač?
 Without one, you turn it all the way up by hand each time.	Bez něj ho pokaždé rukou vytočíte úplně nahoru.
 It is at the {1}.	Je tady: {1}.
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	0, pokud je tryska v tu chvíli přesně na hraně podložky ({1}), méně než 0, pokud je za ní.
 Which end you push {1} to	Na který konec tlačíte {1}
 Which end {1}'s switch is at	Na kterém konci je spínač osy {1}
 The {1}	Strana: {1}
@@ -3562,3 +3561,32 @@ Wipe tower	Čisticí věž
 Travel	Přejezd
 Travel, retracted	Přejezd se zataženým filamentem
 This browser cannot show 3D.	Tento prohlížeč neumí zobrazit 3D.
+front right corner	přední pravý roh
+back left corner	zadní levý roh
+back right corner	zadní pravý roh
+mm to the left	mm doleva
+mm to the front	mm dopředu
+mm up	mm nahoru
+mm down	mm dolů
+mm in, towards the nozzle	mm dovnitř, k trysce
+mm out	mm ven
+mm up the frame	mm nahoru po rámu
+mm forward, taking away what is on it	mm dopředu, odveze to, co na něm je
+mm against the clock, seen from above	mm proti směru hodin při pohledu shora
+push the tool to the {1} {2} corner	posuňte nástroj do rohu: {1} {2}
+push the tool all the way to the {1}	posuňte nástroj až na doraz: {1}
+push the head to the {1} {2} corner, and turn Z {3}	posuňte hlavu do rohu: {1} {2}, a otočte Z {3}
+push the head all the way to the {1}, and turn Z {2}	posuňte hlavu až na doraz: {1}, a otočte Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	posuňte nástroj do rohu: {1} {2}, a otočte Z {3}
+push the tool all the way to the {1}, and turn Z {2}	posuňte nástroj až na doraz: {1}, a otočte Z {2}
+sparkle	třpytivý
+glow	svítící
+marble	mramor
+wood	dřevo
+carbon	karbon
+Nozzle {1} °C.	Tryska {1} °C.
+1 change	1 změna
+about {1}	asi {1}
+how is the mainboard connected?	jak je připojená hlavní deska?
+keep it	udržet teplotu
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Je to 0, pokud je pak tryska přesně u okraje podložky ({1}), a méně než 0, pokud je za ním.

@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	Відтоді він знає,
 Is there a switch at the top of Z?	Чи є вимикач угорі осі Z?
 Without one, you turn it all the way up by hand each time.	Без нього ви щоразу рукою викручуєте її аж догори.
 It is at the {1}.	Він тут: {1}.
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	0, якщо сопло тоді саме на краю столу ({1}), менше 0, якщо воно за краєм.
 Which end you push {1} to	До якого кінця ви відсуваєте {1}
 Which end {1}'s switch is at	На якому кінці вимикач осі {1}
 The {1}	Бік: {1}
@@ -3562,3 +3561,32 @@ Wipe tower	Вежа очищення
 Travel	Переміщення
 Travel, retracted	Переміщення з відтягнутим філаментом
 This browser cannot show 3D.	Цей браузер не може показати 3D.
+front right corner	передній правий кут
+back left corner	задній лівий кут
+back right corner	задній правий кут
+mm to the left	мм ліворуч
+mm to the front	мм уперед
+mm up	мм угору
+mm down	мм униз
+mm in, towards the nozzle	мм усередину, до сопла
+mm out	мм назовні
+mm up the frame	мм угору по рамі
+mm forward, taking away what is on it	мм уперед, забираючи те, що на ній
+mm against the clock, seen from above	мм проти годинникової стрілки, якщо дивитися згори
+push the tool to the {1} {2} corner	посуньте інструмент у кут: {1} {2}
+push the tool all the way to the {1}	посуньте інструмент до упору: {1}
+push the head to the {1} {2} corner, and turn Z {3}	посуньте головку в кут: {1} {2}, і поверніть Z {3}
+push the head all the way to the {1}, and turn Z {2}	посуньте головку до упору: {1}, і поверніть Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	посуньте інструмент у кут: {1} {2}, і поверніть Z {3}
+push the tool all the way to the {1}, and turn Z {2}	посуньте інструмент до упору: {1}, і поверніть Z {2}
+sparkle	з блискітками
+glow	світний
+marble	мармур
+wood	дерево
+carbon	карбон
+Nozzle {1} °C.	Сопло {1} °C.
+1 change	1 зміна
+about {1}	приблизно {1}
+how is the mainboard connected?	як під’єднано головну плату?
+keep it	утримувати тепло
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Це 0, якщо сопло тоді точно біля краю стола ({1}), і менше 0, якщо воно за ним.

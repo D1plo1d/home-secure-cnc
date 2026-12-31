@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	それ以降は、ほかのも�
 Is there a switch at the top of Z?	Z の上端にスイッチはありますか?
 Without one, you turn it all the way up by hand each time.	スイッチがない場合は、毎回手でいちばん上まで回します。
 It is at the {1}.	ここにあります: {1}。
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	その時にノズルがちょうどベッドの端 ({1}) にあれば 0、端より外なら 0 より小さい値です。
 Which end you push {1} to	{1} をどちらの端へ押すか
 Which end {1}'s switch is at	{1} のスイッチがある端
 The {1}	側: {1}
@@ -3562,3 +3561,32 @@ Wipe tower	ワイプタワー
 Travel	移動
 Travel, retracted	移動 (引き戻し済み)
 This browser cannot show 3D.	このブラウザは 3D を表示できません。
+front right corner	右手前の角
+back left corner	左奥の角
+back right corner	右奥の角
+mm to the left	mm 左へ
+mm to the front	mm 手前へ
+mm up	mm 上へ
+mm down	mm 下へ
+mm in, towards the nozzle	mm 中へ、ノズルの方へ
+mm out	mm 外へ
+mm up the frame	mm フレームに沿って上へ
+mm forward, taking away what is on it	mm 前へ、載っているものを運び出します
+mm against the clock, seen from above	mm 上から見て反時計回りに
+push the tool to the {1} {2} corner	工具を{1}{2}の角まで押してください
+push the tool all the way to the {1}	工具を端まで押してください ({1})
+push the head to the {1} {2} corner, and turn Z {3}	ヘッドを{1}{2}の角まで押し、Z を{3}回してください
+push the head all the way to the {1}, and turn Z {2}	ヘッドを端まで押し ({1})、Z を{2}回してください
+push the tool to the {1} {2} corner, and turn Z {3}	工具を{1}{2}の角まで押し、Z を{3}回してください
+push the tool all the way to the {1}, and turn Z {2}	工具を端まで押し ({1})、Z を{2}回してください
+sparkle	ラメ
+glow	蓄光
+marble	マーブル
+wood	木質
+carbon	カーボン
+Nozzle {1} °C.	ノズル {1} °C。
+1 change	変更 1 件
+about {1}	約 {1}
+how is the mainboard connected?	メイン基板はどう接続されていますか?
+keep it	保温
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	そのときノズルがベッドの縁 ({1}) にちょうどあれば 0、縁を越えていれば 0 未満です。

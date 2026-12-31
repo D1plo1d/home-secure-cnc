@@ -1805,7 +1805,6 @@ From then on it knows where it is, as others do.	Desde entonces sabe dónde est�
 Is there a switch at the top of Z?	¿Hay un interruptor en lo alto de Z?
 Without one, you turn it all the way up by hand each time.	Sin interruptor, lo giras a mano hasta arriba del todo cada vez.
 It is at the {1}.	Está aquí: {1}.
-0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	0 si la boquilla está entonces justo en el borde de la base ({1}), menos de 0 si lo sobrepasa.
 Which end you push {1} to	A qué extremo empujas {1}
 Which end {1}'s switch is at	En qué extremo está el interruptor de {1}
 The {1}	Lado: {1}
@@ -3562,3 +3561,32 @@ Wipe tower	Torre de purga
 Travel	Desplazamiento
 Travel, retracted	Desplazamiento, retraído
 This browser cannot show 3D.	Este navegador no puede mostrar 3D.
+front right corner	esquina delantera derecha
+back left corner	esquina trasera izquierda
+back right corner	esquina trasera derecha
+mm to the left	mm a la izquierda
+mm to the front	mm hacia delante
+mm up	mm hacia arriba
+mm down	mm hacia abajo
+mm in, towards the nozzle	mm hacia dentro, hacia la boquilla
+mm out	mm hacia fuera
+mm up the frame	mm hacia arriba por el bastidor
+mm forward, taking away what is on it	mm hacia delante, llevándose lo que tiene encima
+mm against the clock, seen from above	mm en sentido antihorario, visto desde arriba
+push the tool to the {1} {2} corner	empujar la herramienta a la esquina: {1} {2}
+push the tool all the way to the {1}	empujar la herramienta hasta el tope: {1}
+push the head to the {1} {2} corner, and turn Z {3}	empujar el cabezal a la esquina: {1} {2}, y girar Z {3}
+push the head all the way to the {1}, and turn Z {2}	empujar el cabezal hasta el tope: {1}, y girar Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	empujar la herramienta a la esquina: {1} {2}, y girar Z {3}
+push the tool all the way to the {1}, and turn Z {2}	empujar la herramienta hasta el tope: {1}, y girar Z {2}
+sparkle	con brillos
+glow	luminiscente
+marble	mármol
+wood	madera
+carbon	carbono
+Nozzle {1} °C.	Boquilla {1} °C.
+1 change	1 cambio
+about {1}	unos {1}
+how is the mainboard connected?	¿cómo está conectada la placa principal?
+keep it	mantenerla
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Es 0 si la boquilla está entonces justo en el borde de la base ({1}), y menos de 0 si lo ha pasado.

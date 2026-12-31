@@ -8,7 +8,7 @@
 
 globalThis.hsWords = ({ words, names, joins = " " }) => {
   const { split, said, sentences, counted } = globalThis.hsUnits;
-  const COLOURS = new Set(["white", "black", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "clear", "silk", "matte"]);
+  const COLOURS = new Set(["white", "black", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "clear", "silk", "matte", "sparkle", "glow", "marble", "wood", "carbon"]);
   const exact = new Map(), patterns = [];
   for (const [english, is] of Object.entries(words)) {
     if (!/\{\d/.test(english)) { exact.set(english, is); continue; }
