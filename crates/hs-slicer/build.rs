@@ -82,7 +82,10 @@ fn main() {
         let is = english.iter().map(|it| by.remove(it).expect(it));
         let words = Value::from_iter(is);
         assert!(by.is_empty(), "words/{code}.tsv has more than the others");
-        keep(code, serde_json::json!({ "checked": checked, "words": words }));
+        keep(
+            code,
+            serde_json::json!({ "checked": checked, "words": words }),
+        );
     }
     keep("en", Value::from(english));
 
