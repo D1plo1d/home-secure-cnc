@@ -47,6 +47,8 @@ pub struct ShakePlan {
     pub at: Option<[f32; 3]>,
     /// Whether to find a shaper for it, and not only where it rings.
     pub finds: bool,
+    /// Whether what is measured is recorded as well.
+    pub records: bool,
     /// Whether it is shaped meanwhile.
     pub is_shaped: bool,
     /// How.
@@ -102,6 +104,30 @@ pub struct Shaking {
     pub smooth: f32,
     /// How fast the machine goes round a right angle, in mm/s.
     pub corner: f32,
+    /// Where it is shaken, if that is at several places.
+    pub at: Option<[f32; 3]>,
+    /// Whether several accelerometers measure it, or some were asked for.
+    pub is_named: bool,
+}
+
+/// How many can be recorded: accelerometers, and from [`ANGLE_TAPE`] on what says how far a motor has turned.
+pub const TAPES: usize = 16;
+/// See [`TAPES`].
+pub const ANGLE_TAPE: u8 = 8;
+
+/// What is recorded of one of them, one after the other: Klipper's `ACCELEROMETER_MEASURE`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Taped {
+    /// From now on.
+    Begins,
+    /// It has said this, in steps of its own. How far a motor has turned is the first of these, in 65,536ths of a
+    /// turn.
+    Sample([i16; 3]),
+    /// So many got lost.
+    Skips(u16),
+    /// That was all. There were so many a second, and the first was so many microseconds after the chip was
+    /// switched on.
+    Ends(f32, u64),
 }
 
 /// What is measured, one after the other.
@@ -115,6 +141,8 @@ pub enum Shaken {
     Skips,
     /// It is over, and there were so many samples a second.
     Ends(f32),
+    /// This is recorded of one of them, whatever else is going on.
+    Tape(u8, Taped),
 }
 
 /// What suits an axis.

@@ -5,7 +5,7 @@ use crate::SLOTS_PER_SAMPLE;
 /// How a stepper motor is wired and geared.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StepperConfig {
-    /// Steps (microsteps) for each millimetre.
+    /// Steps (microsteps) for each millimetre. [`NONE`] if there is no motor.
     pub steps_per_mm: f32,
     /// Which bit of an output word is its step pin.
     pub step_bit: u8,
@@ -14,6 +14,9 @@ pub struct StepperConfig {
     /// Whether the direction pin is low, not high, going forwards.
     pub reversed: bool,
 }
+
+/// Steps for a millimetre where there is no motor: whatever is asked for, it is exactly there, and nothing turns.
+pub const NONE: f32 = f32::INFINITY;
 
 /// Errors are counted in steps, 2^-24 of one at a time.
 const STEP: i32 = 1 << 24;
@@ -61,12 +64,13 @@ pub(crate) struct Stepper {
 
 impl Stepper {
     pub(crate) fn new(config: &StepperConfig) -> Option<Self> {
-        let fits = config.steps_per_mm > 0.01 && config.steps_per_mm <= FINEST;
+        let steps = config.steps_per_mm;
+        let fits = steps == NONE || steps > 0.01 && steps <= FINEST;
         if !fits || config.step_bit > 15 || config.dir_bit > 15 {
             return None;
         }
         Some(Self {
-            scale: scale(config.steps_per_mm),
+            scale: if steps == NONE { 0 } else { scale(steps) },
             step: 1 << config.step_bit,
             dir: 1 << config.dir_bit,
             reversed: config.reversed,

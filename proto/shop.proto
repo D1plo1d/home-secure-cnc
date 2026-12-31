@@ -292,6 +292,10 @@ message Request {
     // Answered with JSON: what has come of that so far.
     uint32 surveyed = 37;
     Sight sight = 38;
+    // Answered with JSON: what sensors have measured, sample by sample.
+    Nothing recordings = 39;
+    // One of those.
+    uint32 forget_recording = 40;
   }
 }
 

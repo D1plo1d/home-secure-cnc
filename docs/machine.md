@@ -249,25 +249,66 @@ What was different by accident, and is as with Klipper now:
 
 Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
 printer's own board. All are taken in but one board for a small computer. It takes those that Klipper is tested with, too, and refuses
-those that no printer is: without anything that moves, without a print head, with ten sensors, or with two ways to level one gantry.
+those that no printer is: with ten sensors, or with two ways to level one gantry.
 What is missing:
 
-- **A machine without a head**: `kinematics: none`, or a printer without an `[extruder]`.
 - **More than there is room for**: eight boards, eight sensors on them besides those of the nozzle and the bed, six load cells, and
   twenty-four fans, pins, heaters, lights and sensors that are not the first of their kind.
-
-- **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
 - **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
   else.
-- `ACCELEROMETER_MEASURE`, `TEST_RESONANCES OUTPUT=raw_data` and what an `[angle]` says in a print are raw samples for another computer. There is no place for them here:
-  `TEST_RESONANCES`, `ACCELEROMETER_QUERY` and `MEASURE_AXES_NOISE` say what is in those samples.
 
 `CLEAR_PAUSE`, `M73`, `SDCARD_PRINT_FILE` and `M20` to `M27` have nothing to do here: what is printed when is the queue's, and how far
 a print is it knows itself.
 
 A print goes on without a command that is not there, as it does with Klipper if that is not in `printer.cfg`. One that heats something that is
 not there ends the print.
+
+### Without a print head, or without anything that moves
+
+A `printer.cfg` without an `[extruder]` is a machine that only moves, for a pen, a camera or whatever else is on it. It takes files that
+heat nothing and feed nothing, and a macro that asks for either is told so. With `kinematics: none` nothing moves at all: what is left are
+heaters, fans, lights, pins, sensors, `[manual_stepper]` and the macros that go with them, for a dryer or a box with lights. In the app its settings are pasted
+under "Another 3D printer", "All settings". To files such a machine says that it is where they want it, as Klipper does, and `homed_axes` is
+empty. Unlike Klipper it keeps `G1` within 2 m.
+
+### A DS18B20
+
+Klipper has the small computer that it runs on read a DS18B20. Here this chip does it, on any spare pin of its own, and up to eight of them
+on one pin or on several:
+
+```ini
+[temperature_sensor room]
+sensor_type: DS18B20
+sensor_pin: gpio56
+serial_no: 28-00000b1c2d3e
+ds18_report_time: 3
+```
+
+Three wires go there: the data wire to the pin, the red one to **3.3 V, not 5 V**, and the black one to ground, with 4.7 kΩ between the pin and
+3.3 V. Without its red wire a DS18B20 is not read. `serial_no` is the name that Linux has for it, or `any` if it is the only one on its pin.
+Each says how warm it is every three seconds, or as often as `ds18_report_time` says, but not more than once a second. What it says is
+checked as Linux does it. After more than four wrong answers in a row, or none, it is a sensor that has failed: one of a heater stops everything.
+
+### Samples for another computer
+
+What an accelerometer or an `[angle]` measures is recorded, sample by sample, and the app saves it as the table that Klipper
+would have written to `/tmp`, for its `calibrate_shaper.py`, `graph_accelerometer.py` or a spreadsheet. They are in the printer's menu under "Recordings".
+
+| | |
+|---|---|
+| `ACCELEROMETER_MEASURE CHIP=adxl345 NAME=one` | the first begins, the second ends it: `adxl345-one.csv` |
+| `TEST_RESONANCES AXIS=X OUTPUT=raw_data NAME=one` | `raw_data_x_one.csv`, and from the same samples `resonances_x_one.csv` |
+| `TEST_RESONANCES` without `OUTPUT`, and `SHAPER_CALIBRATE` | the same, if there is a card |
+| `ANGLE_MEASURE CHIP=x NAME=one` | not in Klipper, which has a program on another computer ask for it: `angle-x-one.csv`, with the time and how far the motor had turned, in 65,536ths of a turn. With what `ANGLE_CALIBRATE` found taken into account |
+
+- A name that nobody gives is a number here, as this device does not always know what time it is. Klipper takes the date.
+- They are gone when the device restarts, or when somebody deletes them. There are twenty at most, of 64 MB together on a card or 3 MB
+  without one, which is two and a half minutes of an ADXL345. The oldest goes first; one that is too long is cut, and the app says so.
+- `calibration_data_…csv`, with the shapers beside the frequencies, is not made. `calibrate_shaper.py` finds them from either table.
+- `resonances_…csv` goes up to 200 Hz, as in Klipper.
+
+`tools/klipper/tapes.py` compares the tables with those that Klipper's own code writes.
 
 ## Homing
 

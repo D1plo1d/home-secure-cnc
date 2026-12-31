@@ -258,6 +258,7 @@ impl<F: Files> Shop<F> {
             let mine = self.mine.iter().any(|(mine, _)| *mine == id);
             let known = mine
                 || self.lapses.knows(id)
+                || self.tapes.iter().any(|tape| tape.reels.contains(&id))
                 || self.queue.file(id).is_some()
                 || (is_trail(id) && self.stations.iter().any(|s| s.trail.is_some()));
             if id & COPY == 0 && !known {

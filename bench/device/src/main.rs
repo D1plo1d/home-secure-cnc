@@ -302,6 +302,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         pid_ki: 1.06,
         pid_kd: 109.0,
         max_delta: None,
+        every: 0.0,
         is_told: false,
         smooth_time: hs_cnc::SMOOTH_TIME,
         verify: Verify::NOZZLE,

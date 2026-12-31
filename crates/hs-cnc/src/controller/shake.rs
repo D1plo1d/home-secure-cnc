@@ -106,7 +106,22 @@ impl<const N: usize> Controller<N> {
             most: plan.how.hertz[1],
             smooth: plan.how.smooth,
             corner: self.profile.engine.limits.corner_speed,
+            at: match plan.at {
+                Some(_) => None,
+                None => {
+                    let several = self.shaken_place(plan, 1).is_some();
+                    self.shaken_place(plan, now.place).filter(|_| several)
+                }
+            },
+            is_named: plan.chips != 0 || self.chip_after(plan, now.axis, first_chip).is_some(),
         })
+    }
+
+    /// Which of [`TAPES`](crate::TAPES) are to be recorded, as bits: for `hs_boards::Boards::tape`.
+    pub fn tapes(&self) -> u16 {
+        let test = self.shaking.filter(|now| now.plan.records);
+        let test = test.and_then(|_| self.shakes()).map(|now| 1 << now.chip);
+        self.tapes | test.unwrap_or(0)
     }
 
     fn end_shaking(&mut self, trouble: Trouble) -> bool {

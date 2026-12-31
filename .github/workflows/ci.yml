@@ -186,7 +186,9 @@ jobs:
         run: |
           cargo build --release --locked -p hs-boards --example reads
           node tools/klipper/all.mjs target/release/examples/reads | tee all.txt
-          grep -q "printers, 13 refused" all.txt
+          grep -q "printers, 4 refused" all.txt
+      - name: What sensors have measured is written down as Klipper does
+        run: venv/bin/python tools/klipper/tapes.py 1 60
       - name: Sixty made-up prints with fans, heat and waits
         run: venv/bin/python tools/klipper/outputs.py 1 60
       - name: Sixty made-up printers with more fans, pins, lights and the like
@@ -435,6 +437,8 @@ jobs:
         run: timeout 600 node tools/shop-sim/ways.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: More fans, lights, a chamber heater, and a loose thermistor
         run: timeout 300 node tools/shop-sim/things.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Without a print head, without anything that moves, and DS18B20 sensors
+        run: timeout 300 node tools/shop-sim/bare.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Leave out one thing that has come off
         run: timeout 300 node tools/shop-sim/parts.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A laser cutter, with a file from LightBurn and with a drawing

@@ -54,7 +54,7 @@ pub use room::Space;
 pub use room::{Filters, Room, Rooms};
 pub use segment::Segment;
 pub use shaper::Shaper;
-pub use stepper::StepperConfig;
+pub use stepper::{NONE as NO_MOTOR, StepperConfig};
 pub use sweep::Sweep;
 
 /// Axes of a machine: X, Y, Z and the extruder.

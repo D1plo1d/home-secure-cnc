@@ -438,7 +438,7 @@ impl StationConfig {
             laser: read.profile.laser,
             turns: read.profile.turns,
             corner: corner(&read.profile),
-            moves: match limits.round.is_some() {
+            moves: match limits.round.is_some() || read.profile.more.still {
                 true => setting(&settings, "printer", "kinematics")
                     .unwrap_or_default()
                     .into(),
@@ -663,7 +663,7 @@ pub struct Station {
     /// The cameras that it finds its way by.
     pub(crate) sights: crate::sight::Sights,
     /// What finds out what suits how its head shakes.
-    finder: Finder,
+    pub(crate) finder: Finder,
     /// What was wrong with one of them last.
     pub said: Option<String>,
     /// How it stood last, for what is to happen when that changes: what it did, and whether nobody
@@ -862,6 +862,8 @@ pub struct Shop<F> {
     /// The webcam that is plugged in here, whichever that is.
     pub(crate) usb: Option<crate::Camera>,
     pub(crate) lapses: crate::lapse::Lapses,
+    /// What sensors have measured, the oldest first.
+    pub(crate) tapes: Vec<crate::tape::Recording>,
     pub(crate) files: F,
     /// How long the files lasted when last looked at.
     pub(crate) keeps: Keeps,
@@ -963,6 +965,7 @@ impl<F: Files> Shop<F> {
             through: None,
             usb: None,
             lapses: crate::lapse::Lapses::default(),
+            tapes: Vec::new(),
             keeps: files.keeps(),
             files,
             away: None,
@@ -1602,6 +1605,7 @@ impl<F: Files> Shop<F> {
             false => Err("!! There is no room for that among the settings".into()),
         };
         let mut room = Box::new(None);
+        let mut is_new = false;
         let done = new.and_then(|new| {
             let read = Wiring::read(&new.settings, &mut room);
             let done = read.is_ok_and(|(settings, wiring)| drive.set_up(settings, wiring));
@@ -1612,12 +1616,17 @@ impl<F: Files> Shop<F> {
                 // It counts from nothing again.
                 station.fed = None;
             }
+            is_new = done;
             done.then_some(())
                 .ok_or_else(|| "!! The machine is busy".into())
         });
         station
             .macros
             .say(&done.err().unwrap_or_else(|| "Written down".into()));
+        if is_new {
+            let machine = station.no;
+            self.end_tapes(machine);
+        }
         self.changed();
     }
 
@@ -1676,8 +1685,8 @@ impl<F: Files> Shop<F> {
 
     /// What suits how a machine's head shakes, a little at a time.
     fn see_to_shakes(&mut self, i: usize, drive: &mut dyn Drive) {
+        self.see_to_tapes(i, drive);
         let station = &mut self.stations[i];
-        drive.shaken(&mut |shaken| station.finder.hear(shaken));
         let Some((what, found)) = (0..FINDS).find_map(|_| station.finder.work()) else {
             return;
         };
@@ -1896,6 +1905,8 @@ impl<F: Files> Shop<F> {
             station.installed = true;
             // It counts from nothing again.
             station.fed = None;
+            let machine = station.no;
+            self.end_tapes(machine);
         }
     }
 
@@ -2180,7 +2191,7 @@ impl<F: Files> Shop<F> {
                     && (self.stations[i].by_hand && !self.stations[i].go
                         // Somebody has to push it to its end first.
                         || drives[i].status().lost
-                            && self.tool_of(job) == Some(Kind::Printer)) =>
+                            && self.tool_of(i, job) == Some(Kind::Printer)) =>
                 {
                     next = Some(job)
                 }
@@ -2244,8 +2255,9 @@ impl<F: Files> Shop<F> {
     }
 
     /// What the file of a job is made with.
-    pub(crate) fn tool_of(&self, job: Job) -> Option<Kind> {
-        self.queue.file(job.file).map(|file| file.needs.kind)
+    pub(crate) fn tool_of(&self, i: usize, job: Job) -> Option<Kind> {
+        let can = &self.stations[i].config.can;
+        self.queue.file(job.file).map(|file| can.uses(&file.needs))
     }
 
     /// Has the machine take the tool of what it is being set up for, so that what a person
@@ -2253,7 +2265,7 @@ impl<F: Files> Shop<F> {
     pub(crate) fn take_tool(&self, i: usize, drive: &mut dyn Drive) -> Result<(), Refusal> {
         match self.stations[i].work {
             Work::SetUp(job) => {
-                let tool = self.tool_of(job).ok_or(Refusal::Nothing)?;
+                let tool = self.tool_of(i, job).ok_or(Refusal::Nothing)?;
                 drive.command(Command::Take(tool))
             }
             _ => Ok(()),
@@ -2263,7 +2275,7 @@ impl<F: Files> Shop<F> {
     /// Starts on something whose file is here, or has a spindle, a laser or a needle set up for it:
     /// none of these ever begins by itself.
     pub(crate) fn begin_job(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
-        let Some(tool) = self.tool_of(job) else {
+        let Some(tool) = self.tool_of(i, job) else {
             return false;
         };
         if tool != Kind::Printer {
@@ -2280,10 +2292,13 @@ impl<F: Files> Shop<F> {
 
     fn start(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> Result<(), Refusal> {
         let file = self.queue.file(job.file).ok_or(Refusal::Nothing)?;
-        drive.command(Command::Take(file.needs.kind))?;
+        let tool = self.stations[i].config.can.uses(&file.needs);
+        drive.command(Command::Take(tool))?;
         self.call(i, job, drive);
-        let pairs = match file.needs.kind {
-            Kind::Printer => Some(self.pairs(i, &job).ok_or(Refusal::Nothing)?),
+        let pairs = match tool {
+            Kind::Printer if self.stations[i].config.can.has_head() => {
+                Some(self.pairs(i, &job).ok_or(Refusal::Nothing)?)
+            }
             _ => None,
         };
         let feeds = pairs.and_then(|pairs| self.feeds(i, &job, &pairs));
@@ -2425,7 +2440,8 @@ impl<F: Files> Shop<F> {
         let Some(on) = station.spots.get(spot) else {
             return false;
         };
-        if station.guide.is_some() || !station.config.can.tools.has(Kind::Printer) {
+        let can = &station.config.can;
+        if station.guide.is_some() || !can.tools.has(Kind::Printer) || !can.has_head() {
             return false;
         }
         // It may stick to what is on the bed. When it goes on there is a time for this.
@@ -2580,6 +2596,7 @@ impl<F: Files> Shop<F> {
         let station = &self.stations[i];
         let status = drive.status();
         status.tool == Kind::Printer
+            && station.config.can.has_head()
             && matches!(status.state, State::Waiting(_))
             && (station.spots[station.spot_at(status.feed)].loaded.is_none()
                 || status.filament == Some(false) && station.feels())

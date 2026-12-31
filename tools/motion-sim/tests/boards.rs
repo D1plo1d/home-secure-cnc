@@ -5,7 +5,9 @@
 //! everything; CI sets `OWN_BOARD`, and then they do not.
 
 use hs_boards::Wiring;
-use hs_cnc::{BoardFault, Boards, Command, Does, Ended, Fault, HeatFault, Settings, State, Status};
+use hs_cnc::{
+    BoardFault, Boards, Command, Does, Ended, Fault, HeatFault, Settings, State, Status, Taped,
+};
 use motion_sim::board::{Sim, UUID, built};
 use motion_sim::machine::Machine;
 
@@ -1698,5 +1700,58 @@ fn a_motor_says_where_it_is_when_its_switch_closes() {
         let round = board(&mut machine).rounds(0)[2];
         // Within one of its steps.
         assert!([0, 16, 240].contains(&(round % 256)), "{round}");
+    }
+}
+
+/// `ANGLE_MEASURE` records how far the motor turns while the head goes.
+#[test]
+fn how_a_motor_turns_is_recorded() {
+    for kind in hs_cnc::ANGLES {
+        let more = format!(
+            "[angle one]\nsensor_type: {kind}\ncs_pin: PB12\nspi_bus: spi2\nstepper: stepper_x\nsample_period: 0.001\n[force_move]\nenable_force_move: True\n[heater_bed]"
+        );
+        let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", &more);
+        let Some(mut machine) = with_boards(&text) else {
+            return;
+        };
+        machine.set_macros(&text).unwrap();
+        assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+        machine.run(1000);
+        let job = "FORCE_MOVE STEPPER=stepper_x DISTANCE=1 VELOCITY=20\nANGLE_MEASURE CHIP=one\nG4 P100\n\
+            FORCE_MOVE STEPPER=stepper_x DISTANCE=100 VELOCITY=50 ACCEL=1000\nG4 P100\nANGLE_MEASURE CHIP=one NAME=x\n";
+        machine.start(job);
+        assert!(machine.finish(60));
+        machine.run(500);
+        assert_eq!(
+            machine.controller.status().ended,
+            Some(Ended::Done),
+            "{:?}",
+            machine.macros.says().lines
+        );
+        assert_eq!(machine.macros.taped(8).as_deref(), Some("angle-one-x"));
+        let (mut turned, mut last, mut count, mut begun) = (0i64, None, 0, 0);
+        for (which, taped) in machine.taped.drain(..) {
+            assert_eq!(which, hs_cnc::ANGLE_TAPE);
+            match taped {
+                Taped::Sample([is, ..]) => {
+                    turned += last.map_or(0, |last| i64::from(is.wrapping_sub(last)));
+                    (last, count) = (Some(is), count + 1);
+                }
+                Taped::Skips(lost) => count += u32::from(lost),
+                // A Klipper of 2023 does not know the last two, and says so with nothing at all.
+                Taped::Ends(1.0, _) => assert!(kind.starts_with("mt68") && count == 0),
+                Taped::Ends(hertz, _) => assert!((hertz - 1000.0).abs() < 10.0, "{hertz}"),
+                Taped::Begins => begun += 1,
+            }
+        }
+        assert_eq!(begun, 1);
+        if count == 0 && std::env::var("OWN_BOARD").is_ok_and(|at| at.contains("v0.12")) {
+            continue;
+        }
+        // 2.05 s for the way, and a little before and after it.
+        assert!((2100..3000).contains(&count), "{kind}: {count}");
+        // 100 mm are two turns and a half, but for how the magnet sits.
+        let turns = turned as f64 / 65536.0;
+        assert!((turns.abs() - 2.5).abs() < 0.05, "{kind}: {turns}");
     }
 }
