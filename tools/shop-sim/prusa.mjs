@@ -136,6 +136,8 @@ try {
 } catch (error) {
   failed = true;
   console.error(error.message);
+  console.error(await page?.frameLocator("#app").locator("body").innerText({ timeout: 5000 }).catch(() => ""));
+  await picture("failed").catch(() => {});
   if (page) await page.screenshot({ path: join(dir, "failed.png") }).then(() => console.error(`see ${join(dir, "failed.png")}`));
   console.error(running?.said().slice(-2000));
 } finally {
