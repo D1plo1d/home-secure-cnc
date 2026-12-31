@@ -527,7 +527,7 @@ Fan, goes by itself · off	Ventilátor, běží sám · vypnuto
 Output	Výstup
 On	Zapnuto
 Off	Vypnuto
-Light	Světlo
+Light	Lehká
 Colour of {1}	Barva: {1}
 {1}, set to {2}	{1}, nastaveno na {2}
 The bed is at {1}	Podložka je na {1}
@@ -1148,3 +1148,2446 @@ Then the belt takes away what there is.	Pak pás odveze, co tam je.
 Translated by a machine	Přeloženo strojem
 Nobody has checked it.	Nikdo to nezkontroloval.
 bed {1} °C	podložka {1} °C
+Workshop	Dílna
+Free software under the AGPL 3, without warranty.	Svobodný software pod AGPL 3, bez záruky.
+the device did not understand	zařízení tomu nerozumělo
+What the camera sees now	Co kamera právě vidí
+Needs a faster spindle	Potřebuje rychlejší vřeteno
+Needs newer software than any machine here has	Potřebuje novější software, než má kterýkoli zdejší stroj
+It looks through a camera that no machine here has, or that has not learned yet how it sees it	Dívá se kamerou, kterou žádný zdejší stroj nemá nebo která se ještě nenaučila, jak ho vidí
+the bed is too uneven for what [bed_mesh] says of fade_end or fade_target	podložka je příliš nerovná na to, co [bed_mesh] říká ve fade_end nebo fade_target
+the probe felt the same place at heights that are too far apart	sonda ucítila totéž místo v příliš rozdílných výškách
+nothing was found that evens this motor out, so it stays as it was	nenašlo se nic, co by tento motor vyrovnalo, takže zůstává, jak byl
+The page around this app is too old for that.	Stránka kolem této aplikace je na to příliš stará.
+Close it and open it again	Zavřete ji a znovu otevřete
+The slicer here is from before assemblies.	Zdejší slicer je z doby před sestavami.
+Update it first	Nejdřív ho aktualizujte
+It is not cooled: look at the chiller or the pump	Není chlazený: podívejte se na chladič nebo čerpadlo
+The camera shows nothing yet	Kamera zatím nic neukazuje
+First say when the tip is on the dot	Nejdřív řekněte, až bude hrot na tečce
+By hand, take the head to where X, Y and Z are all 0, and keep the cables tight.	Rukou přesuňte hlavu tam, kde jsou X, Y i Z rovny 0, a držte lanka napnutá.
+down to where it is 0	dolů tam, kde je 0
+all the way up	úplně nahoru
+to the {1} {2} corner	do rohu {1} {2}
+all the way to the {1}	až na doraz: {1}
+turn Z {1}	otočit Z {1}
+By hand, {1}.	Rukou: {1}.
+If the table moves instead, push that: {1} has to end up over its {2}.	Pokud se místo toho pohybuje stůl, posuňte ten: {1} musí nakonec být nad {2}.
+If the table moves instead, push that: {1} has to end up over its {2} edge.	Pokud se místo toho pohybuje stůl, posuňte ten: {1} musí nakonec být nad touto hranou: {2}.
+If the bed moves instead, push that: {1} has to end up over its {2}.	Pokud se místo toho pohybuje podložka, posuňte tu: {1} musí nakonec být nad {2}.
+If the bed moves instead, push that: {1} has to end up over its {2} edge.	Pokud se místo toho pohybuje podložka, posuňte tu: {1} musí nakonec být nad touto hranou: {2}.
+The left tower	Levá věž
+The right tower	Pravá věž
+The back tower	Zadní věž
+The first arm	První rameno
+The second arm	Druhé rameno
+The third arm	Třetí rameno
+The left carriage	Levý vozík
+The right carriage	Pravý vozík
+The arm	Rameno
+The frame	Rám
+The {1} cable	Lanko {1}
+The motor {1}	Motor {1}
+The carriage {1}	Vozík {1}
+The second carriage	Druhý vozík
+Print head {1}{2}	Tisková hlava {1}{2}
+{1}'s motor no.	{1}: motor č.
+The heater {1}	Topení {1}
+Check that nothing is in the way and that the probe feels the bed.	Zkontrolujte, že nic nepřekáží a že sonda cítí podložku.
+Check the cable to it, and if that is a CAN bus, that both of its ends have their resistor.	Zkontrolujte jeho kabel, a pokud je to sběrnice CAN, že oba její konce mají rezistor.
+{1}: its Klipper does not suit	{1}: jeho Klipper se nehodí
+It has no {1}.	Nemá {1}.
+If that is a pin, check it in the settings.	Pokud je to pin, zkontrolujte ho v nastavení.
+If not, flash the board with a current Klipper.	Pokud ne, nahrajte do desky aktuální Klipper.
+Flash the board with a current Klipper, and check that the pins in the settings are its own.	Nahrajte do desky aktuální Klipper a zkontrolujte, že piny v nastavení jsou její.
+Check that the motors have power, and what the settings say of the drivers.	Zkontrolujte, že motory mají napájení, a co nastavení říká o ovladačích.
+If it is where it belongs, find its phase out anew: ENDSTOP_PHASE_CALIBRATE.	Pokud je tam, kde má být, zjistěte jeho fázi znovu: ENDSTOP_PHASE_CALIBRATE.
+The probe's pin does not move	Kolík sondy se nehýbe
+Shaking at {1} Hz along {2}	Třese na {1} Hz podél {2}
+Cutting	Řeže
+Lay a sheet of paper on the print, under the nozzle.	Položte na výtisk pod trysku list papíru.
+Touch it off on the plate, on the stock's top where nothing was cut, then carry on.	Dotkněte se nástrojem destičky nahoře na polotovaru, kde se nic neřezalo, a pak pokračujte.
+Move or touch off	Posunout nebo se dotknout
+The lid was opened	Víko bylo otevřeno
+The beam went off at once, and the head came to rest a little further on.	Paprsek hned zhasl a hlava se zastavila o kousek dál.
+So a short piece of a line may not be cut.	Krátký kousek čáry tedy možná není prořezaný.
+Shut the lid to carry on.	Chcete-li pokračovat, zavřete víko.
+The laser is not cooled	Laser není chlazený
+Look at the chiller or the pump.	Podívejte se na chladič nebo čerpadlo.
+The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.	Paprsek hned zhasl a hlava se zastavila o kousek dál, krátký kousek čáry tedy možná není prořezaný.
+Is there a sheet on the bed?	Je na podložce plát?
+If there is a nozzle in the head and the printer does not know which, say so first: Macros, under ⋯, INDX_HOLDS with its number, counted from 0.	Pokud je v hlavě tryska a tiskárna neví která, řekněte to nejdřív: Makra, pod ⋯, INDX_HOLDS s jejím číslem, počítáno od 0.
+Is nothing in its way?	Nic nepřekáží?
+Then it begins with what is in the queue for it.	Pak začne tím, co na ni čeká ve frontě.
+It is free	Je volná
+Is the belt empty?	Je pás prázdný?
+May the next thing begin?	Může začít další?
+Say so once nothing is in its way.	Řekněte to, jakmile nic nepřekáží.
+It may	Může
+Take it off the {1}{2}, or leave it there for the laser.	Sundejte to ({1}{2}), nebo to tam nechte pro laser.
+, or leave it there for the laser	, nebo to tam nechte pro laser
+Move or set the zero	Posunout nebo nastavit nulu
+Its strongest line has {1}% power.	Jeho nejsilnější čára má výkon {1} %.
+For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it.	Co se tisklo tady, nechte na místě: soubor řeže na stejném místě podložky, kde to má výtisk.
+For a sheet, lay it in: <1>{1}</1>.	Desku vložte: <1>{1}</1>.
+Then take the head to where the file has its zero, its front left, and set it.	Pak přesuňte hlavu tam, kde má soubor nulu, vpředu vlevo, a nastavte ji.
+The edge it shows without the beam.	Obrys ukáže bez paprsku.
+{1}{2} The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	{1}{2} Tisková hlava je ještě horká: nejdřív se ochladí stranou, aby na desku nekapala.
+<1>Stay with it while it cuts.</1>	<1>Buďte u toho, dokud řeže.</1>
+What it cuts can catch fire, and an app cannot put that out.	Co řeže, může začít hořet, a aplikace to neuhasí.
+Then take the head to where the file has its zero, and set it.	Pak přesuňte hlavu tam, kde má soubor nulu, a nastavte ji.
+For a sheet, lay it in, take the head to where the file has its zero, its front left, and set it.	Desku vložte, přesuňte hlavu tam, kde má soubor nulu, vpředu vlevo, a nastavte ji.
+For a sheet, lay it in, take the head to where the file has its zero, and set it.	Desku vložte, přesuňte hlavu tam, kde má soubor nulu, a nastavte ji.
+Lay the sheet in: <1>{1}</1>.	Vložte desku: <1>{1}</1>.
+Lay the sheet in, take the head to where the file has its zero, its front left, and set it.	Vložte desku, přesuňte hlavu tam, kde má soubor nulu, vpředu vlevo, a nastavte ji.
+Lay the sheet in, take the head to where the file has its zero, and set it.	Vložte desku, přesuňte hlavu tam, kde má soubor nulu, a nastavte ji.
+For a sheet, lay it in	Desku vložte
+Lay the sheet in	Vložte desku
+Then	Pak
+, its front left	, vpředu vlevo
+Goggles on, everybody in the room: made for 10,600 nm.	Ochranné brýle pro všechny v místnosti: určené pro 10 600 nm.
+Goggles on, everybody in the room: made for the wavelength on the laser.	Ochranné brýle pro všechny v místnosti: určené pro vlnovou délku uvedenou na laseru.
+Then shut the lid.	Pak zavřete víko.
+10,600 nm	10 600 nm
+the wavelength on the laser	vlnovou délku uvedenou na laseru
+The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	Tisková hlava je ještě horká: nejdřív se ochladí stranou, aby na desku nekapala.
+Start cutting	Začít řezat
+Show the edge	Ukázat obrys
+Lay in what it says: {1}.{2}The zero is where the needle touches the front left corner of the jig.	Vložte, co je uvedeno: {1}.{2}Nula je tam, kde se jehla dotkne předního levého rohu přípravku.
+the boards and the tapes	desky a pásky
+Clamp the stock: <1>{1}</1>, and put in the <2>{2}</2>.	Upněte polotovar: <1>{1}</1>, a nasaďte: <2>{2}</2>.
+The file has its zero at the front left corner of the stock, on top: set it there.	Soubor má nulu v předním levém rohu polotovaru, nahoře: nastavte ji tam.
+Later it asks for the {1}.	Později si řekne o: {1}.
+Clamp the stock: <1>{1}</1>, and set the zero where the file has its own.	Upněte polotovar: <1>{1}</1>, a nastavte nulu tam, kde ji má soubor.
+Clamp the stock, and put in the <1>{1}</1>.	Upněte polotovar a nasaďte: <1>{1}</1>.
+Clamp the stock, and set the zero where the file has its own.	Upněte polotovar a nastavte nulu tam, kde ji má soubor.
+, and put in the <1>{1}</1>.	, a nasaďte: <1>{1}</1>.
+, and set the zero where the file has its own.	, a nastavte nulu tam, kde ji má soubor.
+, and the	, a
+({1}) has {2}	({1}) má {2}
+, in <1>{1}</1>	, v <1>{1}</1>
+Check the {1}'s thermistor wiring	Zkontrolujte zapojení termistoru: {1}
+Camera	Kamera
+looking for {1}: the board that answers is {2}, and the settings have another canbus_uuid	hledá {1}: deska, která odpovídá, je {2}, a v nastavení je jiné canbus_uuid
+: the board that answers is {1}, and the settings have another canbus_uuid	: deska, která odpovídá, je {1}, a v nastavení je jiné canbus_uuid
+Change them by hand, {1}	Měnit rukou, {1}
+Use the holder: up to {1} by hand	Použít držák: až {1} rukou
+Use the holder: {1} by hand	Použít držák: {1} rukou
+Written for a laser whose full power is at least S{1}, which is more than here.	Napsáno pro laser, jehož plný výkon je nejméně S{1}, tedy víc než zde.
+It would burn too much	Pálilo by to příliš
+{1} of {2}, making {3}, {4} given to other printers	{1} z {2}, dělá {3}, {4} předáno jiným tiskárnám
+{1} of {2}, making {3}	{1} z {2}, dělá {3}
+{1} of {2}, {3} given to other printers	{1} z {2}, {3} předáno jiným tiskárnám
+, making {1}	, dělá {1}
+{1} has {2} software, and this printer cannot talk to it.	{1} má software {2} a tato tiskárna s ním neumí mluvit.
+{1} is answering…	{1} odpovídá…
+{1} cannot be reached.	{1} není dostupné.
+has {1} software, and this printer cannot talk to it.	má software {1} a tato tiskárna s ním neumí mluvit.
+is answering…	odpovídá…
+cannot be reached.	není dostupné.
+Add a drawing (SVG or DXF) for the laser.	Přidejte výkres (SVG nebo DXF) pro laser.
+Add G-code from your slicer or CAM, one file or a whole assembly.	Přidejte G-code ze sliceru nebo CAM, jeden soubor nebo celou sestavu.
+Add a drawing (SVG or DXF) for the mill.	Přidejte výkres (SVG nebo DXF) pro frézku.
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code	Přidat model (STL, OBJ, 3MF nebo STEP), sestavu nebo G-code
+Add G-code	Přidat G-code
+<1><2>All printers</2><3>{1}</3></1>{2}<4>{3}</4>	<1><2>Všechny tiskárny</2><3>{1}</3></1>{2}<4>{3}</4>
+<1><2>All printers</2><3>{1}</3></1>{2}<4>Asking them…</4>	<1><2>Všechny tiskárny</2><3>{1}</3></1>{2}<4>Ptám se jich…</4>
+<1><2>All printers</2><3/></1>{1}<4>{2}</4>	<1><2>Všechny tiskárny</2><3/></1>{1}<4>{2}</4>
+<1><2>All printers</2><3/></1>{1}<4>Asking them…</4>	<1><2>Všechny tiskárny</2><3/></1>{1}<4>Ptám se jich…</4>
+1 printer does	1 tiskárna ano
+{1} printers do	Tiskáren ano: {1}
+They	Ony
+Made in {1}, which is not the slicer here now	Vytvořeno pomocí {1}, a to není slicer, který je tu teď
+Cura's own, with {1}	Vlastní z Cury, s {1}
+nothing for X, Y and Z	nic pro X, Y a Z
+{1} × {2} mm, over a belt	{1} × {2} mm, nad pásem
+Servo	Servo
+, set to {1}	, nastaveno na {1}
+The probe is off by {1}	Sonda je mimo o {1}
+The nozzle goes {1} lower	Tryska jede o {1} níž
+The nozzle goes {1} higher	Tryska jede o {1} výš
+That is what it found out about how high it is over its probe.	To zjistila o tom, jak vysoko je tryska nad sondou.
+The motor of {1} is evened out	Motor {1} je vyrovnaný
+It shakes {1}% less forwards and {2}% less backwards.	Třese se o {1} % méně dopředu a o {2} % méně dozadu.
+That counts while phase stepping is on.	To platí, dokud je zapnutý phase stepping.
+SAVE_CONFIG writes it into its settings.	SAVE_CONFIG to zapíše do nastavení.
+{1}: {2} at {3} Hz	{1}: {2} při {3} Hz
+That leaves {1}% of the ringing, up to {2} mm/s².	Tím zbývá {1} % dokmitávání, do {2} mm/s².
+It goes by that until it is switched off.	Řídí se tím, dokud se nevypne.
+{1} for 100 mm to the right, {2} for 100 mm to the back	{1} na 100 mm doprava, {2} na 100 mm dozadu
+The nozzle follows it until the machine is switched off.	Tryska se tím řídí, dokud se stroj nevypne.
+To keep that, write it into its settings:	Aby to zůstalo, zapište to do nastavení:
+x_adjust: {1}, y_adjust: {2}, z_adjust: {3}	x_adjust: {1}, y_adjust: {2}, z_adjust: {3}
+How far its axes are from square	Jak moc se jeho osy liší od pravého úhlu
+{1}: {2} clockwise	{1}: {2} po směru hodin
+{1}: {2} anticlockwise	{1}: {2} proti směru hodin
+no print head	žádná tisková hlava
+CNC machine	CNC stroj
+pick and place	osazování součástek
+· {1} mm nozzle	· tryska {1} mm
+Each print stays on the belt until you have seen it, and the next one waits for you.	Každý výtisk zůstane na pásu, dokud ho neuvidíte, a další na vás čeká.
+Each print goes off the end of the belt, and the next one starts.	Každý výtisk spadne z konce pásu a začne další.
+Belt	Pás
+Goes on by {1} mm after each part	Po každém dílu popojede o {1} mm
+Zero here	Nula zde
+For what it cuts.	Pro to, co řeže.
+It is set already so that a file cuts at the same place of the bed as a print has it	Už je nastavená tak, že soubor řeže na stejném místě podložky, kde to má výtisk
+Where the file has its own zero	Kde má soubor vlastní nulu
+Thickness of the plate, mm	Tloušťka destičky, mm
+Touch off	Dotknout se
+Lay the plate on the stock, under the tool	Položte destičku na polotovar pod nástroj
+Have a Home Secure camera look at it	Nechat dívat se kameru Home Secure
+Time lapses	Časosběry
+Slicer for the laser	Slicer pro laser
+Slicer for the mill	Slicer pro frézku
+Circuit boards	Plošné spoje
+STEP files	Soubory STEP
+Recordings	Záznamy
+What its sensors measured, for another computer	Co naměřily jeho senzory, pro jiný počítač
+Name, size and motors.	Název, rozměry a motory.
+A print head, a laser or a spindle can be added	Lze přidat tiskovou hlavu, laser nebo vřeteno
+Name, size, nozzle, motors and heaters.	Název, rozměry, tryska, motory a topení.
+Tapes and boards	Pásky a desky
+Where the needle finds them	Kde je jehla najde
+Time lapse of every print	Časosběr každého tisku
+A picture as each layer begins, kept on the SD card	Snímek na začátku každé vrstvy, uložený na SD kartě
+cannot be reached by the printer.	je pro tiskárnu nedostupná.
+Is it on?	Je zapnutá?
+is switched off, in its own app.	je vypnutá, ve své vlastní aplikaci.
+sees nothing.	nic nevidí.
+Its own app says why.	Její vlastní aplikace říká proč.
+Camera that looks up at the {1}	Kamera, která se dívá nahoru: {1}
+Camera beside the needle	Kamera vedle jehly
+Camera beside the spindle	Kamera vedle vřetena
+Puts every part straight before it goes on	Srovná každou součástku, než ji osadí
+Finds boards and tapes, wherever they lie	Najde desky a pásky, ať leží kdekoli
+Finds a board again that was turned over	Znovu najde desku, která byla otočena
+{1} · nothing to be seen	{1} · nic není vidět
+{1} · ready	{1} · připravená
+{1} · not set up yet	{1} · zatím nenastavená
+nothing to be seen	nic není vidět
+not set up yet	zatím nenastavená
+The webcam plugged into it	Webkamera, která je k ní připojená
+On its USB port	Na jejím USB portu
+A Home Secure camera	Kamera Home Secure
+A device of its own, wherever it is fixed	Samostatné zařízení, ať je upevněné kdekoli
+None is plugged in	Žádná není připojená
+It stands on the jig and looks up.	Stojí na přípravku a dívá se nahoru.
+Every part is held over it once: it is turned and moved until it hangs right, and what is not a good part is dropped.	Každá součástka se nad ní jednou podrží: otáčí a posouvá se, dokud nevisí správně, a co není dobrá součástka, to se upustí.
+It takes a webcam that is plugged in here, or a Home Secure camera, that can be sharp from a few centimetres.	Je potřeba webkamera připojená sem, nebo kamera Home Secure, která umí zaostřit na pár centimetrů.
+The looking is done by the machine or the camera itself: nobody has to have this app open.	Dívá se stroj nebo kamera sama: nikdo nemusí mít tuto aplikaci otevřenou.
+The looking is done by the mill or the camera itself: nobody has to have this app open.	Dívá se frézka nebo kamera sama: nikdo nemusí mít tuto aplikaci otevřenou.
+It is fixed beside the needle and looks down.	Je upevněná vedle jehly a dívá se dolů.
+It finds two marks on every board and the holes in the tapes, so none of them has to lie exactly.	Na každé desce najde dvě značky a v páskách otvory, takže nic nemusí ležet přesně.
+It is fixed beside the spindle and looks down.	Je upevněná vedle vřetena a dívá se dolů.
+A board with copper on both sides needs no pins: once it is turned over, the camera finds two of its holes, and the back is cut where it belongs.	Deska s mědí na obou stranách nepotřebuje kolíky: když se otočí, kamera najde dva její otvory a zadní strana se řeže tam, kam patří.
+Which one is it?	Která to je?
+It learns anew what it sees.	Znovu se učí, co vidí.
+Keep {1}	Ponechat {1}
+The webcam {1}	Webkamera {1}
+The webcam	Webkamera
+{1}, mm	{1}, mm
+Check one camera against the other	Zkontrolovat jednu kameru druhou
+The needle does not turn, so this is needed before it can place anything.	Jehla se neotáčí, takže je to potřeba, než může cokoli osadit.
+Lay a flat part on something flat and bring the needle down until it touches it.	Položte plochou součástku na něco plochého a spouštějte jehlu, dokud se jí nedotkne.
+It is picked up, looked at from below, put back and looked at from above.	Zvedne se, prohlédne zespodu, vrátí se a prohlédne shora.
+Better than you can see where the tip is.	Přesnější, než jak můžete vidět, kde je hrot.
+How thick the part is	Jak silná je součástka
+Another camera	Jiná kamera
+Do without it	Obejít se bez ní
+It is looking	Dívá se
+The machine moves by itself for a minute or so.	Stroj se asi minutu pohybuje sám.
+Keep your hands away.	Nedávejte tam ruce.
+That did not work	To se nepovedlo
+It is ready	Je připravená
+What it saw while it learned was at most 0.01 mm off.	Co při učení viděla, bylo mimo nejvýš o 0,01 mm.
+If the camera is moved, set it up again.	Když se kamera posune, nastavte ji znovu.
+What it saw while it learned was at most {1} mm off.	Co při učení viděla, bylo mimo nejvýš o {1} mm.
+Vacuum	Podtlak
+Print a dark round dot, 2 to 5 mm wide, on white paper.	Vytiskněte na bílý papír tmavou kulatou tečku širokou 2 až 5 mm.
+Cut it out with a wide margin and hang it on the needle, the dot below and a millimetre beside its middle	Vystřihněte ji s širokým okrajem a pověste na jehlu, tečkou dolů a milimetr vedle jejího středu
+Bring it over the camera, until the dot is near the middle and sharp	Přesuňte ji nad kameru, dokud není tečka blízko středu a ostrá
+How wide is the dot?	Jak široká je tečka?
+How wide the dot is	Jak široká je tečka
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the jig.	Položte rovně na přípravek bílý papír s tmavou kulatou tečkou širokou 1 až 4 mm.
+Bring the tip of the {1} onto its middle, until it touches	Přesuňte hrot na její střed, dokud se nedotkne: {1}
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the table.	Položte rovně na stůl bílý papír s tmavou kulatou tečkou širokou 1 až 4 mm.
+It was there ✓	Tam byl ✓
+Go up, and bring the camera over the dot, until that is near the middle and sharp	Vyjeďte nahoru a přesuňte kameru nad tečku, dokud není blízko středu a ostrá
+Set it up again	Nastavit znovu
+Goes on until it is told to end	Pokračuje, dokud neřeknete, že má skončit
+{1} · {2} s · {3} a second · there was no room for the rest	{1} · {2} s · {3} za sekundu · na zbytek nebylo místo
+{1} · {2} s · {3} a second	{1} · {2} s · {3} za sekundu
+{1} · {2} · {3} a second · there was no room for the rest	{1} · {2} · {3} za sekundu · na zbytek nebylo místo
+{1} · {2} · {3} a second	{1} · {2} · {3} za sekundu
+· there was no room for the rest	· na zbytek nebylo místo
+What its sensors measured, for programs on another computer.	Co naměřily jeho senzory, pro programy na jiném počítači.
+They are gone when the printer restarts.	Po restartu tiskárny zmizí.
+None.	Žádné.
+ACCELEROMETER_MEASURE begins one and ends it, and TEST_RESONANCES makes one of each test.	ACCELEROMETER_MEASURE jeden začne a ukončí a TEST_RESONANCES vytvoří jeden z každé zkoušky.
+Tables (CSV) as Klipper writes them, for its calibrate_shaper.py and others.	Tabulky (CSV), jak je píše Klipper, pro jeho calibrate_shaper.py a další.
+Tables (CSV) as Klipper writes them: how far the motor had turned, in 65,536ths of a turn.	Tabulky (CSV), jak je píše Klipper: o kolik se motor otočil, v 65 536inách otáčky.
+Save every sample	Uložit každý vzorek
+Save its frequencies	Uložit jeho frekvence
+, for its calibrate_shaper.py and others	, pro jeho calibrate_shaper.py a další
+: how far the motor had turned, in 65,536ths of a turn	: o kolik se motor otočil, v 65 536inách otáčky
+· on that printer	· na oné tiskárně
+· kept by other printers	· uložené jinými tiskárnami
+Turn them on under Camera, and every print makes one.	Zapněte je pod Kamera a každý tisk jeden vytvoří.
+· {1} MB	· {1} MB
+Save the video	Uložit video
+Making a video	Vytváří se video
+Labels	Štítky
+For those with a label printer	Pro ty, kdo mají tiskárnu štítků
+Print a label	Vytisknout štítek
+Label as a picture	Štítek jako obrázek
+For a label printer.	Pro tiskárnu štítků.
+When a roll comes off, you are offered one with its letters, what it is, and bars to scan instead of typing.	Když sundáte cívku, nabídne se vám štítek s jejími písmeny, co to je a s čárkami ke skenování místo psaní.
+How large are they, in mm?	Jak jsou velké, v mm?
+Labels for rolls	Štítky na cívky
+No labels	Bez štítků
+A label for {1}	Štítek pro {1}
+No barcode to be seen.	Není vidět žádný čárový kód.
+Fill the picture with it, in good light and without glare.	Vyplňte jím obrázek, při dobrém světle a bez odlesků.
+That picture could not be read: {1}	Ten obrázek se nepodařilo přečíst: {1}
+Scan the barcode or its label	Naskenujte čárový kód nebo její štítek
+Reading the barcode…	Čte se čárový kód…
+Filament data from the Open Filament Database and OpenPrintTag	Údaje o filamentech z Open Filament Database a OpenPrintTag
+An empty one weighs {1} g.	Prázdná váží {1} g.
+{1} × {2} mm of {3}, for a laser	{1} × {2} mm z materiálu {3}, pro laser
+{1} × {2} mm, for a laser	{1} × {2} mm, pro laser
+This printer has no slicer yet	Tato tiskárna zatím nemá slicer
+The slicer makes a model into something to print.	Slicer udělá z modelu něco k tisku.
+The slicer	Slicer
+There is no slicer for mills here yet	Zatím tu není slicer pro frézky
+It makes models and drawings into something that a mill can cut.	Udělá z modelů a výkresů něco, co může frézka řezat.
+The slicer for mills	Slicer pro frézky
+What reads STEP files is not here yet	To, co čte soubory STEP, tu zatím není
+It makes a STEP file into a model that can be printed or milled.	Udělá ze souboru STEP model, který lze tisknout nebo frézovat.
+What reads STEP files	To, co čte soubory STEP
+There is no slicer for lasers here yet	Zatím tu není slicer pro lasery
+It makes drawings into something that a laser can cut.	Udělá z výkresů něco, co může laser řezat.
+The slicer for lasers	Slicer pro lasery
+The lists are not here yet	Seznamy tu zatím nejsou
+They are the printers that a setup can begin with, and the filaments that have a barcode.	Jsou to tiskárny, od kterých může nastavení začít, a filamenty, které mají čárový kód.
+What makes circuit boards is not here yet	To, co dělá plošné spoje, tu zatím není
+It makes the files of a circuit board into something that a mill can cut, and lists of parts into something that a needle can put on.	Udělá ze souborů plošného spoje něco, co může frézka řezat, a ze seznamů součástek něco, co může jehla osadit.
+The slicer for circuit boards	Slicer pro plošné spoje
+with an internet connection	s připojením k internetu
+Open this app once {1}.	Otevřete tuto aplikaci jednou {1}.
+The printer then keeps everything on its SD card, for all who use it.	Tiskárna si pak vše uloží na SD kartu pro všechny, kdo ji používají.
+Put an SD card, formatted as FAT32, into the printer before you switch it on, and open this app once {1}.	Než tiskárnu zapnete, vložte do ní SD kartu naformátovanou na FAT32 a jednou otevřete tuto aplikaci {1}.
+The printer then keeps everything on the card, for all who use it.	Tiskárna si pak vše uloží na kartu pro všechny, kdo ji používají.
+Or open this app once {1} on this phone or computer: the browser keeps it too.	Nebo otevřete tuto aplikaci jednou {1} na tomto telefonu či počítači: prohlížeč si to také uloží.
+Without the internet a computer that has this printer's source can put everything on the card: ./flash-it.sh with the printer connected, or ./flash-it.sh --card with the card in the computer.	Bez internetu může vše na kartu dát počítač, který má zdrojový kód této tiskárny: ./flash-it.sh s připojenou tiskárnou, nebo ./flash-it.sh --card s kartou v počítači.
+So that it is there next time	Aby to tu příště bylo
+{1} is coming from another printer	{1} přichází z jiné tiskárny
+It comes from {1}	Přichází odtud: {1}
+It comes from the file	Přichází ze souboru
+Update to {1}	Aktualizovat na {1}
+Change to {1}	Přejít na {1}
+Update to	Aktualizovat na
+Change to	Přejít na
+This would take the place of {1}, and is not a newer version of it.	Toto by nahradilo {1} a není to jeho novější verze.
+It is not signed by whoever makes this printer's software.	Není to podepsané těmi, kdo dělají software této tiskárny.
+It could send anything to your printers that a file you add could.	Mohlo by to vašim tiskárnám poslat cokoli, co by mohl soubor, který přidáte.
+Use it only if you trust where it is from.	Používejte to, jen pokud věříte tomu, odkud to je.
+Choose a file	Vybrat soubor
+The file is {1}.slicer, in web/slicer/releases of this printer's source: the one with the highest number up to {2}.	Soubor je {1}.slicer ve web/slicer/releases zdrojového kódu této tiskárny: ten s nejvyšším číslem do {2}.
+A file can be another slicer too.	Souborem může být i jiný slicer.
+They are {1}.	Jsou to {1}.
+It is {1}.	Je to {1}.
+They are	Jsou to
+It is	Je to
+Looking for a newer one…	Hledá se novější…
+There is no newer one.	Novější není.
+This printer has no SD card to keep it on, so each browser that needs it gets it once and keeps it.	Tato tiskárna nemá SD kartu, kam to uložit, takže každý prohlížeč, který to potřebuje, si to jednou stáhne a uloží.
+This printer keeps it on its SD card, and your browser keeps it too, so that it only comes from the printer when that has another one.	Tato tiskárna to má na SD kartě a váš prohlížeč si to také uloží, takže to z tiskárny přijde, jen když má jiné.
+Your browser has it, and gives it to the printer for its SD card when nothing is being made.	Váš prohlížeč to má a dá to tiskárně na její SD kartu, až se nebude nic vyrábět.
+Whether there is a newer one could not be found out just now.	Jestli je novější, se teď nepodařilo zjistit.
+{1}, where it is published, cannot be reached.	{1}, kde se to zveřejňuje, není dostupné.
+Is this phone or computer on the internet?	Je tento telefon nebo počítač na internetu?
+It is not here.	Není to tu.
+This is not a slicer for a printer	Toto není slicer pro tiskárnu
+{1} is for something else	{1} je pro něco jiného
+Only the owner of this printer can have it use a slicer that is not signed	Jen majitel této tiskárny ji může nechat používat slicer, který není podepsaný
+This slicer needs newer printer software: version {1} of the slicer interface, and this printer has {2}	Tento slicer potřebuje novější software tiskárny: verzi {1} rozhraní slicerů, a tato tiskárna má {2}
+This slicer needs older printer software: version {1} of the slicer interface, and this printer has {2}	Tento slicer potřebuje starší software tiskárny: verzi {1} rozhraní slicerů, a tato tiskárna má {2}
+What {1} has is not signed by whoever makes this printer's software, so it is not used	Co má {1}, není podepsané těmi, kdo dělají software této tiskárny, takže se to nepoužije
+Some of it is missing	Část toho chybí
+The slicer could not be fetched: {1}	Slicer se nepodařilo získat: {1}
+Reading the STEP file…	Čte se soubor STEP…
+One assembly at a time: add the other afterwards	Jen jedna sestava najednou: druhou přidejte potom
+Mill it	Frézovat
+With the laser	Laserem
+With the mill	Frézkou
+There is neither a printer nor a mill here	Není tu tiskárna ani frézka
+Slice it first, with the slicer for that printer, and add the sliced file	Nejdřív to připravte slicerem pro tu tiskárnu a přidejte připravený soubor
+This device takes G-code, not models	Toto zařízení bere G-code, ne modely
+A drawing is for a laser cutter or a mill, and there is none here	Výkres je pro laserovou řezačku nebo frézku, a žádná tu není
+Assembly	Sestava
+The zero is set	Nula je nastavená
+Labels are from 10 to 200 mm	Štítky mají 10 až 200 mm
+CORE One or One+	CORE One nebo One+
+CORE One L or L+	CORE One L nebo L+
+INDX, 4 tools	INDX, 4 nástroje
+INDX, 8 tools	INDX, 8 nástrojů
+Its settings, as in Klipper's printer.cfg	Její nastavení jako v souboru printer.cfg Klipperu
+Something in its settings does not make sense: {1} {2} ({3}).	Něco v jejím nastavení nedává smysl: {1} {2} ({3}).
+Something in its settings does not make sense: {1} ({2}).	Něco v jejím nastavení nedává smysl: {1} ({2}).
+Something in its settings does not make sense: ({1}).	Něco v jejím nastavení nedává smysl: ({1}).
+Another one with Klipper	Jiná s Klipperem
+It keeps its own firmware.	Ponechá si vlastní firmware.
+This device gives it what to print, and says how that goes.	Toto zařízení jí dává, co má tisknout, a říká, jak to jde.
+It has Moonraker, as with Mainsail or Fluidd	Má Moonraker, jako s Mainsail nebo Fluidd
+Which printer is it?	Která tiskárna to je?
+How is it connected?	Jak je připojená?
+With a USB cable	Kabelem USB
+Safest.	Nejbezpečnější.
+The printer is on no network: only this device reaches it, and it does not reach the internet.	Tiskárna není v žádné síti: dosáhne na ni jen toto zařízení a ona nedosáhne na internet.
+There is a printer on this device's cable already.	Na kabelu tohoto zařízení už jedna tiskárna je.
+Another one needs a device of its own.	Další potřebuje vlastní zařízení.
+Over your Wi-Fi	Přes vaši Wi-Fi
+Easiest.	Nejsnazší.
+But whatever else is on your Wi-Fi can reach the printer too.	Ale na tiskárnu pak dosáhne i všechno ostatní na vaší Wi-Fi.
+Plug the cable into this device's USB socket and into the printer's, where a USB stick would go.	Zapojte kabel do zdířky USB tohoto zařízení a do zdířky tiskárny, kam by se dával USB disk.
+Switch the printer's own Wi-Fi off, on its screen.	Na obrazovce tiskárny vypněte její vlastní Wi-Fi.
+While that is on, others can reach it past this device.	Dokud je zapnutá, mohou na ni ostatní dosáhnout mimo toto zařízení.
+Have the printer on the same Wi-Fi or network cable as this device, and a USB stick at hand.	Tiskárna musí být na stejné Wi-Fi nebo síťovém kabelu jako toto zařízení a po ruce mějte USB disk.
+It gets two small files from here.	Odtud dostane dva malé soubory.
+It keeps Prusa's firmware, and nothing on it is opened.	Ponechá si firmware od Prusy a nic se na ní neotevírá.
+It is no longer in Prusa Connect while it is here: one or the other.	Dokud je tady, není v Prusa Connect: buď jedno, nebo druhé.
+On the printer's screen, open the network settings and switch on <1>LAN Only</1>.	Na obrazovce tiskárny otevřete nastavení sítě a zapněte <1>LAN Only</1>.
+Switch on <1>Developer Mode</1> there, too.	Zapněte tam i <1>Developer Mode</1>.
+Without it the printer does not print what others send.	Bez něj tiskárna netiskne, co posílají jiní.
+Bambu's cloud and its Handy app do not work while these are on.	Dokud je to zapnuté, nefunguje cloud Bambu ani jeho aplikace Handy.
+Switch them off again, and all is as before.	Zase to vypněte a vše bude jako předtím.
+Have the printer on the same Wi-Fi as this device.	Tiskárna musí být na stejné Wi-Fi jako toto zařízení.
+Its address is on its screen, in the network settings.	Její adresa je na její obrazovce, v nastavení sítě.
+Your printer	Vaše tiskárna
+Its address	Její adresa
+Have your router always give it the same one, or it is not found after a while.	Nechte router, ať jí dává vždy stejnou, jinak ji po čase nebude možné najít.
+Access code	Přístupový kód
+Beside LAN Only on its screen	Vedle LAN Only na její obrazovce
+Serial number	Sériové číslo
+In its settings, under Device.	V jejím nastavení, pod Device.
+With it nobody else can pass for this printer.	Díky němu se za tuto tiskárnu nemůže vydávat nikdo jiný.
+Its model, as your slicer calls it	Její model, jak ho nazývá váš slicer
+In a file from the slicer it is after “printer_model =”	V souboru ze sliceru je za „printer_model =“
+Width, mm	Šířka, mm
+Depth, mm	Hloubka, mm
+Height, mm	Výška, mm
+API key, if it asks for one	Klíč API, pokud si o něj řekne
+Its nozzle	Její tryska
+Making what the printer knows this device by.	Vytváří se to, podle čeho tiskárna toto zařízení pozná.
+Finding out this device's own address.	Zjišťuje se vlastní adresa tohoto zařízení.
+Save both of these on the stick, not in a folder and with these names.	Uložte oba na disk, ne do složky a s těmito názvy.
+Put the stick into the printer.	Vložte disk do tiskárny.
+Leave it there: the files to print go on it, too.	Nechte ho tam: soubory k tisku jdou také na něj.
+On its screen: <1>Settings</1>, <2>Network</2>, <3>Prusa Connect</3>, <4>Load Settings</4>.	Na její obrazovce: <1>Settings</1>, <2>Network</2>, <3>Prusa Connect</3>, <4>Load Settings</4>.
+Then switch <1>Connect</1> on there.	Pak tam zapněte <1>Connect</1>.
+Delete both files from the stick when it is found.	Až se najde, smažte oba soubory z disku.
+Whoever has them could pass for this printer.	Kdo je má, mohl by se za tuto tiskárnu vydávat.
+Do not press “Add Printer to Connect”.	Nemačkejte „Add Printer to Connect“.
+Have your router always give this device the same address, {1}: the printer looks for it there.	Nechte router, ať tomuto zařízení dává vždy stejnou adresu, {1}: tiskárna ho hledá tam.
+Two files for a USB stick	Dva soubory na USB disk
+Waiting for the printer…	Čeká se na tiskárnu…
+Add a file that was sliced for it, and it goes to the printer as soon as that is free.	Přidejte soubor, který byl pro ni připraven slicerem, a půjde do tiskárny, jakmile bude volná.
+{1} is there	{1} je tu
+Now delete prusa_printer_settings.ini and connect.der from the USB stick.	Teď smažte z USB disku prusa_printer_settings.ini a connect.der.
+The printer has copied them.	Tiskárna si je zkopírovala.
+That takes a moment.	To chvíli trvá.
+It is not there yet	Zatím tu není
+Looking for it…	Hledá se…
+This device goes on trying.	Toto zařízení to zkouší dál.
+The address	Adresa
+The serial number	Sériové číslo
+The access code	Přístupový kód
+The API key	Klíč API
+The size	Velikost
+This device does not drive printers with a firmware of their own.	Toto zařízení neřídí tiskárny s vlastním firmwarem.
+{1} does not look right: letters, digits, dots and dashes only.	{1} nevypadá správně: jen písmena, číslice, tečky a pomlčky.
+is not a number that makes sense	není číslo, které by dávalo smysl
+does not look right: letters, digits, dots and dashes only	nevypadá správně: jen písmena, číslice, tečky a pomlčky
+There is no sliced plate in it.	Není v něm žádná připravená podložka.
+In the slicer, slice it first and export the sliced file	Ve sliceru ho nejdřív připravte a vyexportujte připravený soubor
+up, or the bed down	nahoru, nebo podložka dolů
+to the back, or the bed to the front	dozadu, nebo podložka dopředu
+The {1} arm	Rameno {1}
+round against the clock, seen from above	proti směru hodin, při pohledu shora
+away from the middle	pryč od středu
+out, so that it gets longer	ven, aby se prodloužilo
+to the right	doprava
+The bed that turns	Otočná podložka
+A carriage	Vozík
+A motor	Motor
+The probe	Sonda
+The nozzle's load cell	Tenzometr trysky
+The probe's sensor	Senzor sondy
+A board of its own	Vlastní deska
+The nozzle's fan	Ventilátor trysky
+The fan	Ventilátor
+The filament's switch	Spínač filamentu
+The BLTouch	BLTouch
+Measuring the bed	Měření podložky
+The extruder	Extruder
+The machine	Stroj
+Input shaping	Input shaping
+Homing Z	Hledání nuly osy Z
+The spindle	Vřeteno
+The laser	Laser
+The filament's way	Cesta filamentu
+Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.	Z u tiskárny potřebuje spínač nebo sondu: výšku trysky nelze před každým tiskem nastavit rukou dost přesně.
+{1} finds its place in a way that is not supported.	{1} hledá své místo způsobem, který není podporován.
+Fit a switch, and say where it is with position_endstop.	Namontujte spínač a pomocí position_endstop řekněte, kde je.
+It moves in a way that is not supported yet.	Pohybuje se způsobem, který zatím není podporován.
+Printers with a motor for each axis, CoreXY, CoreXZ, the hybrids of those, deltas, belts, and Klipper's rotary_delta, deltesian, polar, winch and generic_cartesian are.	Podporovány jsou tiskárny s motorem pro každou osu, CoreXY, CoreXZ, jejich hybridy, delty, pásové a rotary_delta, deltesian, polar, winch a generic_cartesian z Klipperu.
+A machine without X, Y and Z has none there.	Stroj bez X, Y a Z tam má none.
+A macro does not work: {1}	Makro nefunguje: {1}
+What makes the laser's light has to be said: diode or co2.	Je třeba říct, co vytváří světlo laseru: diode nebo co2.
+A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin.	Trubice CO₂ bez chlazení do minuty praskne, takže něco musí říkat, že je chlazená: průtokový spínač na cooling_pin.
+A diode without one says none.	U diody bez něj se uvádí none.
+{1} is missing.	{1} chybí.
+Say none if there is no such switch.	Pokud takový spínač není, uveďte none.
+{1} has to connect to ground while all is well (^!), so that a wire that has come off counts as open.	{1} musí být spojen se zemí, dokud je vše v pořádku (^!), aby se uvolněný vodič počítal jako rozpojený.
+is missing.	chybí.
+Say none if there is no such switch	Pokud takový spínač není, uveďte none
+has to connect to ground while all is well (^!), so that a wire that has come off counts as open	musí být spojen se zemí, dokud je vše v pořádku (^!), aby se uvolněný vodič počítal jako rozpojený
+A laser that is on while its wire is low would be on while this chip starts.	Laser, který svítí, když je jeho vodič v nízké úrovni, by svítil, zatímco tento čip startuje.
+It needs an inverter in between.	Je mezi to potřeba invertor.
+There is one USB port here, for one board or for one adapter to the CAN bus.	Je tu jeden port USB, pro jednu desku nebo pro jeden převodník na sběrnici CAN.
+The others have to be on that bus or on a serial wire.	Ostatní musí být na té sběrnici nebo na sériovém vodiči.
+The Palette needs the USB port, and one of its own boards has that.	Palette potřebuje port USB a má ho jedna z jejích vlastních desek.
+That board has to be on a serial wire or on a CAN bus.	Ta deska musí být na sériovém vodiči nebo na sběrnici CAN.
+Two of its boards cannot be on one wire, and a wire takes the pins that a motor would have here: wire 1 those of X's, and wire 2 those of Y's.	Dvě její desky nemohou být na jednom vodiči a vodič zabírá piny, které by tu měl motor: vodič 1 piny X, vodič 2 piny Y.
+So those have to be on its own boards.	Ty tedy musí být na jejích vlastních deskách.
+The CAN bus takes the pins that the filament's motor would have here, so that has to be on one of its own boards.	Sběrnice CAN zabírá piny, které by tu měl motor filamentu, takže ten musí být na jedné z jejích vlastních desek.
+It can have eight boards of its own at most.	Vlastních desek může mít nejvýš osm.
+The canbus_uuid of a board has twelve digits and letters.	canbus_uuid desky má dvanáct číslic a písmen.
+Klipper calls it that, too.	Klipper mu tak říká také.
+{1}: {2} is wired in a way that is not supported.	{1}: {2} je zapojen způsobem, který není podporován.
+{1}: {2} has to be on the same board as the rest of it.	{1}: {2} musí být na stejné desce jako zbytek.
+{1}: {2} is not a pin of this board that is free for that.	{1}: {2} není pin této desky, který by na to byl volný.
+There are {1}, but for what a laser, a probe and the filament's switch take, for thermistors {2}, and for lights in a chain gpio{3}.	Je tu {1}, kromě toho, co zabírá laser, sonda a spínač filamentu, pro termistory {2} a pro světla v řetězu gpio{3}.
+{1}: {2} is taken already.	{1}: {2} už je obsazen.
+{1} has a temperature sensor that is not supported here.	{1} má senzor teploty, který tu není podporován.
+A MAX6675, 31855, 31856 or 31865 has to be on a board of the printer's own.	MAX6675, 31855, 31856 nebo 31865 musí být na vlastní desce tiskárny.
+does not go with the rest	nejde dohromady se zbytkem
+is not supported	není podporován
+Which one do you have?	Kterou máte?
+Getting the list of printers…	Získává se seznam tiskáren…
+Custom printer	Vlastní tiskárna
+A print head	Tisková hlava
+A laser	Laser
+A spindle	Vřeteno
+A needle that picks parts up	Jehla, která zvedá součástky
+It has to have something to make things with	Musí mít něco, čím vyrábí
+Printer	Tiskárna
+Its size is Cura's.	Její rozměry jsou z Cury.
+Nobody has written down the rest.	Zbytek nikdo nezapsal.
+Its size is Cura's, and how it moves is Marlin's for the {1}.	Její rozměry jsou z Cury a pohyby z Marlinu pro {1}.
+They are Klipper's for the {1}.	Jsou z Klipperu pro {1}.
+Klipper's settings and Cura's do not agree: {1} and {2}.	Nastavení Klipperu a Cury se neshodují: {1} a {2}.
+Klipper's settings and others do not agree.	Nastavení Klipperu a jiná se neshodují.
+It is 8 on some of these and 4 on others.	U některých z nich je to 8 a u jiných 4.
+Turn the screw once by hand, and measure how far it goes.	Otočte šroubem jednou rukou a změřte, o kolik se to posune.
+Its maker says so, often as its build volume: look in the manual, or search for “{1} build volume”.	Uvádí to výrobce, často jako tiskový objem: podívejte se do návodu nebo hledejte „{1} tiskový objem“.
+Do not find out by moving the head.	Nezjišťujte to pohybem hlavy.
+Its maker says so, often as its build volume: look in the manual, or search for “its name build volume”.	Uvádí to výrobce, často jako tiskový objem: podívejte se do návodu nebo hledejte „tiskový objem“ s jejím názvem.
+Router	Frézka
+Laser	Laser
+Picker	Osazovačka
+Another 3D printer	Jiná 3D tiskárna
+A CNC router or mill	CNC frézka
+A laser cutter	Laserová řezačka
+A pick and place machine	Osazovací stroj
+CORE One and One+, also Gen 2	CORE One a One+, také Gen 2
+CORE One L and L+	CORE One L a L+
+The list of printers is not here	Seznam tiskáren tu není
+Without the list	Bez seznamu
+You are asked more about a printer: its size and how it moves.	U tiskárny se ptáme na víc: na její rozměry a jak se pohybuje.
+Or paste its Klipper settings.	Nebo vložte její nastavení z Klipperu.
+Not in the list	Není v seznamu
+No printer has that name.	Žádná tiskárna se tak nejmenuje.
+Try a shorter word, or choose another one below.	Zkuste kratší slovo nebo vyberte jinou níže.
+Which one exactly?	Která přesně?
+{1} is the name of more than one, and they differ inside.	{1} se jich jmenuje víc a uvnitř se liší.
+Another one, or I am not sure	Jiná, nebo si nejsem jistý
+to the right of	vpravo od
+to the left	doleva
+How far {1} {2} the beam is, in mm	Vzdálenost paprsku ({1}: {2}), v mm
+How far {1} {2} its middle is, in mm	Vzdálenost jeho středu ({1}: {2}), v mm
+The beam	Paprsek
+Less than 0 if it is {1}.	Méně než 0, pokud je takto: {1}.
+Make a mark with each of them without moving the machine, and measure from one to the other: what is cut on a print is off by as much as this is.	Udělejte každým z nich značku, aniž byste strojem pohnuli, a změřte od jedné ke druhé: o kolik je toto špatně, o tolik bude mimo řez na výtisku.
+A motor for each axis	Motor pro každou osu
+CoreXY: two motors move the head together	CoreXY: dva motory pohybují hlavou společně
+Three arms (delta)	Tři ramena (delta)
+How it moves	Jak se pohybuje
+What it prints on	Na co tiskne
+A bed	Podložka
+A belt without an end	Nekonečný pás
+How the head moves	Jak se pohybuje hlava
+Does a motor move the head or the table up and down?	Pohybuje hlavou nebo stolem nahoru a dolů motor?
+Many lasers are focused by hand.	Mnoho laserů se zaostřuje rukou.
+Its own boards	Vlastní desky
+What drives its motors?	Co pohání její motory?
+The boards that it has	Desky, které má
+Drivers wired to this board	Ovladače zapojené k této desce
+Its own boards keep the Klipper that they have, and everything that is wired to them.	Její vlastní desky si nechají svůj Klipper i vše, co je k nim zapojeno.
+This one takes the place of the computer that they were connected to.	Tato zaujme místo počítače, ke kterému byly připojené.
+How is the mainboard connected?	Jak je připojená základní deska?
+How is its board {1} connected?	Jak je připojená její deska {1}?
+its board {1}	její deska {1}
+Serial wire 1	Sériový vodič 1
+Serial wire 2	Sériový vodič 2
+Wire 1 is GPIO 14, to what the board hears on, and GPIO 15, from what it says on.	Vodič 1 je GPIO 14, tam, kde deska poslouchá, a GPIO 15, odkud mluví.
+Wire 2 is GPIO 16 and 17.	Vodič 2 je GPIO 16 a 17.
+For those its Klipper has to be made for that serial port, and as fast as it goes: 1000000 baud.	Pro ně musí být její Klipper sestaven pro ten sériový port a co nejrychlejší: 1000000 baudů.
+How is the CAN bus of its boards connected?	Jak je připojená sběrnice CAN jejích desek?
+A transceiver on GPIO 12 and 13	Transceiver na GPIO 12 a 13
+Over USB	Přes USB
+Over USB is with an adapter (candleLight, CANable, U2C), or a mainboard whose Klipper was made as a USB to CAN bus bridge.	Přes USB znamená s převodníkem (candleLight, CANable, U2C) nebo se základní deskou, jejíž Klipper byl sestaven jako most z USB na sběrnici CAN.
+How big it is	Jak je velká
+Width of the bed, in mm	Šířka podložky, v mm
+How high the nozzle is over the bed when its switches are pressed, in mm	Jak vysoko je tryska nad podložkou, když jsou její spínače stisknuté, v mm
+Measure it once with the head at the top.	Změřte to jednou s hlavou úplně nahoře.
+It is set exactly later, with a sheet of paper.	Přesně se to nastaví později, s listem papíru.
+The arms	Ramena
+Length of an arm, from joint to joint, in mm	Délka ramene, od kloubu ke kloubu, v mm
+Measure from the middle of one joint to the middle of the other, to a tenth of a millimetre if you can.	Měřte od středu jednoho kloubu ke středu druhého, pokud možno na desetinu milimetru.
+From the middle to the joints, in mm	Od středu ke kloubům, v mm
+With the head in the middle: how much further out an arm's upper joint is than its lower one, seen from above.	S hlavou uprostřed: o kolik dál od středu je horní kloub ramene než dolní, při pohledu shora.
+A millimetre wrong makes prints hollow or domed.	Milimetrová chyba udělá výtisky duté nebo vypouklé.
+Width of the belt that it prints on, in mm	Šířka pásu, na který tiskne, v mm
+Depth of the bed, in mm	Hloubka podložky, v mm
+How far X gets, in mm	Kam dosáhne X, v mm
+How far the head goes up its frame, in mm	Jak vysoko vyjede hlava po rámu, v mm
+How far Y gets, in mm	Kam dosáhne Y, v mm
+How far Z gets, in mm	Kam dosáhne Z, v mm
+Width of what it cuts, in mm	Šířka toho, co řeže, v mm
+Depth of what it cuts, in mm	Hloubka toho, co řeže, v mm
+How far it goes up and down, in mm	Jak daleko jezdí nahoru a dolů, v mm
+How far X goes, in mm	Jak daleko jezdí X, v mm
+How far Y goes, in mm	Jak daleko jezdí Y, v mm
+How far Z goes, in mm	Jak daleko jezdí Z, v mm
+How high it prints, in mm	Do jaké výšky tiskne, v mm
+How far the belt goes on after a part, in mm	O kolik pás po dílu popojede, v mm
+Far enough for the part to fall off: about from the nozzle to the end of the belt.	Dost na to, aby díl spadl: zhruba od trysky na konec pásu.
+The motors	Motory
+Microsteps{1}	Mikrokroky{1}
+What your motor drivers are set to, by their jumpers or switches.	Na co jsou nastavené ovladače motorů, svými propojkami nebo přepínači.
+Steps in one turn{1}	Kroků na otáčku{1}
+200 (1.8° each)	200 (po 1,8°)
+400 (0.9° each)	400 (po 0,9°)
+It is on the motors' labels.	Je to na štítcích motorů.
+X and Y	X a Y
+Microsteps that its old board made for {1}	Mikrokroky, které dělala její stará deska: {1}
+Marlin has {1} steps per mm there.	Marlin tam má {1} kroků na mm.
+With this and the steps in one turn, the rest is worked out.	Z toho a z kroků na otáčku se spočítá zbytek.
+Leave it if you are not sure, and measure instead.	Pokud si nejste jistí, nechte to být a místo toho měřte.
+For a belt: how many teeth the motor's wheel has, times how far they are apart.	U řemenu: kolik zubů má kolečko motoru, krát jejich rozteč.
+For a screw: how far one turn moves it.	U šroubu: o kolik ho posune jedna otáčka.
+Or work it out from the steps per mm in its old firmware (M503 shows them after M92): steps in one turn × microsteps there ÷ steps per mm.	Nebo to spočítejte z kroků na mm v jejím starém firmwaru (M503 je ukáže za M92): kroků na otáčku × tamní mikrokroky ÷ kroků na mm.
+{1} moves in one turn of its motor, in mm	{1}: posun na jednu otáčku motoru, v mm
+The belt	Pás
+What goes up and down	To, co jezdí nahoru a dolů
+Steps in one turn × microsteps ÷ steps per mm of the extruder, as above.	Kroků na otáčku × mikrokroky ÷ kroků extruderu na mm, jako výše.
+Measure it to be exact: mark the filament, and see how much goes in.	Přesně to zjistíte měřením: označte filament a podívejte se, kolik ho vejde.
+The switches	Spínače
+Which of X and Y have a switch at one end?	Které z os X a Y mají na jednom konci spínač?
+Both	Obě
+Only X	Jen X
+Only Y	Jen Y
+Neither	Žádná
+Without one, you push the head to its end by hand each time the machine is switched on or was stopped, and say so in the app.	Bez něj hlavu dotlačíte rukou na konec pokaždé, když se stroj zapne nebo byl zastaven, a řeknete to v aplikaci.
+From then on it knows where it is, as others do.	Od té chvíle ví, kde je, jako jiné.
+Is there a switch at the top of Z?	Je nahoře na Z spínač?
+Without one, you turn it all the way up by hand each time.	Bez něj ho pokaždé rukou vytočíte úplně nahoru.
+It is at the {1}.	Je tady: {1}.
+Which end you push {1} to	Na který konec tlačíte {1}
+Which end {1}'s switch is at	Na kterém konci je spínač osy {1}
+The {1}	Strana: {1}
+you have pushed it to its end	jste ho dotlačili na konec
+its switch is pressed	je jeho spínač stisknutý
+Where X is when {1}, in mm	Kde je X, když {1}, v mm
+0 at the left, or the width of what it cuts at the right.	0 vlevo, nebo vpravo šířka toho, co řeže.
+At the right edge it is the width of the bed.	U pravé hrany je to šířka podložky.
+Where Y is when {1}, in mm	Kde je Y, když {1}, v mm
+0 at the front, or the depth of what it cuts at the back.	0 vpředu, nebo vzadu hloubka toho, co řeže.
+0 if the nozzle just touches the belt then.	0, pokud se tryska v tu chvíli právě dotýká pásu.
+At the back edge it is the depth of the bed.	U zadní hrany je to hloubka podložky.
+Where the switch of what goes up and down is	Kde je spínač toho, co jezdí nahoru a dolů
+Pressed when it is at 0	Stisknutý, když je na 0
+Pressed at the other end	Stisknutý na druhém konci
+There is none	Žádný není
+Then you turn it to 0 by hand each time.	Pak ho pokaždé rukou vytočíte na 0.
+Going up in Z has to take the head and the sheet away from each other.	Jízda nahoru v ose Z musí hlavu a desku od sebe oddalovat.
+What feels the bed	Co cítí podložku
+A switch	Spínač
+A probe	Sonda
+A BLTouch	BLTouch
+With it the bed is measured, and the first layers follow it.	S ní se podložka změří a první vrstvy ji sledují.
+Where Z's switch is	Kde je spínač osy Z
+Pressed when the nozzle is at the bed	Stisknutý, když je tryska u podložky
+How far {1} the nozzle the probe is, in mm	Vzdálenost sondy ({1} tryska), v mm
+Less than 0 if it is to the left.	Méně než 0, pokud je vlevo.
+Less than 0 if it is in front.	Méně než 0, pokud je vpředu.
+M203 (speeds) and M201 (accelerations) in its old firmware, or its maker, say so.	Uvádí to M203 (rychlosti) a M201 (zrychlení) v jejím starém firmwaru, nebo výrobce.
+Speeds	Rychlosti
+Fastest it may move, in mm/s	Nejvyšší rychlost, v mm/s
+Fastest it may speed up, in mm/s²	Nejvyšší zrychlení, v mm/s²
+Fastest the belt may move, in mm/s	Nejvyšší rychlost pásu, v mm/s
+Fastest Z may move, in mm/s	Nejvyšší rychlost Z, v mm/s
+Fastest the belt may speed up, in mm/s²	Nejvyšší zrychlení pásu, v mm/s²
+Fastest Z may speed up, in mm/s²	Nejvyšší zrychlení Z, v mm/s²
+What makes its light	Co vytváří jeho světlo
+Laser diodes	Laserové diody
+A CO₂ tube	Trubice CO₂
+Small modules that shine blue have diodes.	Malé moduly, které svítí modře, mají diody.
+A CO₂ laser is a long glass or metal tube with mirrors, and its light cannot be seen.	Laser CO₂ je dlouhá skleněná nebo kovová trubice se zrcadly a jeho světlo není vidět.
+How fast its power input may be switched	Jak rychle se smí spínat jeho vstup výkonu
+1 kHz	1 kHz
+5 kHz	5 kHz
+10 kHz	10 kHz
+20 kHz	20 kHz
+Its manual, or that of its power supply, says so under PWM or TTL.	Uvádí to jeho návod nebo návod jeho zdroje pod PWM nebo TTL.
+The input has to be one that is off while it gets nothing.	Vstup musí být takový, který je vypnutý, dokud nic nedostává.
+The most power it may ever have, in %	Nejvyšší výkon, jaký kdy smí mít, v %
+What its maker allows for long.	Co výrobce dovoluje dlouhodobě.
+A tube wears out quickly at 100%.	Při 100 % se trubice rychle opotřebuje.
+The least power that lights it, in %	Nejnižší výkon, při kterém svítí, v %
+A tube stays dark, or flickers, below about a tenth of its power.	Pod zhruba desetinou výkonu zůstává trubice tmavá nebo bliká.
+Find out where that ends with its own panel, or ask its maker.	Zjistěte jeho vlastním panelem, kde to končí, nebo se zeptejte výrobce.
+Where there is light at all there is never less. 0 if there is no such limit.	Kde nějaké světlo je, nikdy ho není méně. 0, pokud taková mez není.
+What S is full power in your files	Které S je ve vašich souborech plný výkon
+1000 in LightBurn and Grbl, unless you changed it there ($30).	1000 v LightBurn a Grbl, pokud jste to tam nezměnili ($30).
+With another number here everything is too strong or too weak.	S jiným číslem zde je všechno příliš silné nebo příliš slabé.
+What keeps you safe	Co vás chrání
+Does it have a lid with a switch that this board can see?	Má víko se spínačem, který tato deska vidí?
+Opened, the beam goes off at once and the job waits.	Když se otevře, paprsek hned zhasne a úloha čeká.
+That is for convenience and not enough for your eyes: the switch has to cut the laser's own power as well, whatever this chip does.	To je jen pro pohodlí a vašim očím to nestačí: spínač musí přerušit i napájení samotného laseru, ať tento čip dělá cokoli.
+Several switches, of a lid and a door, go one after the other on the same wire.	Několik spínačů, víka a dvířek, jde za sebou na stejný vodič.
+Without a lid, whoever is in the room needs goggles made for 10,600 nm, which is what a CO₂ laser has.	Bez víka potřebuje každý v místnosti brýle určené pro 10 600 nm, což je vlnová délka laseru CO₂.
+Without a lid, whoever is in the room needs goggles made for the wavelength on its label.	Bez víka potřebuje každý v místnosti brýle určené pro vlnovou délku na jeho štítku.
+Does something say that it is cooled, a flow switch or the chiller?	Říká něco, že je chlazený, průtokový spínač nebo chladič?
+It has to: a tube without cooling cracks within a minute.	Musí to být: trubice bez chlazení do minuty praskne.
+One with only a fan of its own has nothing like that.	Ten, který má jen vlastní ventilátor, nic takového nemá.
+Its middle	Jeho střed
+Fastest it turns, in turns a minute	Nejvyšší otáčky, za minutu
+The needle	Jehla
+Does a motor turn it?	Otáčí jí motor?
+It is wired to where a printer has its extruder.	Je zapojený tam, kde má tiskárna extruder.
+Without one, parts have to lie as they are to be on the board.	Bez něj musí součástky ležet tak, jak mají být na desce.
+How far it turns in one turn of its motor, in degrees	O kolik se otočí na jednu otáčku motoru, ve stupních
+360 if it sits on the motor's own shaft.	360, pokud je přímo na hřídeli motoru.
+Can this board switch its vacuum?	Umí tato deska spínat podtlak?
+No, it is always on	Ne, je pořád zapnutý
+No pin of this board is left for it	Na to už na této desce nezbývá žádný pin
+A pump or a valve on {1}, through a transistor.	Čerpadlo nebo ventil na {1}, přes tranzistor.
+A pump or a valve that is on while a part hangs on the needle.	Čerpadlo nebo ventil, který je zapnutý, dokud na jehle visí součástka.
+Without one the paste has to hold a part better than the needle does.	Bez něj musí pasta držet součástku lépe než jehla.
+Temperature sensor	Senzor teploty
+The part's name, from its manual or maker.	Název součástky z návodu nebo od výrobce.
+A wrong one reads wrong temperatures.	Nesprávný čte nesprávné teploty.
+Hottest {1} may get, in °C	Nejvyšší teplota ({1}), v °C
+What its maker allows.	Co dovoluje výrobce.
+How it is kept at a temperature	Jak se udržuje teplota
+With PID numbers	Hodnotami PID
+Only switched on and off	Jen zapínáním a vypínáním
+The numbers are in its old firmware: M503 shows them after M301.	Hodnoty jsou v jejím starém firmwaru: M503 je ukáže za M301.
+Without them, choose on and off: the temperature then goes up and down by a few degrees.	Bez nich zvolte zapínání a vypínání: teplota pak kolísá o pár stupňů.
+The numbers are in its old firmware: M503 shows them after M304.	Hodnoty jsou v jejím starém firmwaru: M503 je ukáže za M304.
+Width of the nozzle, in mm	Průměr trysky, v mm
+Filament from the extruder's wheels to the tip of the nozzle, in mm	Filament od koleček extruderu ke špičce trysky, v mm
+The length of the tube and the hot end.	Délka hadičky a hotendu.
+It is pushed in and pulled out by that much.	O tolik se zasune a vytáhne.
+The filament	Filament
+What feels whether there is any	Co cítí, zda tam nějaký je
+A wheel it turns	Kolečko, kterým otáčí
+With either, a print waits for another roll when the filament runs out.	S obojím tisk počká na další cívku, když filament dojde.
+A wheel also notices when it hangs on its roll or the nozzle is blocked.	Kolečko si také všimne, když se filament zasekne na cívce nebo je tryska ucpaná.
+With nothing, the print waits when the roll is empty by the count.	Bez ničeho tisk počká, až bude cívka podle výpočtu prázdná.
+After how much filament without a turn of the wheel something is wrong, in mm	Po kolika filamentu bez otočení kolečka je něco špatně, v mm
+Klipper's 7 does for most wheels.	Hodnota 7 z Klipperu stačí většině koleček.
+More if prints stop for no reason.	Víc, pokud se tisky zastavují bez důvodu.
+Is it heated?	Vyhřívá se?
+The belt's heater	Topení pásu
+how far each motor moves it	o kolik jím každý motor pohne
+where its switches are	kde jsou její spínače
+how its heaters are best driven	jak se její topení nejlépe řídí
+how much filament goes in	kolik filamentu vejde
+how far that is from the nozzle	jak daleko je to od trysky
+Choose…	Vyberte…
+What it has	Co má
+All settings, or a printer.cfg	Všechna nastavení, nebo printer.cfg
+If this machine ran Klipper, paste its whole printer.cfg here, and behind it the files that it includes: what matters is taken out of them, macros too.	Pokud na tomto stroji běžel Klipper, vložte sem celý jeho printer.cfg a za něj soubory, které vkládá: vezme se z nich, co je důležité, i makra.
+Your machine	Váš stroj
+One of them works at a time, by what a file is for.	Pracuje vždy jen jeden, podle toho, k čemu soubor je.
+It has none of these, by its settings: files for it move, switch and heat what there is.	Podle nastavení nemá nic z toho: soubory pro něj pohybují, spínají a zahřívají to, co tam je.
+Choose more than one if they are on the same machine.	Vyberte jich víc, pokud jsou na stejném stroji.
+Still needed: {1}	Ještě je potřeba: {1}
+Nobody has written these down for exactly this printer, or it depends on yours.	Přesně pro tuto tiskárnu to nikdo nezapsal, nebo to závisí na té vaší.
+A wrong value can damage it, so nothing is guessed.	Špatná hodnota ji může poškodit, takže se nic nehádá.
+Look in its manual, ask its maker, or measure.	Podívejte se do návodu, zeptejte se výrobce nebo to změřte.
+It is set up with what you say here.	Nastaví se podle toho, co tu řeknete.
+That is all of it	To je všechno
+Measured with the printer	Změřeno tiskárnou
+Next, the app has the printer make small moves and tells you what to measure: {1}.	Dál aplikace nechá tiskárnu udělat malé pohyby a řekne vám, co změřit: {1}.
+Say what you know already.	Řekněte, co už víte.
+What you leave empty is measured.	Co necháte prázdné, to se změří.
+Said, and not measured	Řečeno, ne změřeno
+I know some of it already	Něco z toho už vím
+{1} have no switch	{1} nemají spínač
+This printer notices when it hits the end.	Tato tiskárna pozná, když narazí na konec.
+That is not supported yet: fit a switch there.	To zatím není podporováno: namontujte tam spínač.
+That is not supported yet: fit a switch there, or say below that there is none, and push it to its end by hand each time.	To zatím není podporováno: namontujte tam spínač, nebo níže řekněte, že tam žádný není, a pokaždé ji rukou dotlačte na konec.
+{1} has no switch	{1} nemá spínač
+, or say below that there is none, and push it to its end by hand each time	, nebo níže řekněte, že tam žádný není, a pokaždé ji rukou dotlačte na konec
+What is known	Co je známo
+Change what is different on yours.	Změňte, co je na té vaší jinak.
+its data wire	jeho datový vodič
+What else it has	Co ještě má
+Wire each to this pin of the board, through a transistor or a driver as its own board had.	Každé zapojte k tomuto pinu desky, přes tranzistor nebo ovladač, jako to měla její vlastní deska.
+Lights in a chain and servos take the pin itself.	Světla v řetězu a serva se zapojují přímo na pin.
+A DS18B20 has three wires: ground, 3.3 V and data, with a 4.7 kΩ resistor from data to 3.3 V.	DS18B20 má tři vodiče: zem, 3,3 V a data, s rezistorem 4,7 kΩ mezi daty a 3,3 V.
+Several of them go on the same three.	Několik jich jde na tytéž tři.
+<1>Left out:</1> {1}.	<1>Vynecháno:</1> {1}.
+A DS18B20 has a serial_no like 28-0316a2794f1b, as Linux lists it under /sys/bus/w1/devices.	DS18B20 má serial_no jako 28-0316a2794f1b, jak ho Linux vypisuje v /sys/bus/w1/devices.
+If it is the only one, any does as well.	Pokud je jediný, stačí i any.
+Some of its pins are on a board of the printer's own, and some are not.	Některé jeho piny jsou na vlastní desce tiskárny a některé ne.
+A sensor like that is not supported.	Takový senzor není podporován.
+Lights like these have to be on a mainboard that stays in the printer.	Taková světla musí být na základní desce, která v tiskárně zůstává.
+This board has {1} pins for such things, {2} of which can take a thermistor, and one more for lights in a chain.	Tato deska má na takové věci {1} pinů, {2} z nich zvládnou termistor, a jeden další pro světla v řetězu.
+It can tell two servos where to go.	Dvěma servům umí říct, kam mají jít.
+A laser, a probe and a switch for the filament take some of them.	Laser, sonda a spínač filamentu některé z nich zabírají.
+They are your own.	Jsou vaše vlastní.
+Those are not the settings of a machine: [printer] or its motors are missing.	Toto není nastavení stroje: chybí [printer] nebo jeho motory.
+{1}: that has to be a number from {2} to {3}.	{1}: musí to být číslo od {2} do {3}.
+It needs a name.	Potřebuje název.
+Still missing: {1}; and {2} more.	Ještě chybí: {1}; a {2} dalších.
+Still missing: {1}.	Ještě chybí: {1}.
+A CO₂ tube has to have something that says that it is cooled, such as a flow switch: without water it cracks within a minute.	Trubice CO₂ musí mít něco, co říká, že je chlazená, třeba průtokový spínač: bez vody do minuty praskne.
+The least power has to be less than the most.	Nejnižší výkon musí být menší než nejvyšší.
+The arms have to be longer than it is from the middle to their joints.	Ramena musí být delší než vzdálenost od středu k jejich kloubům.
+{1}'s place is not near either end like that.	Takto není místo osy {1} blízko žádného z konců.
+{1}'s switch is not near either end like that.	Takto není spínač osy {1} blízko žádného z konců.
+Those are {1} bytes of settings, and there is room for {2}.	To je {1} bajtů nastavení a místo je pro {2}.
+Leave out macros that no file calls.	Vynechte makra, která žádný soubor nevolá.
+Up or down	Nahoru nebo dolů
+Forwards or back	Dopředu nebo dozadu
+Left tower	Levá věž
+Right tower	Pravá věž
+Back tower	Zadní věž
+up the frame	nahoru po rámu
+forward, taking away what is on it	dopředu, takže odváží, co na něm leží
+against the clock, seen from above	proti směru hodin, při pohledu shora
+in, towards the nozzle	dovnitř, k trysce
+{1}: switch	{1}: spínač
+Probe	Sonda
+Lid	Víko
+Cooling	Chlazení
+Filament switch	Spínač filamentu
+Filament wheel	Kolečko filamentu
+Press each switch by hand	Stiskněte každý spínač rukou
+Move each motor	Pohněte každým motorem
+Move X, Y and Z	Pohněte X, Y a Z
+It goes to its switches by itself, slowly.	Jede ke svým spínačům sama, pomalu.
+Keep a hand near the switch at the wall.	Mějte ruku u vypínače na zdi.
+It can do so once every motor and every switch is right.	Může to udělat, až bude každý motor a každý spínač v pořádku.
+Let it find its place	Nechat ji najít své místo
+Push it to its place	Dotlačte ji na její místo
+Then it finds the rest.	Zbytek pak najde sama.
+It can do so once every motor is right.	Může to udělat, až bude každý motor v pořádku.
+It knows where it is, and its motors hold it there.	Ví, kde je, a její motory ji tam drží.
+Let go, to push it again	Povolit, abyste ji mohli znovu posunout
+How high the nozzle is	Jak vysoko je tryska
+How far it goes past the bed	Jak daleko přejede za podložku
+How its heaters behave	Jak se chovají její topení
+How filament moves	Jak se pohybuje filament
+Check the sensor's wire	Zkontrolujte vodič senzoru
+Home again	Znovu najít nulu
+Check {1}	Zkontrolujte {1}
+One thing left to do.	Zbývá udělat jednu věc.
+It works	Funguje to
+{1} things left to do.	Zbývá udělat věcí: {1}.
+All of it has been tried.	Všechno bylo vyzkoušeno.
+Later	Později
+One thing	Jedna věc
+Feels something	Něco cítí
+Feels nothing	Nic necítí
+There is filament	Filament tam je
+It turns	Otáčí se
+It has not turned yet	Ještě se neotočilo
+Shut	Zavřené
+Open	Otevřené
+It is cooled	Je chlazený
+Pressed	Stisknutý
+Not pressed	Nestisknutý
+Wrong way round	Obráceně
+Open the lid, and shut it.	Otevřete víko a zavřete ho.
+Switch the cooling off for a moment, and on again.	Na chvíli vypněte chlazení a zase ho zapněte.
+If one of them says the opposite of what is so, wire its switch the other way: it has to be closed while all is well.	Pokud některý říká opak toho, co je, zapojte jeho spínač obráceně: musí být sepnutý, dokud je vše v pořádku.
+Push the nozzle with something of wood, away from the belt, while it is cold.	Zatlačte na studenou trysku něčím dřevěným, směrem od pásu.
+Hold what the bed is made of under the probe, or push it.	Podržte pod sondou materiál, ze kterého je podložka, nebo na ni zatlačte.
+The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.	BLTouch nelze vyzkoušet rukou: sledujte, jak se jeho kolík vysune, když hledá své místo.
+Push a piece of filament into its switch, and pull it out again.	Zasuňte kousek filamentu do jeho spínače a zase ho vytáhněte.
+Push some filament through its wheel by hand.	Protáhněte rukou trochu filamentu jeho kolečkem.
+Put filament in until the wheels hold it.	Zasouvejte filament, dokud ho kolečka neudrží.
+Push all three carriages up by hand, to about 5 cm under their switches.	Vytlačte rukou všechny tři vozíky nahoru, asi 5 cm pod jejich spínače.
+Turn the screw by hand until the nozzle is at least 5 cm above the bed, and at least 5 cm from the top.	Otáčejte rukou šroubem, dokud není tryska nejméně 5 cm nad podložkou a nejméně 5 cm od vrcholu.
+Turn the screw by hand until the nozzle is a few centimetres above the bed.	Otáčejte rukou šroubem, dokud není tryska pár centimetrů nad podložkou.
+It moves a little first, to see which way.	Nejdřív se trochu pohne, aby zjistila kterým směrem.
+Push it 2 cm away if it stands right at one of its ends.	Pokud stojí přímo na jednom z konců, odsuňte ji o 2 cm.
+Push it to its middle by hand.	Posuňte ji rukou do středu.
+It holds it.	Drží ho.
+Turn a little	Trochu otočit
+It is there.	Je tam.
+It turns…	Otáčí se…
+Did the filament move, by about 5 mm or more?	Pohnul se filament, asi o 5 mm nebo víc?
+Did the left carriage move, by about 5 mm or more?	Pohnul se levý vozík, asi o 5 mm nebo víc?
+Did {1} move, by about 5 mm or more?	Pohnulo se to, asi o 5 mm nebo víc: {1}?
+the left carriage	levý vozík
+Less, or not at all	Méně, nebo vůbec
+Only a little	Jen trochu
+It does not move	Nepohybuje se
+Towards its switch	Ke svému spínači
+Away from it	Od něj pryč
+In, towards the nozzle	Dovnitř, k trysce
+Out	Ven
+To the back, or the bed to the front	Dozadu, nebo podložka dopředu
+To the right	Doprava
+To the front, or the bed to the back	Dopředu, nebo podložka dozadu
+To the left	Doleva
+Forward	Vpřed
+Up, or the bed down	Nahoru, nebo podložka dolů
+Down, or the bed up	Dolů, nebo podložka nahoru
+Which way did it go, the last time?	Kterým směrem to jelo naposledy?
+Look where the switch is: it is about to go there.	Podívejte se, kde je spínač: teď tam pojede.
+About how far did it go, the last time?	O kolik to naposledy asi jelo?
+Roughly, in mm	Zhruba, v mm
+It goes to its switch, slowly.	Jede ke svému spínači, pomalu.
+Tap Stop if the nozzle touches the bed before that.	Klepněte na Stop, pokud se tryska předtím dotkne podložky.
+Tap Stop if it goes the wrong way.	Klepněte na Stop, pokud jede špatným směrem.
+Now it goes to its switch, slowly, and stops there.	Teď jede pomalu ke svému spínači a tam se zastaví.
+From there the whole way back is free.	Odtamtud je celá cesta zpět volná.
+Go to its switch	Jet ke spínači
+It goes the other way	Jede opačným směrem
+Mark the filament about 12 cm above where it goes in, and measure how far that is.	Označte filament asi 12 cm nad místem, kde vchází, a změřte, jak daleko to je.
+It goes in by about {1} mm.	Vejde asi {1} mm.
+Measure from something that stays where it is to the left carriage, as exactly as you can.	Měřte od něčeho, co zůstává na místě, k levému vozíku, co nejpřesněji.
+It goes about {1} mm away from its switch.	Odjede asi {1} mm od svého spínače.
+It goes about {1} mm up, or the bed down.	Vyjede asi {1} mm nahoru, nebo podložka dolů.
+It goes about {1} mm {2}.	Pojede asi {1} mm: {2}.
+It goes about {1} mm back.	Vrátí se asi o {1} mm.
+Measure from something that stays where it is to the head, or the bed if that moves, as exactly as you can.	Měřte od něčeho, co zůstává na místě, k hlavě, nebo k podložce, pokud se pohybuje ta, co nejpřesněji.
+Measure from something that stays where it is to what moves, as exactly as you can.	Měřte od něčeho, co zůstává na místě, k tomu, co se pohybuje, co nejpřesněji.
+the head, or the bed if that moves	hlava, nebo podložka, pokud se pohybuje ta
+away from its switch	od svého spínače
+How far it is now, in mm	Jak daleko je to teď, v mm
+Move it	Pohnout
+It moves…	Pohybuje se…
+Measure to the mark again.	Změřte to znovu ke značce.
+Measure from the same place again.	Změřte to znovu ze stejného místa.
+to the mark	ke značce
+from the same place	ze stejného místa
+That is it	To je ono
+It goes {1} mm in one turn, which is what {2} makes.	Na jednu otáčku je to {1} mm, což odpovídá {2}.
+That is close to {1} mm, which is what {2} makes.	To je blízko {1} mm, což odpovídá {2}.
+Is that what it has?	Má to tam?
+It goes {1} mm in one turn.	Na jednu otáčku je to {1} mm.
+, which is what {1} makes	, což odpovídá {1}
+Yes, {1} mm	Ano, {1} mm
+No, {1} mm	Ne, {1} mm
+Measure again	Změřit znovu
+Once the left one is measured	Až bude změřený levý
+Once X is measured	Až bude změřená osa X
+Nobody knows how far it goes	Nikdo neví, o kolik se pohne
+10 mm	10 mm
+How far it moved, mm	O kolik se to pohnulo, mm
+How far did it move?	O kolik se to pohnulo?
+Did it go {1} {2}?	Jelo to {1} {2}?
+Measured	Změřeno
+Should go {1} {2}	Má jet {1} {2}
+The other way	Na druhou stranu
+Another distance	Jiná vzdálenost
+If it goes another distance, its settings say something else than what is there.	Pokud ujede jinou vzdálenost, její nastavení říká něco jiného, než co tam je.
+If not, one of the motors that it goes by turns the wrong way round, or goes another distance.	Pokud ne, jeden z motorů, podle kterých se řídí, se otáčí obráceně nebo ujede jinou vzdálenost.
+Change that motor's dir_pin or rotation_distance in its settings.	Změňte v nastavení dir_pin nebo rotation_distance toho motoru.
+Have a ruler at hand.	Mějte po ruce pravítko.
+Each that has a switch goes there first, slowly, and is measured on its way back: the whole axis is free then.	Každá osa, která má spínač, k němu nejdřív pomalu dojede a měří se cestou zpět: pak je celá osa volná.
+Take the filament out.	Vyjměte filament.
+Push the head to about half way up by hand first.	Nejdřív posuňte hlavu rukou zhruba do poloviny výšky.
+Push the head to about half way up by hand first, and take the filament out.	Nejdřív posuňte hlavu rukou zhruba do poloviny výšky a vyjměte filament.
+Push the head to the middle of the frame by hand first.	Nejdřív posuňte hlavu rukou do středu rámu.
+Push the head to the middle of the frame by hand first, and take the filament out.	Nejdřív posuňte hlavu rukou do středu rámu a vyjměte filament.
+Push the head to the middle by hand first.	Nejdřív posuňte hlavu rukou do středu.
+Push the head to the middle by hand first, and take the filament out.	Nejdřív posuňte hlavu rukou do středu a vyjměte filament.
+Push the head to about half way up	Posuňte hlavu zhruba do poloviny výšky
+Push the head to the middle of the frame	Posuňte hlavu do středu rámu
+Push the head to the middle	Posuňte hlavu do středu
+, and take the filament out	, a vyjměte filament
+Lay a sheet of paper on the belt, and bring the nozzle down until the paper just drags.	Položte na pás list papíru a spouštějte trysku, dokud se o ni papír lehce nezadrhává.
+It thinks that it is {1} mm away.	Myslí si, že je {1} mm daleko.
+It may be wrong by a lot: look, and go down in small steps	Může se hodně mýlit: dívejte se a sjíždějte po malých krocích
+It thinks that it is {1} mm away	Myslí si, že je {1} mm daleko
+It thinks that it is {1} mm up.	Myslí si, že je {1} mm vysoko.
+It thinks that it is {1} mm up	Myslí si, že je {1} mm vysoko
+Lay a sheet of paper on the bed, and bring the nozzle down until the paper just drags.	Položte na podložku list papíru a spouštějte trysku, dokud se o ni papír lehce nezadrhává.
+Nozzle over the belt	Tryska nad pásem
+Set it with a sheet of paper, with the nozzle clean	Nastavte ji listem papíru, s čistou tryskou
+First let it find its place	Nejdřív ji nechte najít své místo
+Nozzle over the bed	Tryska nad podložkou
+Measured.	Změřeno.
+It rests where you pushed it.	Stojí tam, kam jste ji dotlačili.
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, left to right.	Měřte od špičky trysky k hraně podložky (<1>{1}</1>), zleva doprava.
+The nozzle is beside the bed	Tryska je vedle podložky
+It is over the bed	Je nad podložkou
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, front to back.	Měřte od špičky trysky k hraně podložky (<1>{1}</1>), zepředu dozadu.
+It rests next to its switches.	Stojí vedle svých spínačů.
+, left to right	, zleva doprava
+, front to back	, zepředu dozadu
+How far apart they are, in mm	Jak daleko jsou od sebe, v mm
+Found out.	Zjištěno.
+The {1} is at <1>{2} °C</1>.	{1}: teď <1>{2} °C</1>.
+It is heated and left to cool a few times.	Několikrát se zahřeje a nechá vychladnout.
+That takes ten minutes or more.	Trvá to deset minut nebo déle.
+Stay near it.	Zůstaňte poblízku.
+That takes about five minutes.	Trvá to asi pět minut.
+ten minutes or more	deset minut nebo déle
+about five minutes	asi pět minut
+The printer heats the {1} a few times and finds out how to keep it at a temperature.	Tiskárna několikrát zahřeje ({1}) a zjistí, jak držet teplotu.
+Nothing may touch it.	Nic se toho nesmí dotýkat.
+Find out	Zjistit
+Leave it: only on and off	Nechat to tak: jen zapnuto a vypnuto
+Only switched on and off, it goes up and down by a few degrees.	Při pouhém zapínání a vypínání kolísá o pár stupňů.
+At how many °C do you mostly {1}?	Na kolik °C většinou ({1})?
+The nozzle has to be hot for this.	Tryska na to musí být horká.
+Have filament at hand.	Mějte po ruce filament.
+Heat the nozzle	Zahřát trysku
+At how many °C is it printed?	Na kolik °C se tiskne?
+The spool says so	Je to na cívce
+The nozzle warms up again, as the printer was changed.	Tryska se znovu zahřívá, protože se tiskárna změnila.
+Do not touch it.	Nedotýkejte se jí.
+The nozzle is at <1>{1} °C</1> and goes to {2} °C.	Tryska má <1>{1} °C</1> a jde na {2} °C.
+Stop, and let it cool	Zastavit a nechat vychladnout
+The nozzle is hot.	Tryska je horká.
+Pull the filament back until the wheels only just hold its end.	Vytahujte filament zpět, dokud kolečka jen tak tak drží jeho konec.
+Then it goes in slowly, until you see it come out of the nozzle.	Pak jde pomalu dovnitř, dokud neuvidíte, že vychází z trysky.
+Push it in	Zatlačit
+It has gone in <1>{1} mm</1>.	Zašel o <1>{1} mm</1>.
+Tap as soon as it comes out of the nozzle.	Klepněte, jakmile vyjde z trysky.
+It comes out	Vychází
+It should have come out long ago.	Už dávno měl vyjít.
+Is the wheel turning, and is the way free?	Otáčí se kolečko a je cesta volná?
+It stopped before it found its switch.	Zastavila se dřív, než našla svůj spínač.
+Did it go the right way, and is the switch's plug where it belongs?	Jela správným směrem a je konektor spínače tam, kam patří?
+Switch it off, and check that motor's wire and its driver	Vypněte ji a zkontrolujte vodič toho motoru a jeho ovladač
+Say about how many millimetres it went	Řekněte, o kolik milimetrů to zhruba bylo
+Say how many millimetres it is now	Řekněte, kolik milimetrů to je teď
+It hardly moved.	Sotva se to pohnulo.
+Try it again	Zkuste to znovu
+That does not go with what you saw before, about {1} mm.	To nesedí s tím, co jste viděli předtím, asi {1} mm.
+Measure again, from the same place	Změřte to znovu, ze stejného místa
+a screw with 8 mm a turn	šroub s 8 mm na otáčku
+a screw with 4 mm a turn	šroub se 4 mm na otáčku
+a screw with 2 mm a turn	šroub se 2 mm na otáčku
+an M8 rod	závitová tyč M8
+an M5 rod	závitová tyč M5
+a belt with 2 mm between its teeth and a wheel with {1}	řemen s 2 mm mezi zuby a kolečko s {1}
+Search {1} printers	Hledat mezi tiskárnami ({1})
+Search printers	Hledat tiskárny
+Saved.	Uloženo.
+Check its motors and switches if you changed them	Zkontrolujte její motory a spínače, pokud jste je změnili
+X is right and {1} is not, so the plugs of those two motors are the wrong way round.	X je v pořádku a {1} ne, takže konektory těch dvou motorů jsou prohozené.
+Switch it off, swap them, and move both again	Vypněte ji, prohoďte je a znovu pohněte oběma
+How many millimetres are they apart?	Kolik milimetrů jsou od sebe?
+Let it find its place first	Nejdřív ji nechte najít své místo
+That has to be from 40 to {1} °C: it goes a little past it, and may get to {2}	Musí to být od 40 do {1} °C: trochu to přejede a může to dojít až na {2}
+That has to be from 170 to {1} °C	Musí to být od 170 do {1} °C
+That was too short.	To bylo příliš málo.
+Pull it back and try again	Vytáhněte ho zpět a zkuste to znovu
+How many millimetres did it move?	O kolik milimetrů se to pohnulo?
+The file is damaged, or is no assembly	Soubor je poškozený nebo to není sestava
+has to be {1} numbers	musí být {1} čísel
+has to be a whole number from 1	musí být celé číslo od 1
+The material “{1}”	Materiál „{1}“
+needs to say what the stock is, and how thick in mm	musí říct, co je polotovar a jak je silný v mm
+needs to say what the sheet is, and how thick in mm	musí říct, co je deska a jak je silná v mm
+{1}, {2} mm	{1}, {2} mm
+{1}: size	{1}: size
+asks for something that keeps its shape at {1} °C and lasts outside, and no filament that is known does	chce něco, co drží tvar při {1} °C a vydrží venku, a to žádný známý filament nesplňuje
+asks for something that keeps its shape at {1} °C, and no filament that is known does	chce něco, co drží tvar při {1} °C, a to žádný známý filament nesplňuje
+and lasts outside	a vydrží venku
+says something that cannot be of how near a colour has to be	říká něco nemožného o tom, jak blízká má barva být
+keeps its shape at {1} °C	drží tvar při {1} °C
+has a colour that is none: {1}	má barvu, která žádnou není: {1}
+has a {1} that is not from {2} to {3}	má toto, což není od {2} do {3}: {1}
+assembly.json cannot be read: {1}	assembly.json nelze přečíst: {1}
+assembly.json does not say which version of the format it is in	assembly.json neříká, v jaké verzi formátu je
+It is in version {1} of the format, which this app does not know	Je ve verzi formátu {1}, kterou tato aplikace nezná
+needs {1}, which is not in the file	potřebuje {1}, který v souboru není
+has a file of a kind that is not known: {1}	má soubor neznámého druhu: {1}
+The part “{1}”	Díl „{1}“
+has too long a name: 40 letters at most, and `name` for more	má příliš dlouhý název: nejvýš 40 písmen, a `name` na víc
+does not say what it is made of	neříká, z čeho je
+{1}: what to do with {2}	{1}: co udělat s {2}
+{1}: count	{1}: count
+{1}: turn	{1}: turn
+There are no parts in it	Nejsou v něm žádné díly
+“{1}”: count	„{1}“: count
+Step {1}{2}: view	Krok {1}{2}: view
+Step {1}{2}	Krok {1}{2}
+adds “{1}”, which is not in the list	přidává „{1}“, který není v seznamu
+{1}: at	{1}: at
+{1}: from	{1}: from
+is used {1} times, and there is one	je použit {1}krát, a je jen jeden
+is used {1} times, and there are {2}	je použit {1}krát, a je jich {2}
+It has no surfaces in it	Nejsou v něm žádné plochy
+There is no model in it	Není v něm žádný model
+There is no assembly in this file	V tomto souboru není žádná sestava
+needs “{1}”, which is not in {2}.	potřebuje „{1}“, který není v {2}.
+In it: {1}	Je v něm: {1}
+In it: nothing with a name	Je v něm: nic, co by mělo název
+nothing with a name	nic, co by mělo název
+There is no printer here	Není tu žádná tiskárna
+On {1} now.	Teď na {1}.
+{1} may ask for it	{1} si o to může říct
+On {1} now	Teď na {1}
+No printer here gets hot enough for it	Žádná zdejší tiskárna se na to dost nezahřeje
+On no printer: one of them will ask you for it	Na žádné tiskárně: jedna z nich si o něj řekne
+On no printer: {1} will ask you for it	Na žádné tiskárně: {1} si o něj řekne
+On no printer: these parts wait until somebody puts it on	Na žádné tiskárně: tyto díly počkají, až ho někdo nasadí
+one of them	jedna z nich
+Another filament for this	Na toto jiný filament
+{1}, any colour	{1}, jakákoli barva
+It {1}	{1}
+For {1}	Pro {1}
+{1}, any colour{2}	{1}, jakákoli barva{2}
+What cuts it	Čím se to řeže
+{1} knows how to mill it	{1} ví, jak to frézovat
+{1} knows how to cut it	{1} ví, jak to řezat
+You are asked which tools {1} has for it, and how fast they go	Budete dotázáni, jaké nástroje na to {1} má a jak rychle jedou
+You are asked how strong and how fast {1} cuts it	Budete dotázáni, jak silně a jak rychle to {1} řeže
+There is no mill here, so these parts are left out	Není tu frézka, takže tyto díly se vynechají
+There is no laser cutter here, so these parts are left out	Není tu laserová řezačka, takže tyto díly se vynechají
+Each one is whole before the next is begun	Každá je celá, než se začne další
+By {1}	Čím: {1}
+Look at the instructions	Podívat se na návod
+Printed	Vytištěno
+Ask for filament that is not on	Říct si o filament, který není nasazený
+Printers that can use it ask you to put it on	Tiskárny, které ho umějí použít, vás požádají, abyste ho nasadili
+Several parts on a bed	Několik dílů na jedné podložce
+Fewer beds to clear.	Méně podložek k uklizení.
+If one goes wrong, all that is on it is made again	Když se jeden nepovede, dělá se znovu vše, co na ní je
+Each part is a print of its own, so that all printers work at once	Každý díl je samostatný tisk, takže všechny tiskárny pracují najednou
+Only printers that have it on make these parts	Tyto díly dělají jen tiskárny, které ho mají nasazený
+Cut and milled	Řezané a frézované
+Cut from sheets	Vyřezané z desek
+Not made here	Nedělá se tady
+To build it: {1}	Ke stavbě: {1}
+No machine here can make this	Žádný zdejší stroj to neumí
+Slicing, and sending it to the machines	Příprava slicerem a odeslání strojům
+No machine here can make any of it	Žádný zdejší stroj z toho neumí udělat nic
+Press Make again to make the rest.	Stiskněte znovu Vyrobit a vyrobí se zbytek.
+Putting it in the queue	Dává se do fronty
+{1} is in the queue	{1} je ve frontě
+{1} is in the queue.	{1} je ve frontě.
+There was no room to keep its instructions here: keep the file	Na návod tu nebylo místo: soubor si ponechte
+{1}: it is too large for every machine here.	{1}: je to příliš velké pro každý zdejší stroj.
+{1}: it is left out.	{1}: vynechá se.
+{1}: no machine here can make it.	{1}: žádný zdejší stroj to neumí.
+it is too large for every machine here	je to příliš velké pro každý zdejší stroj
+it is left out	vynechá se
+no machine here can make it	žádný zdejší stroj to neumí
+the printer $1	tiskárna $1
+Its instructions are not here	Návod k tomu tu není
+Opening the instructions…	Otevírá se návod…
+No device that has them can be reached	Žádné zařízení, které ho má, není dostupné
+The SD card cannot be read	SD kartu nelze přečíst
+not made here	nedělá se tady
+{1} of {2} made, {3} on the way	hotovo {1} z {2}, {3} na cestě
+, {1} on the way	, {1} na cestě
+no. {1}{2} of {3}	č. {1}{2} z {3}
+Find out how the head shakes	Zjistit, jak se hlava chvěje
+Find out how uneven the motors of X and Y are	Zjistit, jak nerovnoměrné jsou motory os X a Y
+It would have gone further than the printer can.	Jelo by to dál, než tiskárna může.
+The printer has to find its place first: press Home.	Tiskárna musí nejdřív najít své místo: stiskněte Výchozí poloha.
+The nozzle is too cold for that.	Tryska je na to příliš studená.
+That is hotter than the printer may get.	To je víc, než na kolik se tiskárna smí zahřát.
+The printer cannot do that now.	To teď tiskárna nemůže.
+The printer cannot read that.	To tiskárna nedokáže přečíst.
+Something in it is wrong.	Něco v tom je špatně.
+The accelerometer says nothing that anything can be made of.	Akcelerometr neříká nic použitelného.
+Look at its plug.	Podívejte se na jeho konektor.
+Run	Spustit
+Less	Méně
+That did not work.	To se nepovedlo.
+A line of G-code	Řádek G-code
+The head is shaken at {1} Hz along {2}.	Hlavou se třese na {1} Hz podél {2}.
+That takes some minutes for each axis, and is loud.	Trvá to několik minut na osu a je to hlučné.
+Send	Odeslat
+It finds out how the head shakes.	Zjišťuje se, jak se hlava chvěje.
+Working on it.	Pracuje se na tom.
+It is printing.	Tiskne.
+What you run comes in between two lines of that.	Co spustíte, přijde mezi dva řádky tohoto tisku.
+The print waits, and goes on from where it was.	Tisk počká a pokračuje tam, kde byl.
+It stays as you leave it: what you heat stays hot, until nobody has used it for a while.	Zůstane to tak, jak to necháte: co zahřejete, zůstane horké, dokud to nějakou dobu nikdo nepoužije.
+The head is shaken at {1} Hz along {2}	Hlavou se třese na {1} Hz podél {2}
+It finds out how the head shakes	Zjišťuje se, jak se hlava chvěje
+The printer is busy with something else.	Tiskárna je zaměstnaná něčím jiným.
+The drawings cannot be made in this browser	V tomto prohlížeči nelze výkresy vytvořit
+Instructions for {1}	Návod pro {1}
+Next	Další
+Made here	Vyrobeno tady
+You need	Potřebujete
+From the shop	Z obchodu
+Not all of it is made yet.	Ještě není všechno hotové.
+Step {1}{2}: {3}	Krok {1}{2}: {3}
+Tap it to put it together.	Klepnutím to složíte.
+Drag to turn it.	Tažením to otočíte.
+This browser cannot draw it.	Tento prohlížeč to neumí vykreslit.
+Normal	Běžné
+Strong	Pevné
+Solid	Plné
+Some of the slicer is missing	Část sliceru chybí
+The slicer does not know this printer.	Slicer tuto tiskárnu nezná.
+Where	Kde
+All of it	Celé
+Parts	Díly
+Brush	Štětec
+Tap a part to give it this one	Klepnutím na díl mu dáte tento
+How wide the brush is	Jak široký je štětec
+Clear	Vymazat
+Stopped.	Zastaveno.
+A belt's layers lie at a slant	Vrstvy na pásu leží šikmo
+This slicer has no such setting	Tento slicer takové nastavení nemá
+Your printer or Cura cannot have it like that	Vaše tiskárna nebo Cura to tak mít nemůže
+Cura has it for all of a print or not at all	Cura to má pro celý tisk, nebo vůbec
+Too thick for your nozzle	Příliš silné pro vaši trysku
+Thinner than your printer can	Tenčí, než vaše tiskárna umí
+{1}, in {2}	{1}, v {2}
+From the files: {1} setting used, {2} left out	Ze souborů: použito {1} nastavení, vynecháno {2}
+From the files: {1} setting used	Ze souborů: použito {1} nastavení
+From the files: {1} settings used, {2} left out	Ze souborů: použito nastavení: {1}, vynecháno {2}
+From the files: {1} settings used	Ze souborů: použito nastavení: {1}
+From the files: no setting used, {1} left out	Ze souborů: žádné nastavení nepoužito, vynecháno {1}
+From the files: no setting used	Ze souborů: žádné nastavení nepoužito
+From the files: no settings used, {1} left out	Ze souborů: žádná nastavení nepoužita, vynecháno {1}
+From the files: no settings used	Ze souborů: žádná nastavení nepoužita
+From the file: {1} setting used, {2} left out	Ze souboru: použito {1} nastavení, vynecháno {2}
+From the file: {1} setting used	Ze souboru: použito {1} nastavení
+From the file: {1} settings used, {2} left out	Ze souboru: použito nastavení: {1}, vynecháno {2}
+From the file: {1} settings used	Ze souboru: použito nastavení: {1}
+From the file: no setting used, {1} left out	Ze souboru: žádné nastavení nepoužito, vynecháno {1}
+From the file: no setting used	Ze souboru: žádné nastavení nepoužito
+From the file: no settings used, {1} left out	Ze souboru: žádná nastavení nepoužita, vynecháno {1}
+From the file: no settings used	Ze souboru: žádná nastavení nepoužita
+, {1} left out	, vynecháno {1}
+All: {1}	Vše: {1}
+{1}, yours {2}	{1}, u vás {2}
+About the part	K dílu
+What counts for everything on the bed is off.	Co platí pro vše na podložce, je vypnuté.
+About the printer and filament	K tiskárně a filamentu
+Made for “{1}”, so they may not suit yours.	Vytvořeno pro „{1}“, takže vaší nemusí vyhovovat.
+They count for whichever printer takes it: {1} or {2}.	Platí pro tu tiskárnu, která to převezme: {1} nebo {2}.
+Made for another printer, so they may not suit yours.	Vytvořeno pro jinou tiskárnu, takže vaší nemusí vyhovovat.
+Cannot be used here	Tady nelze použít
+Start, end and other G-code	G-code na začátku, na konci a jiný
+These are commands for that printer.	Toto jsou příkazy pro onu tiskárnu.
+They can move the head anywhere and get around your printer's limits.	Mohou hlavou pohnout kamkoli a obejít meze vaší tiskárny.
+To print with them, add G-code from the other program.	Chcete-li s nimi tisknout, přidejte G-code z toho druhého programu.
+It is too large to be painted.	Je to příliš velké na malování.
+It has {1} colours: the nearest of {2} are used	Má {1} barev: použijí se nejbližší z {2}
+{1} and {2} more	{1} a {2} dalších
+Eight filaments are the most	Nejvýš osm filamentů
+Only models can be put here: STL, OBJ or 3MF	Sem lze dát jen modely: STL, OBJ nebo 3MF
+Not while it is slicing	Ne, dokud pracuje slicer
+The slicer could not be fetched.	Slicer se nepodařilo získat.
+It has no surfaces in it.	Nejsou v něm žádné plochy.
+{1} is too much for this browser's memory.	{1} je na paměť tohoto prohlížeče příliš.
+{1} could not be opened.	{1} se nepodařilo otevřít.
+Painted supports	Malované podpěry
+Where it is painted	Kde je namalováno
+Painted seams	Malované švy
+Layers of different height	Vrstvy různé výšky
+Pause {1} mm up	Pauza ve výšce {1} mm
+It waits for you	Čeká na vás
+and {1} more	a {1} dalších
+{1} is too big for any printer here.	{1} je příliš velké pro každou zdejší tiskárnu.
+Turn it, or make it smaller under Size.	Otočte to nebo to zmenšete pod Velikost.
+{1} is too big for {2}.	{1} je příliš velké pro {2}.
+any printer here	každou zdejší tiskárnu
+{1} is over the edge of the bed.	{1} přečnívá přes hranu podložky.
+Move it further in.	Posuňte to víc dovnitř.
+{1} with its brim or raft would be over the edge of the bed.	{1} by s okrajem nebo raftem přečníval přes hranu podložky.
+with its brim or raft would be	by s okrajem nebo raftem
+Between two filaments the printer cleans its nozzle on a small tower, and beside this there is no room for it.	Mezi dvěma filamenty čistí tiskárna trysku o malou věž a vedle tohoto na ni není místo.
+Make it smaller, or print it in one colour.	Zmenšete to, nebo to vytiskněte jednou barvou.
+Moved a little: a tower that cleans the nozzle goes beside it	Trochu posunuto: vedle přijde věž, která čistí trysku
+has no room for so many filaments	nemá místo na tolik filamentů
+has room for {1} filaments	má místo na {1} filamentů
+does not get hot enough for {1}	se dost nezahřeje na {1}
+does no layers this thin	nedělá tak tenké vrstvy
+does no layers this thick	nedělá tak silné vrstvy
+The slicer ran out of memory.	Sliceru došla paměť.
+Try fewer or simpler models.	Zkuste méně modelů nebo jednodušší.
+Layer {1}{2} of {3}, {4} mm	Vrstva {1}{2} z {3}, {4} mm
+Pause after layer {1}	Pauza po vrstvě {1}
+Add a pause	Přidat pauzu
+Bed {1}{2}, after layer {3}, {4} mm up, {5} in	Podložka {1}{2}, po vrstvě {3}, ve výšce {4} mm, {5} od začátku
+after layer {1}, {2} mm up, {3} in	po vrstvě {1}, ve výšce {2} mm, {3} od začátku
+Bed {1}{2},	Podložka {1}{2},
+What to do then: put in a magnet	Co pak udělat: vložit magnet
+What to do {1}	Co udělat {1}
+Pause {1}	Pauza {1}
+Do not pause there	Tady pauzu ne
+If nobody comes within 10 minutes, the nozzle goes off, and the bed of {1} with it.	Pokud do 10 minut nikdo nepřijde, tryska se vypne a s ní i podložka ({1}).
+A part can come loose from a cold bed.	Ze studené podložky se díl může uvolnit.
+To keep it warm, set “Bed while a print waits” in the printer's menu.	Aby zůstala teplá, nastavte v nabídce tiskárny „Podložka, když tisk čeká“.
+If nobody comes within 10 minutes, the nozzle goes off, and the bed with it.	Pokud do 10 minut nikdo nepřijde, tryska se vypne a s ní i podložka.
+A pause above the last layer is left out.	Pauza nad poslední vrstvou se vynechá.
+Slide on the left to another layer.	Posuňte vlevo na jinou vrstvu.
+Bed {1}{2} of {3}	Podložka {1}{2} z {3}
+{1} models on {2} beds	Modelů: {1}, podložek: {2}
+on {1} beds	podložek: {1}
+Colours	Barvy
+Several	Více
+Layers	Vrstvy
+Finest, and slowest	Nejjemnější a nejpomalejší
+Strength	Pevnost
+{1}% infill	Výplň {1} %
+Supports	Podpěry
+None	Žádné
+Where it hangs	Kde to převisá
+Only where painted	Jen kde je namalováno
+The striped sides would be printed on air.	Pruhované strany by se tiskly do vzduchu.
+Turn it, or add supports.	Otočte to nebo přidejte podpěry.
+First free	První volná
+More settings, {1} changed	Další nastavení, změněno {1}
+More settings	Další nastavení
+Tidy up	Uspořádat
+Side by side	Vedle sebe
+The printer stops for each change, and asks for the next	Tiskárna se při každé výměně zastaví a řekne si o další
+{1} · {2} layer	{1} · {2} vrstva
+{1} · {2} layers	{1} · vrstev: {2}
+{1} g of {2}	{1} g materiálu {2}
+On {1} or {2}, whichever is free first	Na {1} nebo {2}, podle toho, která bude dřív volná
+On {1}	Na {1}
+You change the filament once: it stops and asks	Filament vyměníte jednou: zastaví se a řekne si
+You change the filament {1} times: it stops and asks	Filament vyměníte {1}krát: zastaví se a řekne si
+Not on {1}: it {2}	Ne na {1}: {2}
+{1} lies on another side than in its file, so the layers and pauses that it has there are left out.	{1} leží na jiné straně než ve svém souboru, takže vrstvy a pauzy, které tam má, se vynechají.
+Getting the slicer	Získává se slicer
+It comes from your printer.	Přichází z vaší tiskárny.
+Your browser keeps it, so next time it is quicker.	Váš prohlížeč si ho uloží, takže příště to bude rychlejší.
+No slicer	Žádný slicer
+Slicing	Připravuje se
+Sending it to the printer	Odesílá se do tiskárny
+Opening it	Otevírá se
+Do these belong together?	Patří tyto k sobě?
+In their files they fit into each other.	Ve svých souborech do sebe zapadají.
+Add a model	Přidat model
+Slice	Připravit
+Bed {1}{2}	Podložka {1}{2}
+None of the printers here says what it is, so there is nothing to slice for.	Žádná ze zdejších tiskáren neříká, co je zač, takže není pro co připravovat.
+G-code from a slicer still works.	G-code ze sliceru přesto funguje.
+Slicing for {1}	Příprava pro {1}
+Everything that is sliced for it starts from here: Cura's own settings for any printer with a {1} mm nozzle, and your changes.	Vše, co se pro ni připraví, vychází odtud: z vlastních nastavení Cury pro libovolnou tiskárnu s tryskou {1} mm a z vašich změn.
+Everything that is sliced for it starts from here: Cura's own settings for the {1} with a {2} mm nozzle, and your changes.	Vše, co se pro ni připraví, vychází odtud: z vlastních nastavení Cury pro {1} s tryskou {2} mm a z vašich změn.
+Your changes	Vaše změny
+Change a setting	Změnit nastavení
+What is in the queue already stays as it was sliced	Co už je ve frontě, zůstane, jak bylo připraveno
+Fetching the slicer…	Získává se slicer…
+It is too much for this browser's memory.	Je to na paměť tohoto prohlížeče příliš.
+It is not said what printer this is	Není řečeno, jaká tiskárna to je
+Try fewer parts, or simpler ones.	Zkuste méně dílů nebo jednodušší.
+Cura has nothing like it	Cura nic takového nemá
+First layer	První vrstva
+Vase: one wall that winds up	Váza: jedna stěna, která se vine nahoru
+Walls	Stěny
+Layers on top	Vrstvy nahoře
+Infill	Výplň
+Infill pattern	Vzor výplně
+Infill pattern: {1}	Vzor výplně: {1}
+Infill direction	Směr výplně
+Infill in every few layers only	Výplň jen jednou za několik vrstev
+Layers at the bottom	Vrstvy dole
+Support shape	Tvar podpěr
+Where supports stand	Kde podpěry stojí
+Supports from	Podpěry od
+Gap above supports	Mezera nad podpěrami
+Roof on supports	Střecha na podpěrách
+Holding on to the bed	Přilnavost k podložce
+Seam	Šev
+Ironing	Žehlení
+Fuzzy skin	Drsný povrch
+Order of walls	Pořadí stěn
+Pattern on top	Vzor nahoře
+One thing after the other	Jedno po druhém
+Everything on the bed is printed together here	Tady se vše na podložce tiskne společně
+Nozzle, first layer	Tryska, první vrstva
+Fan, at most	Ventilátor, nejvýš
+Fan from layer	Ventilátor od vrstvy
+Flow	Průtok
+Retraction	Retrakce
+Retraction speed	Rychlost retrakce
+Bed, first layer	Podložka, první vrstva
+Speed of outer walls	Rychlost vnějších stěn
+Speed of inner walls	Rychlost vnitřních stěn
+Speed of infill	Rychlost výplně
+Speed of the top	Rychlost nahoře
+Speed of supports	Rychlost podpěr
+Speed of the first layer	Rychlost první vrstvy
+Speed of travel	Rychlost přejezdů
+Acceleration	Zrychlení
+Acceleration of outer walls	Zrychlení vnějších stěn
+Acceleration of inner walls	Zrychlení vnitřních stěn
+Acceleration of travel	Zrychlení přejezdů
+Width of lines	Šířka čar
+Lift when it travels	Zdvih při přejezdech
+Outside wider by	Vnější obrys širší o
+Holes wider by	Otvory širší o
+First layer wider by	První vrstva širší o
+Worked out from other settings of that printer	Spočítáno z jiných nastavení oné tiskárny
+No match is known in Cura	V Cuře není známa žádná obdoba
+The file is damaged.	Soubor je poškozený.
+The paint is damaged.	Malování je poškozené.
+It holds no model.	Neobsahuje žádný model.
+Blocks that supports are wanted in	Bloky, ve kterých jsou žádoucí podpěry
+Parts that make holes are left out: Cura knows none.	Díly, které dělají otvory, se vynechají: Cura žádné nezná.
+Settings for a block in it that lies in several colours	Nastavení pro blok, který zasahuje do několika barev
+There is no solid in this file.	V tomto souboru není žádné těleso.
+{1} to {2} mm	{1} až {2} mm
+What is painted on it	Co je na něm namalováno
+Not read from files yet	Ze souborů se zatím nečte
+What Cura does to a finished file is not done here	Co Cura dělá s hotovým souborem, se tu nedělá
+The file only names Cura's profile “{1}”, which is different for every printer	Soubor uvádí jen profil Cury „{1}“, který je pro každou tiskárnu jiný
+End mill	Válcová fréza
+Ball nose	Kulová fréza
+V-bit, {1}°	V-fréza, {1}°
+Angle, °	Úhel, °
+Cutting length, mm	Délka břitu, mm
+Depth of a pass, mm	Hloubka jednoho průchodu, mm
+Feed, mm/min	Posuv, mm/min
+Plunge, mm/min	Zanoření, mm/min
+Turns a minute	Otáčky za minutu
+Lines apart, % of its width	Rozteč drah, % šířky
+Finishing lines apart, %	Rozteč dokončovacích drah, %
+Below the stock, mm	Pod polotovar, mm
+Travels above it, mm	Výška přejezdů nad ním, mm
+Bridges: height, mm	Můstky: výška, mm
+Bridges: width, mm	Můstky: šířka, mm
+Bridges: how far apart, mm	Můstky: jak daleko od sebe, mm
+There has to be a tool.	Musí tu být nějaký nástroj.
+{1}: “{2}” is from {3} to {4}.	{1}: „{2}“ je od {3} do {4}.
+“{1}” is from {2} to {3}.	„{1}“ je od {2} do {3}.
+A V-bit alone only cuts lines: add an end mill.	Samotná V-fréza řeže jen čáry: přidejte válcovou frézu.
+Add a tool	Přidat nástroj
+A large end mill clears, a smaller one goes where that does not fit, and a ball nose makes what is curved smooth.	Velká válcová fréza vybírá, menší jde tam, kam se ta velká nevejde, a kulová fréza vyhladí, co je zaoblené.
+Cutting length is from the tip to where it gets wider or stops cutting.	Délka břitu je od špičky tam, kde se rozšiřuje nebo přestává řezat.
+Fewer settings	Méně nastavení
+What kind of tool	Jaký druh nástroje
+Without this tool	Bez tohoto nástroje
+Parts hang on bridges until you cut them off.	Díly visí na můstcích, dokud je neodříznete.
+Without them (a height of 0) they come loose, so they have to be stuck down.	Bez nich (výška 0) se uvolní, takže musí být přilepené.
+How deep and how fast is up to your tool, your stock and how stiff your machine is, so it is left to you.	Jak hluboko a jak rychle, záleží na vašem nástroji, polotovaru a tuhosti stroje, takže je to na vás.
+Whoever makes the tool has a table to begin with.	Výrobce nástroje má tabulku pro začátek.
+It is remembered for the next time.	Zapamatuje se to na příště.
+Take a longer one, or a stock that is less thick.	Vezměte delší, nebo tenčí polotovar.
+{1} would go {2} mm deep, and cuts only {3} mm.	{1} by šla {2} mm hluboko a řeže jen {3} mm.
+Some of it hangs over: what is below that no tool gets to from above, and it stays.	Část převisá: na to, co je pod tím, se žádný nástroj shora nedostane a zůstane to.
+Another side up may be better.	Možná bude lepší jiná strana nahoru.
+In red is what these tools do not get to, {1} mm² of it: corners that are tighter than the tools are round.	Červeně je to, kam se tyto nástroje nedostanou, {1} mm²: rohy, které jsou těsnější než zaoblení nástrojů.
+A narrower tool gets further.	Užší nástroj se dostane dál.
+A mill takes models (STL, OBJ) and drawings (SVG, DXF)	Frézka bere modely (STL, OBJ) a výkresy (SVG, DXF)
+There is no mill here	Není tu žádná frézka
+Mill {1}	Frézovat {1}
+Cut out	Vyříznout
+Pocket	Kapsa
+Line	Čára
+{1} of text is left out: turn text into lines in the program that you draw with.	Vynechán {1} text: převeďte text na čáry v programu, ve kterém kreslíte.
+{1} of text are left out: turn text into lines in the program that you draw with.	Vynechané texty: {1}. Převeďte text na čáry v programu, ve kterém kreslíte.
+{1} in it is left out.	Vynechá se: {1}.
+{1} in it are left out.	Vynechají se: {1}.
+{1} in it that this cannot read is left out.	Nelze přečíst, vynechá se: {1}.
+{1} in it that this cannot read are left out.	Nelze přečíst, vynechají se: {1}.
+The drawing does not say in which unit it is.	Výkres neříká, v jakých jednotkách je.
+Millimetres are assumed: look at its size.	Předpokládají se milimetry: podívejte se na jeho velikost.
+What comes out, seen from above	Co z toho vzejde, při pohledu shora
+What comes out, seen from above.	Co z toho vzejde, při pohledu shora.
+{1}, {2} mm, the first of {3}.	{1}, {2} mm, první z {3}.
+About {1}	Asi {1}
+The stock is at least {1} × {2} mm	Polotovar má nejméně {1} × {2} mm
+Zero is at its front left corner, on top.	Nula je v jeho předním levém rohu, nahoře.
+Clamps have to stay out of what you see, and lower than {1} mm above the stock.	Upínky musí zůstat mimo to, co vidíte, a níž než {1} mm nad polotovarem.
+{1}, {2} mm.	{1}, {2} mm.
+, the first of {1}	, první z {1}
+The drawing	Výkres
+What is the stock?	Co je polotovar?
+Working it out…	Počítá se…
+See what comes out	Podívat se, co z toho vzejde
+{1} × {2} × {3} mm	{1} × {2} × {3} mm
+The model, seen from above	Model, při pohledu shora
+On which mill	Na které frézce
+Which way up	Kterou stranou nahoru
+It is cut from above, so what counts has to look up.	Řeže se shora, takže to, na čem záleží, musí být nahoře.
+Tip forward	Překlopit dopředu
+Tip sideways	Překlopit na bok
+Turn round	Otočit
+Layer “{1}”	Vrstva „{1}“
+Areas of this colour	Plochy v této barvě
+Lines of this colour	Čáry v této barvě
+Areas	Plochy
+Lines	Čáry
+What to do with layer {1}	Co udělat s vrstvou {1}
+What to do with {1}	Co udělat s: {1}
+How deep, mm	Jak hluboko, mm
+Stocks	Polotovary
+Another	Jiný
+Birch plywood	Březová překližka
+What it is	Co to je
+Thick, mm	Tloušťka, mm
+Along X, mm	Podél X, mm
+Along Y, mm	Podél Y, mm
+Say how deep that is.	Řekněte, jak je to hluboké.
+There is nothing left to cut.	Už není co řezat.
+Say how thick the stock is.	Řekněte, jak silný je polotovar.
+The stock is less thick than the model is high: {1} mm.	Polotovar je tenčí, než jak vysoký je model: {1} mm.
+{1} goes {2} mm up and down.	{1} jezdí nahoru a dolů o {2} mm.
+Say what the stock is, so that the tools' numbers are found again.	Řekněte, co je polotovar, aby se hodnoty nástrojů znovu našly.
+It needs {1} × {2} mm with room for the tool round it, and there are {3}.	Potřebuje {1} × {2} mm i s místem pro nástroj kolem, a je tu {3}.
+{1}, stock {2}{3}	{1}, polotovar {2}{3}
+The tools' numbers could not be kept for the next time	Hodnoty nástrojů se nepodařilo uložit na příště
+It has something to engrave, which takes a laser	Má něco k vygravírování, a na to je potřeba laser
+It does not say how deep the layer “{1}” is cut	Neříká, jak hluboko se řeže vrstva „{1}“
+It does not say how deep what is {1} is cut	Neříká, jak hluboko se řeže toto: {1}
+the layer “{1}”	vrstva „{1}“
+what is {1}	{1}
+There is nothing to cut in it	Není v tom co řezat
+It is {1} mm high, and the stock only {2} mm thick	Je to vysoké {1} mm a polotovar je silný jen {2} mm
+, stock {1}{2}	, polotovar {1}{2}
+How to mill {1}	Jak frézovat {1}
+{1} has not cut this yet.	{1} to ještě neřezala.
+It is for {1}, which may be curved: a ball nose makes that smooth.	Je to pro {1}, což může být zaoblené: kulová fréza to vyhladí.
+Leave these parts out	Tyto díly vynechat
+It is for {1}.	Je to pro {1}.
+, which may be curved: a ball nose makes that smooth	, což může být zaoblené: kulová fréza to vyhladí
+Begin with the numbers of another stock	Začít s hodnotami jiného polotovaru
+As {1}	Jako {1}
+There is no room for so many tapes on the machine	Na stroji není místo pro tolik pásek
+Width at the tip, mm	Šířka na špičce, mm
+Bare round the copper, mm	Volno kolem mědi, mm
+Lines apart, % of what it cuts	Rozteč drah, % toho, co řeže
+At once, mm	Najednou, mm
+Down, mm/min	Dolů, mm/min
+Length, mm	Délka, mm
+A drill may be off by, mm	O kolik smí být vrták jiný, mm
+Width of the two holes, mm	Průměr obou otvorů, mm
+Into what is below, mm	Do toho, co je pod tím, mm
+Height to go across, mm	Výška přejezdu, mm
+Across, mm/min	Přejezd, mm/min
+The last bit down, mm/min	Poslední kousek dolů, mm/min
+Speeding up, mm/s²	Zrychlení, mm/s²
+On a part before it takes it, ms	Na součástce, než ji vezme, ms
+On the board before it leaves, ms	Na desce, než ji opustí, ms
+Into the paste, mm	Do pasty, mm
+X, mm	X, mm
+Y, mm	Y, mm
+Z, mm	Z, mm
+How thick a part is, mm	Jak silná je součástka, mm
+Top of the part, Z	Horní strana součástky, Z
+To the next, mm	K další, mm
+Lies turned by, °	Leží otočená o, °
+How many are left	Kolik jich zbývá
+On to the nearest hole, mm	K nejbližšímu otvoru, mm
+Top of it, Z	Její horní strana, Z
+Turned by, °	Otočená o, °
+Edge of the board	Okraj desky
+Holes	Otvory
+Leave it out	Vynechat
+Circuit board	Plošný spoj
+Board	Deska
+There is nothing of a circuit board in it	Není v tom nic z plošného spoje
+The file: {1}	Soubor: {1}
+The file	Soubor
+Mill the board	Vyfrézovat desku
+Put its parts on	Osadit její součástky
+A list of parts is for a machine with a needle, and there is none here	Seznam součástek je pro stroj s jehlou, a žádný tu není
+Circuit boards are cut by a mill, and there is none here	Plošné spoje řeže frézka, a žádná tu není
+There is no copper, no edge and no hole in it	Není v tom měď, okraj ani otvor
+The file has two for that: {1}.	Soubor na to má dva: {1}.
+The file has {1} for that: {2}.	Soubor na to má {1}: {2}.
+The file has no marks for that, so these are two of its holes.	Soubor na to nemá značky, takže toto jsou dva z jeho otvorů.
+{1} {2} mm wide	{1} široký {2} mm
+{1} of {2} mm	{1} z {2} mm
+Which copper is cut	Která měď se řeže
+The stock	Polotovar
+It cuts the board out, and mills holes.	Vyřízne desku a frézuje otvory.
+Leave its width empty if there is none.	Pokud žádná není, nechte její šířku prázdnou.
+How deep and how fast is up to your tools and how stiff your machine is, so it is left to you.	Jak hluboko a jak rychle, záleží na vašich nástrojích a tuhosti stroje, takže je to na vás.
+Whoever makes them has a table to begin with.	Jejich výrobce má tabulku pro začátek.
+Glass fibre dust is bad for the lungs: suck it away or keep it wet.	Prach ze skelných vláken škodí plicím: odsávejte ho nebo ho držte mokrý.
+All of this is remembered.	Tohle všechno se zapamatuje.
+What {1} is	Co je {1}
+The front	Přední strana
+The back	Zadní strana
+Both sides	Obě strany
+You see it from the back, as it lies on the machine: the other way round than in the program that it was drawn with.	Vidíte ji zezadu, jak leží na stroji: obráceně než v programu, ve kterém byla nakreslena.
+Fewer along {1}	Méně podél {1}
+More along {1}	Více podél {1}
+How many along {1}	Kolik podél {1}
+What cuts the copper	Čím se řeže měď
+How even is it	Jak je rovná
+How even is it?	Jak je rovná?
+Before it cuts, the tool touches the copper in many places, and follows it from then on.	Než začne řezat, dotkne se nástroj mědi na mnoha místech a dál ji sleduje.
+For that the touch plate's wire goes on the copper and the other one on the tool, and neither spindle nor stock may be connected to anything else.	K tomu se vodič dotykové destičky připojí na měď a druhý na nástroj a ani vřeteno, ani polotovar nesmí být spojené s ničím jiným.
+A cut 0.1 mm deep needs copper that is even to a few hundredths.	Řez hluboký 0,1 mm potřebuje měď rovnou na pár setin.
+Boards are not, unless they are held down flat.	Desky takové nejsou, pokud se nedrží naplocho.
+Even enough	Dost rovná
+Touch it first	Nejdřív se jí dotknout
+Drills	Vrtáky
+The board has {1}.	Deska má {1}.
+A hole that none of these is right for is milled, if the end mill below is narrow enough.	Otvor, na který se žádný z nich nehodí, se vyfrézuje, pokud je válcová fréza níže dost úzká.
+Add a drill	Přidat vrták
+Without this one	Bez tohoto
+Turning it over	Otočení
+Two holes are drilled beside the board.	Vedle desky se vyvrtají dva otvory.
+Once it is turned over the camera looks where they are, and the back is cut where it belongs, however it lies.	Po otočení se kamera podívá, kde jsou, a zadní strana se řeže tam, kam patří, ať leží jakkoli.
+One of the drills has to be that wide, and wide enough to be seen: a millimetre is.	Jeden z vrtáků musí mít tento průměr a být dost široký, aby byl vidět: milimetr stačí.
+Two holes beside the board, right through and into what is under it.	Dva otvory vedle desky, skrz ni a do toho, co je pod ní.
+One of the drills has to be as wide as your pins.	Jeden z vrtáků musí mít průměr vašich kolíků.
+How it finds the board again	Jak znovu najde desku
+The camera finds it	Najde ji kamera
+On pins	Na kolících
+The board hangs on bridges until you break it out.	Deska visí na můstcích, dokud ji nevylomíte.
+With a height of 0 there are none, and it has to be stuck down.	S výškou 0 žádné nejsou a musí být přilepená.
+A V-bit cuts wider the deeper it goes.	V-fréza řeže tím šířeji, čím hlouběji jde.
+The copper of most boards is 0.035 mm thick.	Měď většiny desek je silná 0,035 mm.
+It cuts {1} mm wide, so tracks have to be at least that far apart.	Řeže v šířce {1} mm, takže spoje musí být od sebe nejméně tak daleko.
+“Bare” is how much goes round the copper that stays: 100 takes all of it away.	„Volno“ je, kolik se odstraní kolem mědi, která zůstává: 100 odstraní všechnu.
+An end mill is at least 0.05 mm wide.	Válcová fréza má šířku nejméně 0,05 mm.
+{1} turns {2} times a minute at most.	{1} se otočí nejvýš {2}krát za minutu.
+One of the drills has to be as wide as the two holes.	Jeden z vrtáků musí mít průměr obou otvorů.
+One of the drills has to be as wide as the pins.	Jeden z vrtáků musí mít průměr kolíků.
+Take a longer one.	Vezměte delší.
+The {1} would go {2} mm deep, and is {3} mm long.	{1} by šel {2} mm hluboko a je dlouhý {3} mm.
+It takes {1} × {2} mm, and {3} goes {4} × {5} mm.	Zabere {1} × {2} mm a {3} jezdí {4} × {5} mm.
+In red: copper that should not be joined still is, in 500 places or more.	Červeně: měď, která nemá být spojená a stále je, na 500 místech nebo víc.
+The gaps there are narrower than what the tool cuts.	Mezery tam jsou užší, než co nástroj řeže.
+Take a finer one, go less deep, or draw the tracks further apart.	Vezměte jemnější, jděte méně hluboko, nebo nakreslete spoje dál od sebe.
+In red: copper that should not be joined still is, in one place.	Červeně: měď, která nemá být spojená a stále je, na jednom místě.
+In red: copper that should not be joined still is, in {1} places.	Červeně: měď, která nemá být spojená a stále je, míst: {1}.
+in 500 places or more	na 500 místech nebo víc
+in one place	na jednom místě
+in {1} places	míst: {1}
+Not made: {1}.	Neudělá se: {1}.
+No drill is near enough, and the end mill does not fit.	Žádný vrták není dost blízko a válcová fréza se nevejde.
+Something that is cut out of the board is narrower than the end mill, and stays.	Něco, co se z desky vyřezává, je užší než válcová fréza a zůstane to.
+None of the files says where the board ends, so it is not cut out.	Žádný ze souborů neříká, kde deska končí, takže se nevyřízne.
+Without an end mill it is not cut out.	Bez válcové frézy se nevyřízne.
+Zero is at its front left corner, on the copper.	Nula je v jejím předním levém rohu, na mědi.
+Touch every tool off on the copper: a tenth of a millimetre too low cuts twice as wide.	Každým nástrojem se dotkněte mědi: o desetinu milimetru níž řeže dvakrát tak široko.
+There are {1} boards on it.	Je na něm desek: {1}.
+The back as it comes out	Zadní strana, jak z toho vzejde
+The back, seen from there.	Zadní strana, viděná odtamtud.
+Dark copper stays, light copper is left over, green is laid bare.	Tmavá měď zůstává, světlá měď přebývá, zelená se obnaží.
+The front.	Přední strana.
+The front as it comes out	Přední strana, jak z toho vzejde
+back, seen from there	zadní strana, viděná odtamtud
+Two sides	Dvě strany
+The front goes first.	Přední strana jde první.
+Then the machine waits: turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	Pak stroj čeká: otočte polotovar jako stránku zleva doprava a upevněte ho zhruba tam, kde byl, s přesností na 3 mm.
+Blow the dust out of the two holes at the middle of the front and back edge: the camera looks for them.	Vyfoukněte prach ze dvou otvorů uprostřed přední a zadní hrany: kamera je hledá.
+The zero in X and Y stays.	Nula v X a Y zůstává.
+Touch the tool off again.	Znovu se nástrojem dotkněte.
+Then the machine waits: put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	Pak stroj čeká: do dvou otvorů uprostřed přední a zadní hrany vložte kolíky, otočte polotovar jako stránku zleva doprava a nasuňte ho na ně.
+turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	otočte polotovar jako stránku zleva doprava a upevněte ho zhruba tam, kde byl, s přesností na 3 mm.
+put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	do dvou otvorů uprostřed přední a zadní hrany vložte kolíky, otočte polotovar jako stránku zleva doprava a nasuňte ho na ně.
+Where the needle is now	Kde je jehla teď
+Show every place first	Nejdřív ukázat každé místo
+Boards	Desky
+Everything here is measured from the zero of the jig, that is the plate that boards and tapes are fixed on: the needle on its front left corner, touching it.	Vše se tu měří od nuly přípravku, tedy desky, na které jsou upevněné desky a pásky: jehla na jejím předním levém rohu, dotýká se ho.
+Another board	Další deska
+Tapes	Pásky
+Pieces of tape with the cover off, or parts laid out in a row.	Kusy pásky se sundanou krycí fólií, nebo součástky vyskládané v řadě.
+Add a tape	Přidat pásku
+“Lies turned by” is how it lies compared with how the program that the board was drawn with has it at 0°, against the clock.	„Leží otočená o“ je, jak leží oproti tomu, jak ji má při 0° program, ve kterém byla deska nakreslena, proti směru hodin.
+How it goes	Jak to probíhá
+The vacuum goes on above the tape, and off on the board.	Podtlak se zapne nad páskou a vypne na desce.
+It goes to the corner of each board and to each tape, and waits for you	Jede k rohu každé desky a ke každé pásce a čeká na vás
+Nothing switches the vacuum here, so it is always on: turn it down until the paste holds a part better than the needle does.	Podtlak tu nic nespíná, takže je pořád zapnutý: stáhněte ho tak, aby pasta držela součástku lépe než jehla.
+The needle of this machine does not turn, so each part has to lie as it is on the board.	Jehla tohoto stroje se neotáčí, takže každá součástka musí ležet tak, jak je na desce.
+The same kind can be in several tapes, each turned another way.	Stejný druh může být v několika páskách, každá otočená jinak.
+{1}<1/>{2} has legs or no pads, and is left to you.	{1}<1/>{2} má nožičky nebo nemá plošky a zbývá na vás.
+Front left corner of the board in the file	Přední levý roh desky v souboru
+Seen from the front.	Při pohledu zepředu.
+It is where the edge of the board is drawn.	Je tam, kde je nakreslený okraj desky.
+The list does not say where the board is: look in the program that it was drawn with, or add the file with its edge.	Seznam neříká, kde deska je: podívejte se do programu, ve kterém byla nakreslena, nebo přidejte soubor s jejím okrajem.
+{1}<1/>{2} has legs or no pads, and are left to you.	{1}<1/>{2} má nožičky nebo nemá plošky a zbývají na vás.
+{1}<1/>{2} have legs or no pads, and is left to you.	{1}<1/>{2} mají nožičky nebo nemají plošky a zbývá na vás.
+{1}<1/>{2} have legs or no pads, and are left to you.	{1}<1/>{2} mají nožičky nebo nemají plošky a zbývají na vás.
+{1} has legs or no pads, and is left to you.	{1} má nožičky nebo nemá plošky a zbývá na vás.
+{1} has legs or no pads, and are left to you.	{1} má nožičky nebo nemá plošky a zbývají na vás.
+{1} have legs or no pads, and is left to you.	{1} mají nožičky nebo nemají plošky a zbývá na vás.
+{1} have legs or no pads, and are left to you.	{1} mají nožičky nebo nemají plošky a zbývají na vás.
+Which side is up	Která strana je nahoře
+Front up	Přední nahoře
+Back up	Zadní nahoře
+Programs differ in how they count the angle of what is on the back.	Programy počítají úhel toho, co je vzadu, různě.
+Look at the first part of each kind before the paste is on.	Podívejte se na první součástku každého druhu, než nanesete pastu.
+Marks	Značky
+It finds two round marks or holes on every board, so that has to lie only about where you say, to within 3 mm.	Na každé desce najde dvě kulaté značky nebo otvory, takže stačí, aby ležela zhruba tam, kde říkáte, s přesností na 3 mm.
+Leave them empty to have the boards lie exactly there.	Nechte je prázdné, pokud mají desky ležet přesně tam.
+From the front left corner of the board, as it lies.	Od předního levého rohu desky, jak leží.
+The file has nothing that the camera could look for.	V souboru není nic, co by kamera mohla hledat.
+Board {1}{2}: its front left corner	Deska {1}{2}: její přední levý roh
+Its front left corner	Její přední levý roh
+Board {1}{2}: its	Deska {1}{2}: její
+Its	Její
+Where the next parts are	Kde jsou další součástky
+What is in it	Co v ní je
+The middle of the next part, on top.	Střed další součástky, nahoře.
+The ones after that are	Ty po ní jsou
+The same after half a turn	Totéž po půl otáčce
+{1} ({2} needed)	{1} (potřeba {2})
+({1} needed)	(potřeba {1})
+How wide the tape is	Jak široká je páska
+How wide the tape is, for the camera to look at its holes	Jak široká je páska, aby se kamera mohla podívat na její otvory
+No holes	Bez otvorů
+Where its holes are	Kde jsou její otvory
+Seen along the way to the next part.	Při pohledu směrem k další součástce.
+The hole nearest to the next part is 2 mm further on in a new tape.	U nové pásky je otvor nejblíž další součástce o 2 mm dál.
+Holes on the {1}	Otvory na této straně: {1}
+One for each of {1} kinds	Jedna pro každý z {1} druhů
+Where bad parts are dropped	Kam se pouštějí špatné součástky
+The camera looks at every part from below.	Kamera se na každou součástku dívá zespodu.
+What hangs wrong, or is another size than those before it, is dropped here, from this height.	Co visí špatně nebo má jinou velikost než ty předtím, se pustí tady, z této výšky.
+Without a place it stops and asks you.	Bez takového místa se zastaví a zeptá se vás.
+Say what is in the tape.	Řekněte, co je v pásce.
+There has to be a tape, or parts laid out in a row.	Musí tu být páska, nebo součástky vyskládané v řadě.
+The marks	Značky
+None of the parts can be put on like this.	Takto nelze osadit žádnou ze součástek.
+{1} does not get that far: it goes {2} × {3} mm, and this takes {4} × {5}.	{1} tak daleko nedosáhne: jezdí {2} × {3} mm a toto zabere {4} × {5}.
+Not enough of {1}.	Není dost: {1}.
+{1}: {2} missing	{1}: chybí {2}
+They lie the wrong way round, and the needle does not turn: {1}.	Leží obráceně a jehla se neotáčí: {1}.
+{1} for {2}, which takes a tape that lies turned by {3}°	{1} pro {2}, na což je potřeba páska otočená o {3}°
+° or	° nebo
+In no tape, and left to you: {1}.	V žádné pásce, zbývá na vás: {1}.
+Where parts come from and go to, seen from above	Odkud součástky jsou a kam jdou, při pohledu shora
+The jig from above, with its zero at the front left.	Přípravek shora, s nulou vpředu vlevo.
+In red is what is not put on.	Červeně je to, co se neosadí.
+{1} in about {2}	{1} asi za {2}
+The lowest parts go on first	Nejnižší součástky jdou první
+Zero is where the needle touches the front left corner of the jig.	Nula je tam, kde se jehla dotkne předního levého rohu přípravku.
+Once this is in the queue, the tapes here are counted on by what it takes.	Jakmile je to ve frontě, započítá se zdejším páskám, co to spotřebuje.
+If you give it up half way, put the place of the next part and the number that is left right again.	Pokud to v půlce vzdáte, opravte místo další součástky a počet, který zbývá.
+By sight	Podle kamery
+You can close the app meanwhile.	Aplikaci můžete zatím zavřít.
+The camera beside the needle finds {1}.	Kamera vedle jehly najde {1}.
+The camera beside the needle finds nothing here: there are neither marks nor holes.	Kamera vedle jehly tu nic nenajde: nejsou tu značky ani otvory.
+every board by its marks	každou desku podle jejích značek
+the tapes by their holes	pásky podle jejich otvorů
+nothing here: there are neither marks nor holes	tu nic: nejsou tu značky ani otvory
+The one that looks up sees every part, which is turned and moved until it hangs right.	Ta, která se dívá nahoru, vidí každou součástku, která se otáčí a posouvá, dokud nevisí správně.
+What to do	Co udělat
+The board as it is drawn	Deska, jak je nakreslená
+On which machine	Na kterém stroji
+Copper-clad board, {1} mm, {2} × {3} mm	Deska s mědí, {1} mm, {2} × {3} mm
+Parts on {1}	Součástky na {1}
+What you typed is not kept: {1}	Co jste napsali, se neuloží: {1}
+The tapes and boards are kept	Pásky a desky se uloží
+It is not a ZIP file, or not all of one	Není to soubor ZIP, nebo není celý
+It is damaged	Je to poškozené
+{1} in it is too large	{1} v něm je příliš velký
+{1} is packed in a way that cannot be read here	{1} je zabalený způsobem, který tu nelze přečíst
+It is of an Eagle from before version 6: open it in a newer one and save it	Je z programu Eagle před verzí 6: otevřete to v novějším a uložte
+It is not a board of KiCad	Není to deska z KiCadu
+There is no line in it that says which column is X, Y, the rotation and the name of the part	Není v něm řádek, který by říkal, který sloupec je X, Y, otočení a název součástky
+Cut through	Proříznout
+Mark a line	Vyznačit čáru
+Engrave	Gravírovat
+Times	Průchody
+Lines apart, mm	Rozteč čar, mm
+The power is from 1 to 100%	Výkon je od 1 do 100 %
+The speed is from 0.1 to 1000 mm/s	Rychlost je od 0,1 do 1000 mm/s
+“{1}” is from {2} to {3}	„{1}“ je od {2} do {3}
+A cut is from 0 to 2 mm wide.	Řez je široký 0 až 2 mm.
+Power, %	Výkon, %
+Speed, mm/s	Rychlost, mm/s
+So much goes up in smoke.	Tolik se promění v kouř.
+With it, what is cut out has the size that was drawn, and what plugs together fits.	Díky tomu má vyříznutý kus nakreslenou velikost a co se do sebe zasouvá, to pasuje.
+Cut a square of 50 mm out with 0 here: what it lacks of 50 mm is how wide the cut is.	S hodnotou 0 zde vyřízněte čtverec 50 mm: co mu do 50 mm chybí, je šířka řezu.
+How wide a cut is, mm	Jak široký je řez, mm
+Never cut vinyl or PVC: its fumes are poisonous, and eat the machine.	Nikdy neřežte vinyl ani PVC: jejich výpary jsou jedovaté a rozleptávají stroj.
+Light from a blue diode goes through clear plastic, and burns what is behind it.	Světlo modré diody projde čirým plastem a pálí to, co je za ním.
+Bare metal does not take a CO₂ laser's light, and throws it back.	Holý kov světlo laseru CO₂ nepohltí a odráží ho zpět.
+A laser takes drawings: SVG or DXF	Laser bere výkresy: SVG nebo DXF
+There is no laser here	Není tu žádný laser
+Cut {1}	Řezat {1}
+{1} of text is left out: turn text into paths in the program that you draw with.	Vynechán {1} text: převeďte text na křivky v programu, ve kterém kreslíte.
+{1} of text are left out: turn text into paths in the program that you draw with.	Vynechané texty: {1}. Převeďte text na křivky v programu, ve kterém kreslíte.
+Millimetres are assumed: look at its width.	Předpokládají se milimetry: podívejte se na jeho šířku.
+What is cut and engraved	Co se řeže a gravíruje
+What is the sheet?	Co je to za desku?
+On which laser	Na kterém laseru
+{1} cuts {2} × {3} mm at most.	{1} řeže nejvýš {2} × {3} mm.
+areas in {1}	plochy v barvě {1}
+lines in {1}	čáry v barvě {1}
+{1} round it	{1} dokola
+Sheets	Desky
+Birch plywood, 3 mm	Březová překližka, 3 mm
+What it is, and how thick	Co to je a jak je to silné
+Say what the sheet is, so that these are found again.	Řekněte, co je deska, aby se to znovu našlo.
+It has pockets, which a laser does not cut	Má kapsy, a ty laser neřeže
+{1}, sheet {2}{3}	{1}, deska {2}{3}
+, sheet {1}{2}	, deska {1}{2}
+For {1} and {2} more.	Pro {1} a {2} dalších.
+Not on {1}	Ne na {1}
+Is it like one that it knows?	Je to jako něco, co zná?
+The DXF is damaged	DXF je poškozený
+There is only text in it.	Je v něm jen text.
+Turn text into lines first	Nejdřív převeďte text na čáry
+There is nothing flat in it: only solids, or what this cannot read	Není v něm nic plochého: jen tělesa, nebo to, co tu nelze přečíst
+This DXF is a binary one: save it as text (ASCII)	Tento DXF je binární: uložte ho jako text (ASCII)
+This is not a drawing that can be read	Toto není čitelný výkres
+There is only text or pictures in it.	Je v něm jen text nebo obrázky.
+Turn text into paths first	Nejdřív převeďte text na křivky
+Some of the reader is missing	Část čtečky chybí
+The reader gave up on another file	Čtečka to vzdala u jiného souboru
+The STEP file is damaged, or is none	Soubor STEP je poškozený, nebo to není STEP
+There are no solid parts in it, only lines or nothing at all	Nejsou v něm žádná tělesa, jen čáry nebo vůbec nic
+The STEP file cannot be read	Soubor STEP nelze přečíst
+The bed, in three dimensions	Podložka, trojrozměrně
+Leave this	Odejít odtud
+Beds	Podložky
+Show all of it	Ukázat vše
+Model	Model
+Layer shown	Zobrazená vrstva
+How to print it	Jak to vytisknout
+Search settings	Hledat v nastavení
+Settings from the file	Nastavení ze souboru
+Turn	Otočit
+Size	Velikost
+Lay flat	Položit naplocho
+Copy	Kopírovat
+Reset	Obnovit
+A port of UltiMaker Cura, free software under the AGPL 3 and LGPL 3: github.com/D1plo1d/cura-wasm	Port UltiMaker Cury, svobodný software pod AGPL 3 a LGPL 3: github.com/D1plo1d/cura-wasm
+From the file	Ze souboru
+{1} turns/min	{1} ot/min
+The beam is on	Paprsek svítí
+Put the sheet in, set the zero in the app, and shut the lid.	Vložte desku, v aplikaci nastavte nulu a zavřete víko.
+Then stay with it: what it cuts can catch fire.	Pak buďte u toho: co řeže, může začít hořet.
+Lay in the boards and the tapes, and set the zero in the app, at the corner of the jig.	Vložte desky a pásky a v aplikaci nastavte nulu, v rohu přípravku.
+Clamp the stock, and set the zero in the app, where the file has its own.	Upněte polotovar a v aplikaci nastavte nulu, kde ji má soubor.
+Touch it off in the app, then carry on.	V aplikaci se dotkněte nástrojem, pak pokračujte.
+The beam went off at once, so a short piece may not be cut.	Paprsek hned zhasl, takže krátký kousek možná není prořezaný.
+Shut it to carry on.	Chcete-li pokračovat, zavřete ho.
+{1}.{2} kg	{1},{2} kg
+A board's Klipper does not suit	Klipper desky se nehodí
+Flash the board with a current Klipper, and check its pins.	Nahrajte do desky aktuální Klipper a zkontrolujte její piny.
+nothing evens this motor out	nic tento motor nevyrovná
+It is not cooled: look at the chiller	Není chlazený: podívejte se na chladič
+From this zero it does not fit: set it elsewhere	Od této nuly se to nevejde: nastavte ji jinde
+The Klipper on this board cannot do phase stepping	Klipper na této desce phase stepping neumí
+Phase stepping is {1}	Phase stepping je {1}
+Nozzle {1}: X {2}, Y {3}, Z {4}	Tryska {1}: X {2}, Y {3}, Z {4}
+{1} is {2} mm long	{1} je dlouhý {2} mm
+{1}: {2} turns a minute	{1}: {2} otáček za minutu
+{1} has {2} °C	{1} má {2} °C
+No phase stepping	Bez phase steppingu
+The Klipper on this board cannot do that.	Klipper na této desce to neumí.
+Phase stepping is on	Phase stepping je zapnutý
+X and Y hum less while a print runs.	X a Y při tisku méně bzučí.
+Switch it off	Vypnout
+Measure the motors	Změřit motory
+Phase stepping is off	Phase stepping je vypnutý
+With it X and Y hum less while a print runs.	S ním X a Y při tisku méně bzučí.
+Switch it on	Zapnout
+Nobody has tried it yet	Ještě to nikdo nezkoušel
+Only on a printer that is made up.	Jen na vymyšlené tiskárně.
+Stay beside it.	Buďte u toho.
+With it on, nobody notices if the head runs into something.	Když je zapnutý, nikdo nepozná, že hlava do něčeho narazila.
+Leave it off	Nechat vypnutý
+That takes an accelerometer on the head, an empty bed, and some 6 minutes.	Je k tomu potřeba akcelerometr na hlavě, prázdná podložka a asi 6 minut.
+Begin	Začít
+Until the printer starts again, or for good if you keep it.	Do restartu tiskárny, nebo natrvalo, pokud to ponecháte.
+Keep it	Ponechat
+Not for good	Ne natrvalo
+The motors are measured	Motory jsou změřené
+It goes by that until the printer starts again, or for good if you keep it.	Platí to do restartu tiskárny, nebo natrvalo, pokud to ponecháte.
+Lamp	Lampa
+Backward	Dozadu
+It is set	Je nastavená
+Front side	Přední strana
+Back side	Zadní strana
+It cannot be read	Nelze to přečíst
+{1} is missing	Chybí {1}
+{1} makes no sense	{1} nedává smysl
+A mark is X, Y and how wide	Značka je X, Y a její šířka
+There is no such board	Taková deska tu není
+There is no such tape	Taková páska tu není
+It takes two holes	Jsou potřeba dva otvory
+It is not known	Není to známé
+There is nothing to look at	Není na co se dívat
+The marks of board {1} are not as far apart as in the file: {2} mm off.	Značky desky {1} nejsou od sebe tak daleko jako v souboru: rozdíl {2} mm.
+Is it the right board, and are those its marks?	Je to správná deska a jsou to její značky?
+It does not see mark {1} of board {2}.	Nevidí značku {1} desky {2}.
+Look whether the board lies where it should, and whether the camera is clean.	Podívejte se, zda deska leží, kde má, a zda je kamera čistá.
+It does not see the hole of tape {1} beside part {2}.	Nevidí otvor pásky {1} vedle součástky {2}.
+Look whether the tape lies where it should.	Podívejte se, zda páska leží, kde má.
+The holes are not as far apart as they were drilled: {1} mm off.	Otvory nejsou od sebe tak daleko, jak byly vyvrtány: rozdíl {1} mm.
+Is there something in one of them?	Není v některém z nich něco?
+It does not see hole {1}.	Nevidí otvor {1}.
+Look whether it is free of dust, and whether something light is behind it.	Podívejte se, zda v něm není prach a zda je za ním něco světlého.
+that looks up	která se dívá nahoru
+that looks down	která se dívá dolů
+The camera {1} makes only H.264, and nothing can be looked for in that.	Kamera, {1}, dělá jen H.264, a v tom nelze nic hledat.
+It takes one that makes JPEGs too.	Je potřeba taková, která dělá i JPEG.
+The camera {1} does not answer.	Kamera, {1}, neodpovídá.
+The camera {1} sees nothing of it.	Kamera, {1}, z toho nic nevidí.
+The camera that looks down does not get over a mark: that would be at X{1} Y{2} of the machine.	Kamera, která se dívá dolů, se nedostane nad značku: to by bylo na X{1} Y{2} stroje.
+Tape {1} is empty, as {2} of its parts could not be used.	Páska {1} je prázdná, protože {2} z jejích součástek nešlo použít.
+Fill it up again.	Znovu ji naplňte.
+It goes on with part {1}.	Pokračuje se součástkou {1}.
+{1} parts from tape {2} in a row did not hang on the needle as they should.	Součástek za sebou z pásky {2}, které na jehle nevisely, jak mají: {1}.
+Look at the tape, the needle and its vacuum.	Podívejte se na pásku, jehlu a její podtlak.
+It has lost its place	Ztratil svou polohu
+What hangs on the needle is not as it should be, or nothing does.	To, co visí na jehle, není, jak má být, nebo tam nevisí nic.
+Take it off.	Sundejte to.
+Then the next one of tape {1} is tried.	Pak se zkusí další z pásky {1}.
+It sees no round mark near the middle of the picture.	Nevidí žádnou kulatou značku poblíž středu obrazu.
+It has to be sharp, all of it to be seen, and darker or lighter than what is round it.	Musí být ostrá, celá vidět a tmavší nebo světlejší než její okolí.
+What it sees does not go with the needle as it should.	To, co vidí, se nehýbe s jehlou, jak má.
+Does the mark hang on that, and does the camera look straight up?	Visí značka na ní a dívá se kamera rovně nahoru?
+What it sees does not move as a mark on the jig should.	To, co vidí, se nehýbe, jak má značka na přípravku.
+Does the camera look straight down?	Dívá se kamera rovně dolů?
+The mark is too large for this camera, or the camera is too near.	Značka je na tuto kameru příliš velká, nebo je kamera příliš blízko.
+The camera does not look straight at it: things are not as large one way as the other.	Kamera se na ni nedívá rovně: věci nejsou v jednom směru stejně velké jako v druhém.
+What it saw was up to {1} mm off.	To, co viděla, bylo vedle až o {1} mm.
+Is everything fixed, and in focus?	Je všechno upevněné a zaostřené?
+The mark hangs too exactly in the middle to see which way the needle turns.	Značka visí příliš přesně uprostřed, takže není vidět, kam se jehla otáčí.
+Hang it a millimetre beside that.	Pověste ji o milimetr vedle.
+The needle should have turned by 90° against the clock, as seen from above, and turned by {1}°.	Jehla se měla otočit o 90° proti směru hodin při pohledu shora a otočila se o {1}°.
+Look at its motor in the settings.	Podívejte se na její motor v nastavení.
+Both cameras have to know the machine first.	Obě kamery musí nejdřív znát stroj.
+It did not see a part on the needle.	Neviděla na jehle žádnou součástku.
+Does the needle touch it, and does its vacuum work?	Dotýká se jí jehla a funguje její podtlak?
+It did not see the part that it has put down.	Neviděla součástku, kterou položila.
+It lies {1} mm beside where it should.	Leží {1} mm vedle místa, kde má být.
+Did it slip, or stick to the needle?	Sklouzla, nebo se přilepila na jehlu?
+See the queue and the printers	Vidět frontu a tiskárny
+Add things to make	Přidávat věci k výrobě
+Change what is in the queue, and its order	Měnit, co je ve frontě, a pořadí
+Run the printers, and change filament	Obsluhovat tiskárny a měnit filament
+Take work back from other printers	Brát si práci zpět od jiných tiskáren
+Change how printers are set up	Měnit nastavení tiskáren
+A print or another job is done	Tisk nebo jiná úloha je hotová
+A job went wrong	Úloha se nepovedla
+Make one more	Vyrobit ještě jeden
+The one at {1}	Ten na {1}
+The nozzle has another sensor: it is the {1} hotend	Tryska má jiný senzor: je to hotend {1}
+!! [{1}] {2}: that cannot be	!! [{1}] {2}: to nejde
+There is no room for that among the settings	V nastavení na to není místo
+The machine is busy	Stroj je zaneprázdněný
+Written down	Zapsáno
+Nothing came from {1}, so there is no recording.	Od {1} nic nepřišlo, takže není žádný záznam.
+Its wires may be loose, or its board needs a newer Klipper	Možná má uvolněné vodiče, nebo jeho deska potřebuje novější Klipper
+It did not begin with it.	Nezačala s tím.
+The relay was off meanwhile, and the printer does not say how it came out.	Relé bylo mezitím vypnuté a tiskárna neříká, jak to dopadlo.
+It was given up at the printer.	Bylo to zrušeno na tiskárně.
+Another printer answers there: it has another serial number.	Odpovídá tam jiná tiskárna: má jiné sériové číslo.
+What answers there does not prove that it is made by Bambu Lab.	Co tam odpovídá, nedokazuje, že je od Bambu Lab.
+The connection to it does not work.	Spojení s ní nefunguje.
+No serial number looks like that.	Takhle žádné sériové číslo nevypadá.
+Something answers there, and it is no printer.	Něco tam odpovídá a není to tiskárna.
+It does not accept the access code.	Nepřijímá přístupový kód.
+It has hung up.	Zavěsila.
+Nothing answers at its address.	Na její adrese nic neodpovídá.
+It does not answer any more.	Už neodpovídá.
+The connection was lost before it was told to print.	Spojení se ztratilo dřív, než dostala pokyn k tisku.
+It does not do as it is told: switch on Developer Mode in its settings.	Nedělá, co se jí řekne: zapněte v jejím nastavení Developer Mode.
+It does not do as it is told.	Nedělá, co se jí řekne.
+It does not do as it is told: {1}	Nedělá, co se jí řekne: {1}
+Pull the filament that is on its holder out of the tube.	Vytáhněte z trubičky filament, který je na jejím držáku.
+Push the filament of its holder into the tube, until it stops.	Zasuňte filament z jejího držáku do trubičky, až se zastaví.
+Look whether filament comes out of the nozzle.	Podívejte se, zda z trysky vychází filament.
+If none does, push it a little further and choose Retry on its screen.	Pokud ne, zasuňte ho o kousek dál a na její obrazovce zvolte Retry.
+There is no filament left on its holder.	Na jejím držáku nezbyl žádný filament.
+It shows error {1}-{2}: its screen says more.	Ukazuje chybu {1}-{2}: víc je na její obrazovce.
+It wants an API key: say it in its settings.	Chce klíč API: zadejte ho v jejím nastavení.
+It answered with error {1}.	Odpověděla chybou {1}.
+Nothing answers on the USB cable.	Na kabelu USB nic neodpovídá.
+Something answers there, and it is not Moonraker.	Něco tam odpovídá a není to Moonraker.
+It cannot print now.	Teď nemůže tisknout.
+The connection was lost while the file was sent.	Spojení se ztratilo při odesílání souboru.
+It answered with something odd.	Odpověděla něco divného.
+The file did not get there.	Soubor nedorazil.
+The printer is not connected any more.	Tiskárna už není připojená.
+The printer does not know this device yet: that takes a USB stick with two files on it.	Tiskárna toto zařízení ještě nezná: je k tomu potřeba USB disk se dvěma soubory.
+This device has another address now, {1}.	Toto zařízení má teď jinou adresu, {1}.
+The printer looks for it at {1}, so it needs a new USB stick.	Tiskárna ho hledá na {1}, takže potřebuje nový USB disk.
+The printer has not come yet.	Tiskárna se ještě neozvala.
+A printer came that does not say what it should.	Ozvala se tiskárna, která neříká, co má.
+Load the settings from the USB stick on it once more, and do not add it to Connect there.	Načtěte na ní nastavení z USB disku ještě jednou a nepřidávejte ji tam do Connectu.
+The printer cannot write the file.	Tiskárna nemůže soubor zapsat.
+Look at its USB stick: is it full?	Podívejte se na její USB disk: není plný?
+The printer did not take the file.	Tiskárna soubor nepřijala.
+The printer does not do that now.	Tiskárna to teď neudělá.
+The printer says: {1}.	Tiskárna říká: {1}.
+The printer does not answer to that.	Tiskárna na to neodpovídá.
+The printer has no place for the file.	Tiskárna nemá pro soubor místo.
+Put a USB stick into it.	Zasuňte do ní USB disk.
+MMU slot	pozice MMU
+“{1}” makes no sense in it.	„{1}“ v něm nedává smysl.
+It drills with T{1}, and does not say how wide that is.	Vrtá s T{1} a neříká, jak je to široké.
+It drills before it says with what.	Vrtá dřív, než řekne čím.
+A hole is nowhere.	Jeden otvor není nikde.
+There is a number that cannot be.	Je v něm číslo, které nemůže být.
+There is nothing yet.	Ještě tu nic není.
+It is neither a Gerber file nor a drill file.	Není to soubor Gerber ani soubor pro vrtání.
+There is no such file.	Takový soubor tu není.
+It draws before it says with what.	Kreslí dřív, než řekne čím.
+It draws a line with something that is neither round nor a rectangle, which no program should.	Kreslí čáru něčím, co není ani kulaté, ani obdélník, což by žádný program neměl.
+It draws with D{1}, and does not say what that is.	Kreslí s D{1} a neříká, co to je.
+It is drawn as a negative, which is not read.	Je nakreslený jako negativ, a to se nečte.
+The end of it is missing.	Chybí mu konec.
+There is more in it than this can work with.	Je v něm víc, než se tu dá zvládnout.
+end mill, {1} mm	válcová fréza, {1} mm
+There is nothing in these files that a mill could cut.	V těchto souborech není nic, co by fréza mohla řezat.
+A board with copper on both sides takes pins to be turned over on, or a camera on the mill.	Deska s mědí na obou stranách potřebuje kolíky, na kterých se otočí, nebo kameru na fréze.
+drill, {1} mm	vrták, {1} mm
+{1} take a drill of {2} mm.	{1} vyžadují vrták {2} mm.
+The holes that the camera looks for	Otvory, které hledá kamera
+The pins	Kolíky
+The lines of the board's edge do not close, so there is no telling what is inside.	Čáry okraje desky se neuzavírají, takže nelze říct, co je uvnitř.
+There is nothing here that these tools could do.	Není tu nic, co by tyto nástroje mohly udělat.
+A tape has nothing in it.	Jedna páska je prázdná.
+The needle has to go across higher: what hangs on it would touch the tape with {1}.	Jehla musí přejíždět výš: co na ní visí, by se dotklo pásky s {1}.
+The needle has to go across higher: what hangs on it would touch parts that are on a board.	Jehla musí přejíždět výš: co na ní visí, by se dotklo součástek na desce.
+, after turning the stock over	, po otočení polotovaru
+ball nose, {1} mm	kulová fréza, {1} mm
+Failed calibration - sensor not updating for each step	Kalibrace selhala - senzor se nemění při každém kroku
+Unable to write to tle5012b chip	Do čipu tle5012b nelze zapsat
+stepper not defined	není uveden krokový motor
+MT6826S Run calibration sequence	Spustit kalibraci MT6826S
+Motor will do 18+ rotations - ensure pulley is disconnected	Motor udělá přes 18 otáček - řemenice musí být odpojená
+Nobody knows how far a turn of {1} is	Nikdo neví, kolik je jedna otáčka {1}
+Calibration failed	Kalibrace selhala
+Calibration success, please poweroff sensor	Kalibrace se povedla, odpojte senzor od napájení
+Unable to query {1} chip	Čip {1} neodpovídá na dotaz
+Failed calibration - incomplete sensor data	Kalibrace selhala - neúplná data ze senzoru
+Driver phase not known for {1}	Fáze ovladače {1} není známá
+No Mag: {1}	Bez magnetu: {1}
+Weak Mag: {1}	Slabý magnet: {1}
+Under Voltage: {1}	Nízké napětí: {1}
+No Calibration	Bez kalibrace
+Running Calibration	Kalibrace běží
+Calibration Failed	Kalibrace selhala
+Calibration Successful	Kalibrace se povedla
+The value '{1}' is not valid for {2}	Hodnota '{1}' není pro {2} platná
+How fast it swings at which height: SAVE_CONFIG writes that down	Jak rychle kmitá v jaké výšce: SAVE_CONFIG to zapíše
+PROBE_SPEED is no speed	PROBE_SPEED není rychlost
+Main calibration data not available.	Hlavní kalibrační data nejsou k dispozici.
+Must complete PROBE_EDDY_CURRENT_CALIBRATE first	Nejdřív je třeba dokončit PROBE_EDDY_CURRENT_CALIBRATE
+Must complete valid 'refine' step first	Nejdřív je třeba dokončit platný krok 'refine'
+Please provide a valid TAP parameter	Zadejte platný parametr TAP
+Run tap probe for last tap analysis.	Pro rozbor posledního tapu nejdřív tapem změřte.
+Last tap: z={1} f={2} s={3} q={4}	Poslední tap: z={1} f={2} s={3} q={4}
+Warning!	Pozor!
+Last tap did not succeed.	Poslední tap se nepovedl.
+{1}: Z Calibration Temperature set to {2}.	{1}: teplota kalibrace Z nastavena na {2}.
+SAVE_CONFIG writes that down	SAVE_CONFIG to zapíše
+Must complete valid 'tap' probe first	Nejdřív je třeba dokončit platné měření 'tap'
+TAP_THRESHOLD tests should remain below {1}	Zkoušky TAP_THRESHOLD by měly zůstat pod {1}
+The probe felt nothing	Sonda nic neucítila
+Tap probing reports z={1}	Měření tapem hlásí z={1}
+Frequency stops decreasing at step {1}	Frekvence přestává klesat na kroku {1}
+Frequency too noisy at step {1} -> {2}: diff {3}, MAD_Hz {4} -> {5}	Frekvence příliš šumí na kroku {1} -> {2}: rozdíl {3}, MAD_Hz {4} -> {5}
+Failed calibration - No usable data	Kalibrace selhala - žádná použitelná data
+probe_eddy_current: noise {1}mm, MAD_Hz={2}, total frequency range: {3} Hz	probe_eddy_current: šum {1}mm, MAD_Hz={2}, celý rozsah frekvence: {3} Hz
+There is no [temperature_probe] of that name	Žádný [temperature_probe] toho jména tu není
+Printer must be homed before calibration	Před kalibrací musí tiskárna najít výchozí polohu
+Already in probe drift calibration.	Kalibrace driftu sondy už běží.
+Use TEMPERATURE_PROBE_COMPLETE or ABORT to exit.	Ukončete ji pomocí TEMPERATURE_PROBE_COMPLETE nebo ABORT.
+{1} is no number	{1} není číslo
+Invalid STEP and/or TARGET parameters resulted in too few expected samples	Neplatné parametry STEP nebo TARGET by daly příliš málo měření
+temperature_probe: collected sample {1}/{2} at temp {3}C, next sample scheduled at temp {4}C	temperature_probe: měření {1}/{2} při {3}C, další je naplánované při {4}C
+{1}: calibration aborted	{1}: kalibrace zrušena
+calibration error, unable to fit polynomial	chyba kalibrace, žádný polynom nesedí
+{1}: invalid calibration detected, curves overlap at temp {2}C.	{1}: neplatná kalibrace, křivky se kříží při {2}C.
+{1}: generated {2} 2D polynomials.	{1}: vytvořeno 2D polynomů: {2}.
+Working on calibration...	Kalibrace se počítá...
+delta_radius: {1}.	delta_radius: {1}.
+shoulder_radius: {1} shoulder_height: {2}.	shoulder_radius: {1} shoulder_height: {2}.
+Delta calibrate is only for delta printers	Kalibrace delta je jen pro tiskárny delta
+MANUAL_HEIGHT is no height	MANUAL_HEIGHT není výška
+Adding manual height: {1},{2},{3} is actually z={4}	Ručně přidaná výška: {1},{2},{3} je ve skutečnosti z={4}
+Unknown calibrate action	Neznámá akce kalibrace
+Not all measurements provided	Nejsou zadaná všechna měření
+Must run basic calibration with DELTA_CALIBRATE first	Nejdřív je třeba základní kalibrace pomocí DELTA_CALIBRATE
+Parameter '{1}' must have {2} values	Parametr '{1}' musí mít hodnot: {2}
+Unable to parse parameter '{1}'	Parametr '{1}' nelze přečíst
+it has no gcode	nemá žádný gcode
+initial_duration is no time	initial_duration není čas
+Printer is ready	Tiskárna je připravená
+All that there is: docs/machine.md, G-code	Vše, co je k dispozici: docs/machine.md, G-code
+Invalid STEPPER '{1}' specified	Zadán neplatný STEPPER '{1}'
+A valid string that references at least one carriage must be provided for '{1}'	Pro '{1}' je třeba platný text, který uvádí aspoň jeden vozík
+SET_STEPPER_CARRIAGES cannot add or remove carriages that the stepper controls	SET_STEPPER_CARRIAGES nemůže přidat ani odebrat vozíky, které motor pohání
+Filament width:{1}	Šířka filamentu:{1}
+sensor disabled	senzor vypnutý
+not present	není
+Filament diameter: {1}	Průměr filamentu: {1}
+Filament state: {1}	Stav filamentu: {1}
+Width sensor: {1}	Senzor šířky: {1}
+Flow compensation: {1}	Vyrovnání průtoku: {1}
+Filament dia (measured mm): {1}	Průměr filamentu (změřený, mm): {1}
+Filament NOT present	Filament tu NENÍ
+Filament width measurements cleared!	Měření šířky filamentu smazána!
+Filament width sensor: ON	Senzor šířky filamentu: ZAPNUTÝ
+Filament width sensor: OFF	Senzor šířky filamentu: VYPNUTÝ
+Filament width sensor is already On	Senzor šířky filamentu už je zapnutý
+Filament width sensor Turned On	Senzor šířky filamentu zapnut
+Filament width sensor is already Off	Senzor šířky filamentu už je vypnutý
+Filament width sensor Turned Off	Senzor šířky filamentu vypnut
+Filament width logging: {1}	Záznam šířky filamentu: {1}
+Already in a manual Z probe.	Ruční měření Z už běží.
+Use ABORT to abort it.	Zrušte ho pomocí ABORT.
+Already in bed_screws helper; use ABORT to exit	Pomocník pro šrouby podložky už běží; ukončete ho pomocí ABORT
+SPEED is no speed	SPEED není rychlost
+Not supported manual method	Tuto metodu nelze provést ručně
+AXIS_TWIST_COMPENSATION requires [probe] to be defined	AXIS_TWIST_COMPENSATION vyžaduje sekci [probe]
+SAMPLE_COUNT to probe must be 2 to {1}	SAMPLE_COUNT musí být 2 až {1}
+AXIS_TWIST_COMPENSATION requires {1} to be defined	AXIS_TWIST_COMPENSATION vyžaduje {1}
+Starting manual Z probe.	Začíná ruční měření Z.
+Use TESTZ to adjust position.	Polohu upravte pomocí TESTZ.
+Finish with ACCEPT or ABORT command.	Dokončete pomocí ACCEPT nebo ABORT.
+WARNING: No change in position (reached stepper resolution)	POZOR: Poloha se nemění (dosažen nejmenší krok motoru)
+TESTZ: unable to parse '{1}'	TESTZ: '{1}' nelze přečíst
+Manual probe failed!	Ruční měření selhalo!
+Use TESTZ commands to position the	Pomocí TESTZ nastavte trysku,
+nozzle prior to running ACCEPT.	než spustíte ACCEPT.
+Z position is {1}	Poloha Z je {1}
+AXIS_TWIST_COMPENSATION_CALIBRATE: Calibration complete, offsets: {1}, mean z_offset: {2}.	AXIS_TWIST_COMPENSATION_CALIBRATE: Kalibrace dokončena, posuny: {1}, střední z_offset: {2}.
+[bed_mesh] does not say where it is	[bed_mesh] neříká, kde je
+BED_MESH_CALIBRATE: that makes no sense: {1}	BED_MESH_CALIBRATE: to nedává smysl: {1}
+screw at {1},{2}	šroub na {1},{2}
+Adjust {1}.	Upravte {1}.
+Then run ACCEPT, ADJUSTED, or ABORT	Pak spusťte ACCEPT, ADJUSTED nebo ABORT
+Use ADJUSTED if a significant screw adjustment is made	ADJUSTED použijte, pokud jste šroubem otočili výrazně
+Bed screws tool completed successfully	Šrouby podložky jsou nastavené
+variable_{1} is no value: {2}	variable_{1} není hodnota: {2}
+a line is too long	řádek je příliš dlouhý
+Precise homing failed: {1}	Přesné hledání výchozí polohy selhalo: {1}
+filament sensor: {1}	senzor filamentu: {1}
+The filament sensor in the print head says nothing	Senzor filamentu v tiskové hlavě nic neříká
+not detected	nezjištěn
+Filament Sensor {1}: filament {2}	Senzor filamentu {1}: filament {2}
+SET_GCODE_VARIABLE: there is no macro {1}	SET_GCODE_VARIABLE: makro {1} tu není
+{1} has no variable '{2}'	{1} nemá proměnnou '{2}'
+VARIABLE must not contain upper case	VARIABLE nesmí obsahovat velká písmena
+there is no room to save more variables	na další proměnné není místo
+it calls itself	volá samo sebe
+Malformed command '{1}'	Chybně zapsaný příkaz '{1}'
+Error on '{1}': missing {2}	Chyba v '{1}': chybí {2}
+[{1}]: Invalid axes_map parameter	[{1}]: Neplatný parametr axes_map
+Error on '{1}': unable to parse {2}	Chyba v '{1}': {2} nelze přečíst
+WIPER must be between 0 and {1}	WIPER musí být mezi 0 a {1}
+New value for DIGIPOT = {1}, wiper = {2}	Nová hodnota DIGIPOT = {1}, jezdec = {2}
+BLTouch commands: {1}	Příkazy BLTouch: {1}
+BLTouch output modes: 5V, OD	Režimy výstupu BLTouch: 5V, OD
+Storing BLTouch output mode: {1}	Ukládá se režim výstupu BLTouch: {1}
+MEAS_TIME must be above 0 and at most 60	MEAS_TIME musí být větší než 0 a nejvýš 60
+Error on '{1}': missing AXIS	Chyba v '{1}': chybí AXIS
+Unsupported axis '{1}'	Osa '{1}' není podporovaná
+Invalid format of axis '{1}'	Neplatný formát osy '{1}'
+Unable to parse axis direction '{1}'	Směr osy '{1}' nelze přečíst
+Name '{1}' is not valid for CHIPS parameter	Název '{1}' není pro parametr CHIPS platný
+Invalid POINT parameter, must be 'x,y,z'	Neplatný parametr POINT, musí být 'x,y,z'
+Unsupported output '{1}', only 'resonances' and 'raw_data' are supported	Výstup '{1}' není podporovaný, jen 'resonances' a 'raw_data'
+SmartEffector sensitivity was reset	Citlivost SmartEffectoru byla obnovena
+{1} must have minimum of 0.0	{1} musí být nejméně 0.0
+control_pin must be set in [smart_effector] for sensitivity programming	Pro nastavení citlivosti musí být control_pin v [smart_effector]
+probing accelartion: {1}	zrychlení při měření: {1}
+probing acceleration control disabled	zrychlení při měření se neřídí
+probe recovery time: {1}	doba klidu sondy: {1}
+probe recovery time disabled	bez doby klidu sondy
+PULLUP must be above 0.0	PULLUP musí být větší než 0.0
+Available ADC objects: {1}	Dostupné objekty ADC: {1}
+ADC object "{1}" has value {2} (timestamp {3})	Objekt ADC "{1}" má hodnotu {2} (čas {3})
+resistance {1} (with {2} pullup)	odpor {1} (s pull-upem {2})
+Unknown register name '{1}'	Neznámý název registru '{1}'
+Unable to read tmc '{1}'	TMC '{1}' nelze přečíst
+The board did not do it	Deska to neudělala
+'{1}' has not been read yet	'{1}' ještě nebylo přečteno
+{1}: reg_drive_current: {2}	{1}: reg_drive_current: {2}
+The SAVE_CONFIG command will update the printer config file	Příkaz SAVE_CONFIG to zapíše do nastavení
+with the above and restart the printer.	tiskárny a restartuje ji.
+The coil does not answer	Cívka neodpovídá
+Accelerometer REG[{1}] = {2}	Akcelerometr REG[{1}] = {2}
+Failed to read or set an accelerometer register	Registr akcelerometru se nepodařilo přečíst nebo nastavit
+No accelerometer measurements found	Nenalezena žádná měření akcelerometru
+accelerometer values (x, y, z): {1}, {2}, {3}	hodnoty akcelerometru (x, y, z): {1}, {2}, {3}
+Axes noise for {1}-axis accelerometer: {2} (x), {3} (y), {4} (z)	Šum os pro akcelerometr osy {1}: {2} (x), {3} (y), {4} (z)
+Bed Mesh state has been saved to profile [{1}] for the current session.	Síť podložky je pro tuto relaci uložená v profilu [{1}].
+Value for parameter 'PROFILE' must be specified	Musí být zadaná hodnota parametru 'PROFILE'
+Invalid syntax '{1}'	Neplatný zápis '{1}'
+Value for parameter '{1}' must be specified	Musí být zadaná hodnota parametru '{1}'
+Profile 'default' is reserved, please choose another profile name.	Profil 'default' je vyhrazený, zvolte jiný název.
+Unable to save to profile [{1}], the bed has not been probed	Do profilu [{1}] nelze uložit, podložka nebyla změřena
+No profile named [{1}] to remove	Profil [{1}] k odstranění tu není
+Profile [{1}] removed from storage for this session.	Profil [{1}] je pro tuto relaci odstraněný.
+Bed has not been probed	Podložka nebyla změřena
+Mesh Leveling Probed Z positions:	Změřené polohy Z sítě podložky:
+Search Height: {1}	Výška hledání: {1}
+Mesh Average: {1}	Průměr sítě: {1}
+Mesh Range: min={1} max={2}	Rozsah sítě: min={1} max={2}
+Interpolation Algorithm: {1}	Interpolace: {1}
+Measured points:	Změřené body:
+Palette 2 is not connected, connect first	Palette 2 není připojená, nejdřív ji připojte
+[palette2]: {1} cannot be that	[palette2]: {1} takové být nemůže
+[palette2]: serial is missing	[palette2]: chybí serial
+Disconnecting from Palette 2	Odpojuje se Palette 2
+Palette 2: too much or too little filament goes in	Palette 2: jde dovnitř příliš mnoho nebo příliš málo filamentu
+Palette 2 firmware version is too old, update to at least 9.0.9	Firmware Palette 2 je příliš starý, je třeba aspoň 9.0.9
+Palette 2: error{1}	Palette 2: chyba{1}
+Unable to auto load filament, extruder is below minimum temp	Filament nelze zavést automaticky, extruder je příliš studený
+Palette 2 serial port is already active, disconnect first	Sériový port Palette 2 už je aktivní, nejdřív ho odpojte
+No response from Palette 2	Palette 2 neodpovídá
+Palette 2 waiting on user to complete setup	Palette 2 čeká na dokončení nastavení
+Cannot initialize print, palette 2 is not connected	Tisk nelze připravit, Palette 2 není připojená
+Incorrectly formatted splice command	Chybně zapsaný příkaz spoje
+Cannot auto load when the Palette 2 is not ready	Automatické zavedení nejde, dokud Palette 2 není připravená
+Stats not available for stepper {1}	Pro motor {1} není statistika
+No steppers found. (Be sure to home at least once.)	Nenalezeny žádné krokové motory. (Aspoň jednou najděte výchozí polohu.)
+{1}: trigger_phase={2}/{3} (range {4} to {5})	{1}: trigger_phase={2}/{3} (rozsah {4} až {5})
+The SAVE_CONFIG command will update the printer config	Příkaz SAVE_CONFIG zapíše tyto parametry do nastavení
+file with these parameters and restart the printer.	tiskárny a restartuje ji.
+[corexy_home_refine] needs [stepper_x] and [stepper_y]	[corexy_home_refine] vyžaduje [stepper_x] a [stepper_y]
+[corexy_home_refine] needs the same steps of X and Y	[corexy_home_refine] vyžaduje stejné kroky v X a Y
+Precise homing isn't calibrated.	Přesné hledání výchozí polohy není kalibrované.
+Run COREXY_HOME_CALIBRATE first	Nejdřív spusťte COREXY_HOME_CALIBRATE
+nobody knows how its motors stand	nikdo neví, jak stojí jeho motory
+its motors make other steps	jeho motory dělají jiné kroky
+the head did not get to an end	hlava se nedostala k žádnému konci
+an end is further than expected	konec je dál, než se čekalo
+a motor is held up before it gets to an end	motor něco zadrží dřív, než se dostane ke konci
+no two ways are as long	žádné dvě dráhy nejsou stejně dlouhé
+{1}: {2} after {3} steps ({4} mm), {5} after {6} ({7} mm): {8}, {9} rounds	{1}: {2} po {3} krocích ({4} mm), {5} po {6} ({7} mm): {8}, {9} otáček
+it is somewhere else each time	pokaždé je to jinde
+two places do not agree	dvě místa se neshodují
+Precise homing is calibrated: {1}, {2} rounds.	Přesné hledání výchozí polohy je kalibrované: {1}, {2} otáček.
+One motor finds the end of {1} {2} mm away and that of {3} {4} mm, and both {5} mm	Jeden motor najde konec {1} ve vzdálenosti {2} mm a konec {3} ve vzdálenosti {4} mm, oba ve {5} mm
+{1} rough homes ended within {2} mm of where most do.	Hrubých hledání, která skončila do {2} mm od místa většiny: {1}.
+{1} mm would do	stačilo by {1} mm
+SAVE_CONFIG writes it down	SAVE_CONFIG to zapíše
+a motor has lost steps	motor ztratil kroky
+its places are not as far apart as they should be	jeho místa nejsou od sebe tak daleko, jak mají být
+Nothing to do: Z Offset is 0	Není co dělat: posun Z je 0
+{1}: {2} at {3} Hz leaves {4}% of the ringing, up to {5} mm/s².	{1}: {2} při {3} Hz nechá {4}% kmitání, do {5} mm/s².
+The motor of {1} shakes {2}% less forwards and {3}% less backwards.	Motor {1} se třese dopředu o {2}% a dozadu o {3}% méně.
+ENABLE is 0 or 1	ENABLE je 0 nebo 1
+What drives the motors of X and Y cannot do that	To, co pohání motory X a Y, to neumí
+Phase stepping is {1}.	Phase stepping je {1}.
+Shaken along {1} it rings most at	Při třesení podél {1} kmitá nejvíc při
+There is no such sensor	Takový senzor tu není
+STATE is NINS, INS or SAVE	STATE je NINS, INS nebo SAVE
+What the sensor says makes no sense: is it wired?	To, co senzor říká, nedává smysl: je zapojený?
+It says the same with and without filament	S filamentem i bez něj říká totéž
+There is no hotend {1} in [hotends]	V [hotends] není hotend {1}
+Skew {1}: SAVE_CONFIG writes that down	Zkosení {1}: SAVE_CONFIG to zapíše
+No samples returned from sensor!	Senzor nevrátil žádná měření!
+Collecting load cell data for 10 seconds...	10 sekund se sbírají data ze snímače síly...
+Already Calibrating a Load Cell.	Snímač síly se už kalibruje.
+Use ABORT to quit.	Ukončete pomocí ABORT.
+Starting load cell calibration.	Začíná kalibrace snímače síly.
+1.) Remove all load and run TARE.	1.) Odstraňte veškerou zátěž a spusťte TARE.
+Complete calibration with the ACCEPT command.	Kalibraci dokončete pomocí ACCEPT.
+Use the ABORT command to quit.	Ukončete pomocí ABORT.
+{1} is out of range	{1} je mimo rozsah
+Tap the load cell {1} times:	Klepněte na snímač síly, počet klepnutí: {1}
+You must use TARE first.	Nejdřív je třeba spustit TARE.
+GRAMS has to be from 50 to 25000	GRAMS musí být od 50 do 25000
+Calibration process is incomplete, aborting	Kalibrace není úplná, ruší se
+Load cell calibration settings:	Hodnoty kalibrace snímače síly:
+Load cell calibration aborted	Kalibrace snímače síly zrušena
+Test timeout out	Čas zkoušky vypršel
+Tap Detected!	Klepnutí zjištěno!
+Test complete, {1} taps detected	Zkouška hotová, zjištěných klepnutí: {1}
+Sensor reported {1} errors while sampling	Senzor při měření ohlásil chyb: {1}
+Some samples are saturated (+/-100%)	Některá měření jsou na hranici (+/-100%)
+Load cell tare value: {1}% ({2})	Tára snímače síly: {1}% ({2})
+WARNING: tare value is more than 2% away from 0!	POZOR: tára je víc než 2% od 0!
+The load cell's range will be impacted.	Rozsah snímače síly tím bude menší.
+Check for external force on the load cell.	Zkontrolujte, zda na snímač síly něco netlačí.
+Now apply a known force to the load cell and enter the force value with: CALIBRATE GRAMS=nnn	Teď na snímač síly zatlačte známou silou a zadejte její hodnotu pomocí: CALIBRATE GRAMS=nnn
+Calibration value: {1}% ({2}), Counts/gram: {3}, Total capacity: +/- {4}Kg	Hodnota kalibrace: {1}% ({2}), dílků/gram: {3}, celý rozsah: +/- {4}Kg
+ERROR: Tare and Calibration readings are the same!	CHYBA: měření táry a kalibrace jsou stejná!
+Check wiring and validate sensor with READ_LOAD_CELL command.	Zkontrolujte zapojení a vyzkoušejte senzor příkazem READ_LOAD_CELL.
+ERROR: Tare and Calibration readings are less than 1% different!	CHYBA: měření táry a kalibrace se liší o méně než 1%!
+Use more force when calibrating or a higher sensor gain.	Při kalibraci použijte větší sílu nebo vyšší zesílení senzoru.
+Invalid counts per gram value	Neplatná hodnota dílků na gram
+WARNING: Load cell capacity is less than 1kg!	POZOR: rozsah snímače síly je menší než 1kg!
+Check wiring and consider using a lower sensor gain.	Zkontrolujte zapojení a zvažte nižší zesílení senzoru.
+WARNING: Load cell capacity is more than 25Kg!	POZOR: rozsah snímače síly je větší než 25Kg!
+Check wiring and consider using a higher sensor gain.	Zkontrolujte zapojení a zvažte vyšší zesílení senzoru.
+Accept calibration with the ACCEPT command.	Kalibraci přijměte pomocí ACCEPT.
+Sensor reported no errors	Senzor nehlásil žádné chyby
+Sensor reported errors: {1} errors, {2} overflows	Senzor hlásil chyby: chyb {1}, přetečení {2}
+999 or more	999 nebo víc
+Samples Collected: {1}	Nasbíraných měření: {1}
+Measured samples per second: {1}, configured: {2}	Měření za sekundu: {1}, nastaveno: {2}
+Good samples: {1}, Saturated samples: {2}, Unique values: {3}	Dobrých měření: {1}, na hranici: {2}, různých hodnot: {3}
+Sample range: [{1}% to {2}%]	Rozsah měření: [{1}% až {2}%]
+Sample range / sensor capacity: {1}%	Rozsah měření / rozsah senzoru: {1}%
+it has no text	nemá žádný text
+{1} is no value	{1} není hodnota
+there is no '{1}'	'{1}' tu není
+INDEX is no light	INDEX není světlo
+Unknown display_template '{1}'	Neznámý display_template '{1}'
+Invalid display_template parameter: {1}	Neplatný parametr display_template: {1}
+too many things go by a template	podle šablony se řídí příliš mnoho věcí
+Invalid parameter to display_template {1}	Neplatný parametr pro display_template {1}
+Invalid NAME parameter	Neplatný parametr NAME
+{1} measurements started	Měření spuštěno: {1}
+Writing raw {1} data to {2}.csv, under Recordings in the app	Surová data {1} se zapisují do {2}.csv, v aplikaci pod Záznamy
+mm to the right	mm doprava
+mm to the back, or the bed to the front	mm dozadu, nebo podložka dopředu
+mm up, or the bed down	mm nahoru, nebo podložka dolů
+front left corner	přední levý roh
+behind	vzadu
+in front	vpředu
+the needle	jehla
+needle	jehla
+the jig	přípravek
+drill	vrták
+end mill	válcová fréza
+ball nose	kulová fréza
+V-bit	V-fréza
+any	libovolná
+done	hotovo
+Mill	Fréza
+Pick and place	Osazování
+{1} kinds	druhů: {1}
+{1} files	souborů: {1}
+1 piece	1 kus
+{1} pieces	kusů: {1}
+{1} models	modelů: {1}
+1 model	1 model
+{1} changed	změněno: {1}
+{1} switch	spínač {1}
+Nozzle {1} °C	Tryska {1} °C
+Bed {1} °C	Podložka {1} °C
+Nozzle, °C	Tryska, °C
+Bed, °C	Podložka, °C
+{1} boards	desek: {1}
+1 board	1 deska
+{1} tapes	pásek: {1}
+1 tape	1 páska
+for {1}	pro {1}
+release {1}	vydání {1}
+{1} release {2}	{1} vydání {2}
+Ultra	Ultra
+Super	Super
+Dynamic	Dynamická
+Standard	Standardní
+Low	Nízká
+Fine	Jemná
+Draft	Hrubá
+Extra Fine	Extra jemná
+Extra Fast	Extra rychlá
+Fast	Rychlá
+Extra Coarse	Extra hrubá
+Coarse	Hrubá
+Here	Tady
+Not here	Tady ne
+Erase	Smazat
+All settings	Všechna nastavení
+All extruders	Všechny extrudery
+No setting has that name.	Takto se žádné nastavení nejmenuje.
+Try a shorter word.	Zkuste kratší slovo.
+Changed	Změněné
+This has to be a whole number.	Musí to být celé číslo.
+This has to be a number.	Musí to být číslo.
+At least {1}{2}	Nejméně {1}{2}
+At least {1}	Nejméně {1}
+At most {1}{2}	Nejvýš {1}{2}
+At most {1}	Nejvýš {1}
+Undo the change to {1}	Vrátit změnu: {1}
+Not ported yet, so it changes nothing.	Zatím nepřeneseno, takže to nic nemění.
+{1}: what it does	{1}: co to dělá
+Change settings inside it	Změnit nastavení uvnitř
+Change infill inside it	Změnit výplň uvnitř
+Print it as support	Vytisknout to jako podpěru
+Keep supports out of it	Nedávat dovnitř podpěry
+Tap the side that should lie on the bed	Klepněte na stranu, která má ležet na podložce
+Degrees around {1}	Stupně kolem {1}
+Turn back around {1}	Otočit zpět kolem {1}
+Turn around {1}	Otočit kolem {1}
+As in the file	Jako v souboru
+Lay a side flat	Položit na stranu
+Width	Šířka
+Depth	Hloubka
+Height	Výška
+Scale in percent	Měřítko v procentech
+Scale, %	Měřítko, %
+Fill the bed	Zaplnit podložku
+Brush size	Velikost štětce
+Where layers may begin and end	Kde smějí vrstvy začínat a končit
+Where supports go, even with supports off	Kam přijdou podpěry, i když jsou vypnuté
+Printed by this extruder	Tiskne tento extruder
+What to paint	Co malovat
+Use	Použití
+Above the bed, mm	Nad podložkou, mm
+Extruder	Extruder
+Its own settings, {1} changed	Vlastní nastavení, změněno: {1}
+Its own settings	Vlastní nastavení
+Add a block that changes a part	Přidat blok, který změní část
+How many copies	Kolik kopií
+Copied, but {1} do not fit on the bed	Zkopírováno, ale na podložku se nevešly: {1}
+Added {1} copies, but {2} do not fit on the bed	Přidané kopie: {1}, ale na podložku se nevešly: {2}
+Copied	Zkopírováno
+Added {1} copies	Přidané kopie: {1}
+Add copies	Přidat kopie
+Outer wall	Vnější stěna
+Inner wall	Vnitřní stěna
+Top and bottom	Vršek a spodek
+Support	Podpěra
+Support interface	Rozhraní podpěry
+Skirt or brim	Obrys nebo límec
+Wipe tower	Čisticí věž
+Travel	Přejezd
+Travel, retracted	Přejezd se zataženým filamentem
+This browser cannot show 3D.	Tento prohlížeč neumí zobrazit 3D.
+front right corner	přední pravý roh
+back left corner	zadní levý roh
+back right corner	zadní pravý roh
+mm to the left	mm doleva
+mm to the front	mm dopředu
+mm up	mm nahoru
+mm down	mm dolů
+mm in, towards the nozzle	mm dovnitř, k trysce
+mm out	mm ven
+mm up the frame	mm nahoru po rámu
+mm forward, taking away what is on it	mm dopředu, odveze to, co na něm je
+mm against the clock, seen from above	mm proti směru hodin při pohledu shora
+push the tool to the {1} {2} corner	posuňte nástroj do rohu: {1} {2}
+push the tool all the way to the {1}	posuňte nástroj až na doraz: {1}
+push the head to the {1} {2} corner, and turn Z {3}	posuňte hlavu do rohu: {1} {2}, a otočte Z {3}
+push the head all the way to the {1}, and turn Z {2}	posuňte hlavu až na doraz: {1}, a otočte Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	posuňte nástroj do rohu: {1} {2}, a otočte Z {3}
+push the tool all the way to the {1}, and turn Z {2}	posuňte nástroj až na doraz: {1}, a otočte Z {2}
+sparkle	třpytivý
+glow	svítící
+marble	mramor
+wood	dřevo
+carbon	karbon
+Nozzle {1} °C.	Tryska {1} °C.
+1 change	1 změna
+about {1}	asi {1}
+how is the mainboard connected?	jak je připojená hlavní deska?
+keep it	udržet teplotu
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Je to 0, pokud je pak tryska přesně u okraje podložky ({1}), a méně než 0, pokud je za ním.
+Lists	Seznamy

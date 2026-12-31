@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "acorn";
-import "../../web/shop-app/units.js";
+import "../../home-safe/web/words/units.js";
 
 const HOLE = "\u0001";
 const { split, said, sentences, counted } = globalThis.hsUnits;
@@ -94,6 +94,22 @@ function rust(text, add) {
   for (const [, is, arm] of bare.matchAll(/"((?:[^"\\]|\\[\s\S])*)"(\s*=>)?/g)) if (!arm) add(is.replace(/\\\n\s*/g, "").replaceAll('\\"', '"').replace(/\{[^{}]*\}/g, HOLE));
 }
 
+/** What the firmware, and the engines of the slicers, say in the app: sentences, and no G-code, names, or what other programs are told. */
+function firmware(text, add) {
+  const bare = text.split(/\n#\[cfg\(test\)\]\nmod /)[0].replace(/b?'(\\.|[^'\\])'/g, "0").replace(/\b(?:(?:debug_)?assert\w*!|panic!|unreachable!|todo!|log::\w+!|\.expect)\((?:[^()"]|"(?:[^"\\]|\\[\s\S])*"|\((?:[^()]|\([^()]*\))*\))*\)/g, "");
+  rust(bare, (text) => {
+    for (const line of text.split(/\\n|\\r/)) {
+      const says = line.replaceAll(HOLE, " ").trim();
+      if (!/\p{L}{2,}\P{L}+\p{L}{2,}|^\p{L}+[a-z]\.$/u.test(says)) continue;
+      // Names for programs.
+      if (!/ /.test(says) || /^\W*[A-Z_]+ [A-Z_]+[a-z]?0?$|^device\/|^not (homed|touched|measured)$|^no picture$|^screw\u0001|^distance\u0001|^Index +\||is not valid for [A-Z_]+$|^(X-Api-Key|Content-|TF\.|FIRMWARE_|GPIO_|AUTOCAL|ANGLE REG|=====|%FS|FR4|AMS HT|seed |deepest |too (deep|high) at|HOME_RAW)|\bstep \u0001, missed|^\u0001 lines,|^(just made|Wood, 3 mm|Birch: 3 mm)$/.test(line.trim())) continue;
+      // G-code and Klipper's messages, headers, and names of things in settings.
+      if (/^;|^[A-Z][A-Z_]{2,}( [A-Z_0-9]+=|$)|^[A-Z]\d|[A-Z_]+=|^(GET|POST) |^[\w-]+: [\w-]+[/\w]|^HTTP|^[a-z]+(_[a-z]+)+( |$)|=%[a-z]|^\[?[a-z_]+\d? *\]?:?$|^[a-z]+ [a-z_]+_[a-z_]+$|^Unknown command:|[{}]"|^\d*[a-z_ ]+=/.test(says) && !/[a-z]{3,} [a-z]{2,} [a-z]{2,}/.test(says)) continue;
+      add(line.trim());
+    }
+  });
+}
+
 /** And for macros: what they ask, line by line, and what is on its buttons. */
 function config(text, add) {
   const hole = (is) => is.replace(/\{%[\s\S]*?%\}/g, "").replace(/\{[^{}]*\}/g, HOLE).replace(/%(\.\d)?[sdf]\b/g, HOLE);
@@ -110,9 +126,14 @@ function config(text, add) {
 
 /** What is put into the middle of others, and is too short to be told from a name in the source. */
 const WORDS = {
-  app: ["nozzle", "bed", "chamber", "belt", "table", "print", "head", "left", "right", "front", "back", "white", "black", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "clear", "silk", "matte", "minutes", "{1} min", "{1} h", "{1} m", "the filament", "the print", "the file", "off", "on",
+  app: ["Lists", "nozzle", "bed", "chamber", "belt", "table", "print", "head", "left", "right", "front", "back", "white", "black", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "clear", "silk", "matte", "minutes", "{1} min", "{1} h", "{1} m", "the filament", "the print", "the file", "off", "on",
     "nothing loaded", "all made", "held back", "the head", "the tool", "the mainboard", "the table", "the bed", "being made", "need you", "needs you", "at work", "free", "resting", "not answering", "this printer",
-    "1 part", "{1} parts", "1 thing", "{1} things", "1 print", "{1} prints", "1 time", "{1} times", "{1} of {2}"],
+    "1 part", "{1} parts", "1 thing", "{1} things", "1 print", "{1} prints", "1 time", "{1} times", "{1} of {2}",
+    "mm to the right", "mm to the back, or the bed to the front", "mm up, or the bed down", "front left corner", "front right corner", "back left corner", "back right corner", "mm to the left", "mm to the front", "mm up", "mm down", "mm in, towards the nozzle", "mm out", "mm up the frame", "mm forward, taking away what is on it", "mm against the clock, seen from above",
+    "push the tool to the {1} {2} corner", "push the tool all the way to the {1}", ...["head", "tool"].flatMap((it) => [`push the ${it} to the {1} {2} corner, and turn Z {3}`, `push the ${it} all the way to the {1}, and turn Z {2}`]), "sparkle", "glow", "marble", "wood", "carbon", "behind", "in front", "the needle", "needle", "the jig", "drill", "end mill", "ball nose", "V-bit", "any", "done", "Mill", "Pick and place",
+    "{1} kinds", "{1} files", "1 piece", "{1} pieces", "{1} models", "1 model", "{1} changed", "{1} switch", "Nozzle {1} °C", "Bed {1} °C", "Nozzle, °C", "Bed, °C", "Nozzle {1} °C. Check the sensor's wire", "1 change", "about {1}", "how is the mainboard connected?", "keep it", "{1} boards", "1 board", "{1} tapes", "1 tape", "for {1}", "release {1}", "{1} release {2}",
+    // What Cura calls how fine it prints.
+    "Ultra", "Super", "Dynamic", "Standard", "Low", "Fine", "Draft", "Extra Fine", "Extra Fast", "Fast", "Extra Coarse", "Coarse"],
   screen: ["bed", "belt", "nozzle", "print", "upper", "lower", "loose", "tight", "loosen", "tighten", "Put it back", "the nozzle", "the bed", "The nozzle", "The bed", "silk", "matte"],
 };
 
@@ -132,7 +153,7 @@ export function all(root) {
         const is = counted(bare).is.replace(/\u0001/g, () => `{${++k}}`);
         // Colours, materials, names and what is meant for programs are the same everywhere.
         if (/^#[0-9a-f]{6}$|^RESPOND |\.(json|stl|slicer)$|^[A-Z]{2,4}(: \{1\})?$|^(primary|small muted english|no room to say .*)$/.test(is)) continue;
-        if (/^(rgb|translate)\(|\bmonospace$|\bsans-serif$|^\((prefers|min-width)|^(input|textarea), |^;|^G9\d|^(tapes|marks|bases|drills|core|step\/|bottom:|pid-|gpio)[.{]?\{|^\w+\.\{1\}|^expansion_joints|^step\/|^bottom:|^pid-|\\b$|^first_layer_bed|^(small muted|muted small|small|muted) |^AutoCAD/.test(is)) continue;
+        if (/^padding-|^(rgb|translate)\(|\bmonospace$|\bsans-serif$|^\((prefers|min-width)|^(input|textarea), |^;|^G9\d|^(tapes|marks|bases|drills|core|step\/|bottom:|pid-|gpio)[.{]?\{|^\w+\.\{1\}|^expansion_joints|^step\/|^bottom:|^pid-|\\b$|^first_layer_bed|^(small muted|muted small|small|muted) |^AutoCAD/.test(is)) continue;
         if (NAMES.has(is) || /^(EPCOS|NTC|ATC|Honeywell|SliceEngineering|TDK|PT100|Generic) ?\w* ?.*\d/.test(is)) continue;
         if (/\p{L}{2,}/u.test(is.replace(/\{\d+\}|<\/?\d+\/?>/g, " "))) found.add(is);
       }
@@ -146,9 +167,14 @@ export function all(root) {
   script(`(${JSON.stringify(page)})`, app.add);
   const APP = ["app.js", "prusa.js", "relay.js", "setup.js", "assembly.js", "macros.js", "book.js", "scan.js", "tapes.js"].map((file) => `web/shop-app/${file}`);
   // The slicers are pages of their own, which the app puts into another language, too.
-  const SLICERS = ["web/slicer/prepare.js", "web/slicer/given.js", "web/slicer/threemf.js", "web/slicer/parts.js", "web/slicer/heights.js", "web/slicer/frame.js", "web/mill/screen.js", "web/mill/models.js", "web/board/screen.js", "web/board/files.js", "web/cutter/screen.js", "web/cutter/drawing.js", "web/step/reader.js", "web/step/worker.js"];
+  const SLICERS = ["web/slicer/prepare.js", "web/slicer/given.js", "web/slicer/threemf.js", "web/slicer/parts.js", "web/slicer/heights.js", "web/slicer/frame.js", ...["dom", "paint", "scene", "settings", "tools", "view"].map((it) => `web/slicer/cura/${it}.js`), "web/mill/screen.js", "web/mill/models.js", "web/board/screen.js", "web/board/files.js", "web/cutter/screen.js", "web/cutter/drawing.js", "web/step/reader.js", "web/step/worker.js"];
   for (const file of [...APP, ...SLICERS]) script(read(file), app.add);
   script(`(${JSON.stringify(read("web/slicer/prepare.html").replace(/<(script|style)[\s\S]*?<\/\1>/g, ""))})`, app.add);
+  const rusts = (crate) => readdirSync(join(root, "crates", crate, "src")).sort().filter((it) => it.endsWith(".rs")).map((it) => `crates/${crate}/src/${it}`);
+  const FIRMWARE = [...["sight", "access", "shop", "tape"].map((it) => `crates/hs-shop/src/${it}.rs`), ...["lib", "link", "bambu", "moonraker", "prusa"].map((it) => `crates/hs-relay/src/${it}.rs`), ...["hs-board", "hs-mill", "hs-cut", "hs-macro"].flatMap(rusts)]
+    // What is wrong with the code of a macro is in English, as that is.
+    .filter((it) => !/hs-macro\/src\/(filters|eval|parse|value|printer)\.rs$|\/tests?\.rs$/.test(it));
+  for (const file of FIRMWARE) firmware(read(file), app.add);
   for (const file of ["panel.rs", "words.rs"]) rust(read(`crates/hs-screen/src/${file}`), screen.add);
   const from = "tools/printers/prusa";
   for (const file of readdirSync(join(root, from)).sort()) if (file.endsWith(".cfg")) config(read(`${from}/${file}`), screen.add);

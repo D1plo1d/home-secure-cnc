@@ -527,7 +527,7 @@ Fan, goes by itself · off	ファン、自動 · オフ
 Output	出力
 On	オン
 Off	オフ
-Light	ライト
+Light	軽め
 Colour of {1}	色: {1}
 {1}, set to {2}	{1}、設定{2}
 The bed is at {1}	ベッドは{1}
@@ -1148,3 +1148,2446 @@ Then the belt takes away what there is.	その後、ベルトが残りを運び�
 Translated by a machine	機械による翻訳です
 Nobody has checked it.	誰も確認していません。
 bed {1} °C	ベッド {1} °C
+Workshop	作業場
+Free software under the AGPL 3, without warranty.	AGPL 3 の自由ソフトウェアです。無保証です。
+the device did not understand	デバイスが理解できませんでした
+What the camera sees now	カメラに今映っているもの
+Needs a faster spindle	もっと速いスピンドルが必要です
+Needs newer software than any machine here has	ここのどの機械よりも新しいソフトウェアが必要です
+It looks through a camera that no machine here has, or that has not learned yet how it sees it	ここのどの機械にもないカメラか、見え方をまだ学習していないカメラを使います
+the bed is too uneven for what [bed_mesh] says of fade_end or fade_target	ベッドの凹凸が大きすぎて、[bed_mesh] の fade_end または fade_target に合いません
+the probe felt the same place at heights that are too far apart	プローブが同じ場所を大きく異なる高さで検知しました
+nothing was found that evens this motor out, so it stays as it was	このモーターのむらをならすものが見つからなかったので、元のままです
+The page around this app is too old for that.	このアプリを囲むページが古すぎて使えません。
+Close it and open it again	閉じてもう一度開いてください
+The slicer here is from before assemblies.	ここのスライサーはアセンブリに対応する前のものです。
+Update it first	先に更新してください
+It is not cooled: look at the chiller or the pump	冷却されていません。チラーかポンプを確認してください
+The camera shows nothing yet	カメラにまだ何も映っていません
+First say when the tip is on the dot	先端が点の上に来たら、先に知らせてください
+By hand, take the head to where X, Y and Z are all 0, and keep the cables tight.	手でヘッドを X、Y、Z がすべて 0 の位置へ動かし、ケーブルは張ったままにしてください。
+down to where it is 0	0 の位置まで下へ
+all the way up	いちばん上まで
+to the {1} {2} corner	{1}{2}の角へ
+all the way to the {1}	端まで: {1}
+turn Z {1}	Z を{1}回す
+By hand, {1}.	手で: {1}。
+If the table moves instead, push that: {1} has to end up over its {2}.	代わりにテーブルが動く場合はテーブルを押してください。最後に{1}が{2}の上に来るようにします。
+If the table moves instead, push that: {1} has to end up over its {2} edge.	代わりにテーブルが動く場合はテーブルを押してください。最後に{1}がこの端の上に来るようにします: {2}。
+If the bed moves instead, push that: {1} has to end up over its {2}.	代わりにベッドが動く場合はベッドを押してください。最後に{1}が{2}の上に来るようにします。
+If the bed moves instead, push that: {1} has to end up over its {2} edge.	代わりにベッドが動く場合はベッドを押してください。最後に{1}がこの端の上に来るようにします: {2}。
+The left tower	左の支柱
+The right tower	右の支柱
+The back tower	奥の支柱
+The first arm	1 番目のアーム
+The second arm	2 番目のアーム
+The third arm	3 番目のアーム
+The left carriage	左のキャリッジ
+The right carriage	右のキャリッジ
+The arm	アーム
+The frame	フレーム
+The {1} cable	ケーブル {1}
+The motor {1}	モーター {1}
+The carriage {1}	キャリッジ {1}
+The second carriage	2 番目のキャリッジ
+Print head {1}{2}	プリントヘッド {1}{2}
+{1}'s motor no.	{1}: モーター番号
+The heater {1}	ヒーター {1}
+Check that nothing is in the way and that the probe feels the bed.	邪魔なものがなく、プローブがベッドを検知しているか確認してください。
+Check the cable to it, and if that is a CAN bus, that both of its ends have their resistor.	そのケーブルを確認し、CAN バスなら両端に抵抗があるか確認してください。
+{1}: its Klipper does not suit	{1}: Klipper が合っていません
+It has no {1}.	{1} がありません。
+If that is a pin, check it in the settings.	それがピンなら、設定で確認してください。
+If not, flash the board with a current Klipper.	そうでなければ、最新の Klipper を基板に書き込んでください。
+Flash the board with a current Klipper, and check that the pins in the settings are its own.	最新の Klipper を基板に書き込み、設定のピンがその基板のものか確認してください。
+Check that the motors have power, and what the settings say of the drivers.	モーターに電源が来ているか、設定がドライバーについて何と言っているか確認してください。
+If it is where it belongs, find its phase out anew: ENDSTOP_PHASE_CALIBRATE.	正しい位置にあるなら、位相を調べ直してください: ENDSTOP_PHASE_CALIBRATE。
+The probe's pin does not move	プローブのピンが動きません
+Shaking at {1} Hz along {2}	{1} Hz で{2}方向に揺らしています
+Cutting	切断中
+Lay a sheet of paper on the print, under the nozzle.	プリントの上、ノズルの下に紙を 1 枚置いてください。
+Touch it off on the plate, on the stock's top where nothing was cut, then carry on.	素材の上面の何も切っていない所にプレートを置いて工具を触れさせ、それから続けてください。
+Move or touch off	動かす、または触れさせる
+The lid was opened	ふたが開きました
+The beam went off at once, and the head came to rest a little further on.	ビームはすぐに消え、ヘッドは少し先で止まりました。
+So a short piece of a line may not be cut.	そのため、線の短い部分が切れていないかもしれません。
+Shut the lid to carry on.	続けるには、ふたを閉めてください。
+The laser is not cooled	レーザーが冷却されていません
+Look at the chiller or the pump.	チラーかポンプを確認してください。
+The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.	ビームはすぐに消え、ヘッドは少し先で止まったので、線の短い部分が切れていないかもしれません。
+Is there a sheet on the bed?	ベッドにシートはありますか?
+If there is a nozzle in the head and the printer does not know which, say so first: Macros, under ⋯, INDX_HOLDS with its number, counted from 0.	ヘッドにノズルがあり、プリンターがどれか分からない場合は、先に知らせてください: ⋯ の中のマクロで、INDX_HOLDS に 0 から数えた番号を付けます。
+Is nothing in its way?	邪魔なものはありませんか?
+Then it begins with what is in the queue for it.	それから、待ち行列で待っているものを始めます。
+It is free	空いています
+Is the belt empty?	ベルトは空ですか?
+May the next thing begin?	次を始めてもいいですか?
+Say so once nothing is in its way.	邪魔なものがなくなったら知らせてください。
+It may	始めてよい
+Take it off the {1}{2}, or leave it there for the laser.	取り外すか ({1}{2})、レーザー用にそのまま残してください。
+, or leave it there for the laser	、またはレーザー用にそのまま残してください
+Move or set the zero	動かす、またはゼロ点を決める
+Its strongest line has {1}% power.	いちばん強い線の出力は {1}% です。
+For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it.	ここでプリントしたものは、そのままにしておきます。ファイルはプリントのあるベッドの同じ位置を切ります。
+For a sheet, lay it in: <1>{1}</1>.	板材は、置いてください: <1>{1}</1>。
+Then take the head to where the file has its zero, its front left, and set it.	次に、ファイルのゼロ点の位置 (左手前) にヘッドを動かし、そこをゼロにします。
+The edge it shows without the beam.	輪郭はビームなしで示します。
+{1}{2} The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	{1}{2} プリントヘッドがまだ熱いため、板材に垂れないように、先に横で冷まします。
+<1>Stay with it while it cuts.</1>	<1>切断中はそばにいてください。</1>
+What it cuts can catch fire, and an app cannot put that out.	切っているものに火がつくことがあり、アプリでは消せません。
+Then take the head to where the file has its zero, and set it.	次に、ファイルのゼロ点の位置にヘッドを動かし、そこをゼロにします。
+For a sheet, lay it in, take the head to where the file has its zero, its front left, and set it.	板材は、置いてから、ファイルのゼロ点の位置 (左手前) にヘッドを動かし、そこをゼロにします。
+For a sheet, lay it in, take the head to where the file has its zero, and set it.	板材は、置いてから、ファイルのゼロ点の位置にヘッドを動かし、そこをゼロにします。
+Lay the sheet in: <1>{1}</1>.	板材を置いてください: <1>{1}</1>。
+Lay the sheet in, take the head to where the file has its zero, its front left, and set it.	板材を置き、ファイルのゼロ点の位置 (左手前) にヘッドを動かし、そこをゼロにします。
+Lay the sheet in, take the head to where the file has its zero, and set it.	板材を置き、ファイルのゼロ点の位置にヘッドを動かし、そこをゼロにします。
+For a sheet, lay it in	板材は、置く
+Lay the sheet in	板材を置く
+Then	次に
+, its front left	 (左手前)
+Goggles on, everybody in the room: made for 10,600 nm.	部屋にいる全員が保護めがねを着用してください。10,600 nm 用のものです。
+Goggles on, everybody in the room: made for the wavelength on the laser.	部屋にいる全員が保護めがねを着用してください。レーザーに記された波長用のものです。
+Then shut the lid.	それから、ふたを閉めてください。
+10,600 nm	10,600 nm
+the wavelength on the laser	レーザーに記された波長
+The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	プリントヘッドがまだ熱いため、板材に垂れないように、先に横で冷まします。
+Start cutting	切断を始める
+Show the edge	輪郭を示す
+Lay in what it says: {1}.{2}The zero is where the needle touches the front left corner of the jig.	書かれているものを置いてください: {1}。{2}ゼロ点は、針が治具の左手前の角に触れる位置です。
+the boards and the tapes	基板とテープ
+Clamp the stock: <1>{1}</1>, and put in the <2>{2}</2>.	素材を固定し: <1>{1}</1>、取り付けてください: <2>{2}</2>。
+The file has its zero at the front left corner of the stock, on top: set it there.	ファイルのゼロ点は素材の左手前の角、上面にあります。そこをゼロにしてください。
+Later it asks for the {1}.	後で次のものを求めます: {1}。
+Clamp the stock: <1>{1}</1>, and set the zero where the file has its own.	素材を固定し: <1>{1}</1>、ファイルのゼロ点の位置をゼロにしてください。
+Clamp the stock, and put in the <1>{1}</1>.	素材を固定し、取り付けてください: <1>{1}</1>。
+Clamp the stock, and set the zero where the file has its own.	素材を固定し、ファイルのゼロ点の位置をゼロにしてください。
+, and put in the <1>{1}</1>.	、取り付けてください: <1>{1}</1>。
+, and set the zero where the file has its own.	、ファイルのゼロ点の位置をゼロにしてください。
+, and the	、
+({1}) has {2}	({1}) は {2}
+, in <1>{1}</1>	、<1>{1}</1> で
+Check the {1}'s thermistor wiring	サーミスターの配線を確認してください: {1}
+Camera	カメラ
+looking for {1}: the board that answers is {2}, and the settings have another canbus_uuid	{1} を探しています: 応答した基板は {2} で、設定の canbus_uuid と違います
+: the board that answers is {1}, and the settings have another canbus_uuid	: 応答した基板は {1} で、設定の canbus_uuid と違います
+Change them by hand, {1}	手で交換する、{1}
+Use the holder: up to {1} by hand	ホルダーを使う: 手で最大 {1}
+Use the holder: {1} by hand	ホルダーを使う: 手で {1}
+Written for a laser whose full power is at least S{1}, which is more than here.	全出力が S{1} 以上のレーザー用に書かれたもので、ここより大きい値です。
+It would burn too much	焼けすぎてしまいます
+{1} of {2}, making {3}, {4} given to other printers	{2} 個中 {1} 個、{3} 個を作成中、{4} 個はほかのプリンターへ
+{1} of {2}, making {3}	{2} 個中 {1} 個、{3} 個を作成中
+{1} of {2}, {3} given to other printers	{2} 個中 {1} 個、{3} 個はほかのプリンターへ
+, making {1}	、{1} 個を作成中
+{1} has {2} software, and this printer cannot talk to it.	{1} のソフトウェアは {2} で、このプリンターとは通信できません。
+{1} is answering…	{1} が応答しています…
+{1} cannot be reached.	{1} に接続できません。
+has {1} software, and this printer cannot talk to it.	のソフトウェアは {1} で、このプリンターとは通信できません。
+is answering…	が応答しています…
+cannot be reached.	に接続できません。
+Add a drawing (SVG or DXF) for the laser.	レーザー用の図面 (SVG または DXF) を追加してください。
+Add G-code from your slicer or CAM, one file or a whole assembly.	スライサーや CAM の G-code を追加してください。ファイル 1 つでも、アセンブリ全体でもかまいません。
+Add a drawing (SVG or DXF) for the mill.	フライス盤用の図面 (SVG または DXF) を追加してください。
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code	モデル (STL、OBJ、3MF、STEP)、アセンブリ、または G-code を追加
+Add G-code	G-code を追加
+<1><2>All printers</2><3>{1}</3></1>{2}<4>{3}</4>	<1><2>すべてのプリンター</2><3>{1}</3></1>{2}<4>{3}</4>
+<1><2>All printers</2><3>{1}</3></1>{2}<4>Asking them…</4>	<1><2>すべてのプリンター</2><3>{1}</3></1>{2}<4>問い合わせています…</4>
+<1><2>All printers</2><3/></1>{1}<4>{2}</4>	<1><2>すべてのプリンター</2><3/></1>{1}<4>{2}</4>
+<1><2>All printers</2><3/></1>{1}<4>Asking them…</4>	<1><2>すべてのプリンター</2><3/></1>{1}<4>問い合わせています…</4>
+1 printer does	該当するプリンターは 1 台
+{1} printers do	該当するプリンターは {1} 台
+They	それら
+Made in {1}, which is not the slicer here now	{1} で作られたもので、今ここにあるスライサーではありません
+Cura's own, with {1}	Cura のもの、{1} を変更
+nothing for X, Y and Z	X、Y、Z には何もなし
+{1} × {2} mm, over a belt	{1} × {2} mm、ベルトの上
+Servo	サーボ
+, set to {1}	、{1} に設定
+The probe is off by {1}	プローブのずれは {1} です
+The nozzle goes {1} lower	ノズルが {1} 下がります
+The nozzle goes {1} higher	ノズルが {1} 上がります
+That is what it found out about how high it is over its probe.	これが、プローブに対するノズルの高さとして分かった値です。
+The motor of {1} is evened out	{1} のモーターのむらをならしました
+It shakes {1}% less forwards and {2}% less backwards.	揺れが前進で {1}%、後退で {2}% 減りました。
+That counts while phase stepping is on.	フェーズステッピングがオンの間だけ有効です。
+SAVE_CONFIG writes it into its settings.	SAVE_CONFIG で設定に書き込まれます。
+{1}: {2} at {3} Hz	{1}: {2}、{3} Hz
+That leaves {1}% of the ringing, up to {2} mm/s².	残る振動は {1}%、{2} mm/s² までです。
+It goes by that until it is switched off.	電源を切るまで、これに従います。
+{1} for 100 mm to the right, {2} for 100 mm to the back	右へ 100 mm で {1}、奥へ 100 mm で {2}
+The nozzle follows it until the machine is switched off.	機械の電源を切るまで、ノズルはこれに合わせて動きます。
+To keep that, write it into its settings:	これを残すには、設定に書き込んでください:
+x_adjust: {1}, y_adjust: {2}, z_adjust: {3}	x_adjust: {1}, y_adjust: {2}, z_adjust: {3}
+How far its axes are from square	軸が直角からどれだけずれているか
+{1}: {2} clockwise	{1}: 時計回りに {2}
+{1}: {2} anticlockwise	{1}: 反時計回りに {2}
+no print head	プリントヘッドなし
+CNC machine	CNC 機械
+pick and place	部品実装
+· {1} mm nozzle	· ノズル {1} mm
+Each print stays on the belt until you have seen it, and the next one waits for you.	どのプリントも確認するまでベルトに残り、次のものはそれまで待ちます。
+Each print goes off the end of the belt, and the next one starts.	どのプリントもベルトの端から落ち、次のものが始まります。
+Belt	ベルト
+Goes on by {1} mm after each part	部品ごとに {1} mm 進みます
+Zero here	ここをゼロに
+For what it cuts.	切断用です。
+It is set already so that a file cuts at the same place of the bed as a print has it	プリントのあるベッドの同じ位置をファイルが切るように、すでに決めてあります
+Where the file has its own zero	ファイル自身のゼロ点の位置
+Thickness of the plate, mm	プレートの厚さ、mm
+Touch off	触れさせる
+Lay the plate on the stock, under the tool	プレートを素材の上、工具の下に置いてください
+Have a Home Secure camera look at it	Home Secure のカメラで見る
+Time lapses	タイムラプス
+Slicer for the laser	レーザー用スライサー
+Slicer for the mill	フライス盤用スライサー
+Circuit boards	プリント基板
+STEP files	STEP ファイル
+Recordings	記録
+What its sensors measured, for another computer	センサーが測ったもの、別のコンピューター用
+Name, size and motors.	名前、大きさ、モーター。
+A print head, a laser or a spindle can be added	プリントヘッド、レーザー、スピンドルを追加できます
+Name, size, nozzle, motors and heaters.	名前、大きさ、ノズル、モーター、ヒーター。
+Tapes and boards	テープと基板
+Where the needle finds them	針が取りに行く場所
+Time lapse of every print	すべてのプリントのタイムラプス
+A picture as each layer begins, kept on the SD card	層の始まりごとの写真、SD カードに保存
+cannot be reached by the printer.	にプリンターから接続できません。
+Is it on?	電源は入っていますか?
+is switched off, in its own app.	は自身のアプリでオフになっています。
+sees nothing.	には何も映っていません。
+Its own app says why.	理由は自身のアプリに表示されます。
+Camera that looks up at the {1}	上を見るカメラ: {1}
+Camera beside the needle	針の横のカメラ
+Camera beside the spindle	スピンドルの横のカメラ
+Puts every part straight before it goes on	すべての部品を置く前にまっすぐにします
+Finds boards and tapes, wherever they lie	基板とテープがどこにあっても見つけます
+Finds a board again that was turned over	裏返した基板をもう一度見つけます
+{1} · nothing to be seen	{1} · 何も見えません
+{1} · ready	{1} · 準備完了
+{1} · not set up yet	{1} · 未設定
+nothing to be seen	何も見えません
+not set up yet	未設定
+The webcam plugged into it	つないである Web カメラ
+On its USB port	その USB ポートにあります
+A Home Secure camera	Home Secure のカメラ
+A device of its own, wherever it is fixed	独立したデバイスで、どこに固定してもかまいません
+None is plugged in	何もつながれていません
+It stands on the jig and looks up.	治具の上に置かれ、上を見ます。
+Every part is held over it once: it is turned and moved until it hangs right, and what is not a good part is dropped.	どの部品も一度その上にかざします。まっすぐ吊られるまで回して動かし、良品でないものは落とします。
+It takes a webcam that is plugged in here, or a Home Secure camera, that can be sharp from a few centimetres.	ここにつないだ Web カメラか、数センチの距離でピントが合う Home Secure のカメラが必要です。
+The looking is done by the machine or the camera itself: nobody has to have this app open.	見るのは機械かカメラ自身です。このアプリを開いておく必要はありません。
+The looking is done by the mill or the camera itself: nobody has to have this app open.	見るのはフライス盤かカメラ自身です。このアプリを開いておく必要はありません。
+It is fixed beside the needle and looks down.	針の横に固定され、下を見ます。
+It finds two marks on every board and the holes in the tapes, so none of them has to lie exactly.	どの基板でも 2 つの目印を、テープでは穴を見つけるので、正確に置く必要はありません。
+It is fixed beside the spindle and looks down.	スピンドルの横に固定され、下を見ます。
+A board with copper on both sides needs no pins: once it is turned over, the camera finds two of its holes, and the back is cut where it belongs.	両面に銅がある基板でもピンは要りません。裏返すと、カメラが穴を 2 つ見つけ、裏面を正しい位置で切ります。
+Which one is it?	どれですか?
+It learns anew what it sees.	見え方を学習し直します。
+Keep {1}	{1} のままにする
+The webcam {1}	Web カメラ {1}
+The webcam	Web カメラ
+{1}, mm	{1}、mm
+Check one camera against the other	カメラどうしを照らし合わせる
+The needle does not turn, so this is needed before it can place anything.	針が回らないため、何かを置けるようになる前にこれが必要です。
+Lay a flat part on something flat and bring the needle down until it touches it.	平らな部品を平らなものの上に置き、触れるまで針を下げてください。
+It is picked up, looked at from below, put back and looked at from above.	部品を持ち上げて下から見て、戻して上から見ます。
+Better than you can see where the tip is.	先端の位置を目で見るよりも正確です。
+How thick the part is	部品の厚さ
+Another camera	別のカメラ
+Do without it	なしで済ませる
+It is looking	見ています
+The machine moves by itself for a minute or so.	1 分ほど、機械がひとりでに動きます。
+Keep your hands away.	手を近づけないでください。
+That did not work	うまくいきませんでした
+It is ready	準備ができました
+What it saw while it learned was at most 0.01 mm off.	学習中に見たもののずれは最大 0.01 mm でした。
+If the camera is moved, set it up again.	カメラが動いたら、設定し直してください。
+What it saw while it learned was at most {1} mm off.	学習中に見たもののずれは最大 {1} mm でした。
+Vacuum	吸引
+Print a dark round dot, 2 to 5 mm wide, on white paper.	白い紙に、直径 2～5 mm の濃い丸い点を印刷してください。
+Cut it out with a wide margin and hang it on the needle, the dot below and a millimetre beside its middle	余白を広く残して切り取り、点を下に、針の中心から 1 mm ずらして針に吊ってください
+Bring it over the camera, until the dot is near the middle and sharp	点が中央付近でくっきり見えるまで、カメラの上に動かしてください
+How wide is the dot?	点の直径はどれだけですか?
+How wide the dot is	点の直径
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the jig.	直径 1～4 mm の濃い丸い点がある白い紙を、治具の上に平らに置いてください。
+Bring the tip of the {1} onto its middle, until it touches	先端を点の中心に、触れるまで近づけてください: {1}
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the table.	直径 1～4 mm の濃い丸い点がある白い紙を、テーブルの上に平らに置いてください。
+It was there ✓	そこにありました ✓
+Go up, and bring the camera over the dot, until that is near the middle and sharp	上げてから、点が中央付近でくっきり見えるまで、カメラを点の上に動かしてください
+Set it up again	設定し直す
+Goes on until it is told to end	終わるように言われるまで続きます
+{1} · {2} s · {3} a second · there was no room for the rest	{1} · {2} 秒 · 毎秒 {3} · 残りを入れる場所がありませんでした
+{1} · {2} s · {3} a second	{1} · {2} 秒 · 毎秒 {3}
+{1} · {2} · {3} a second · there was no room for the rest	{1} · {2} · 毎秒 {3} · 残りを入れる場所がありませんでした
+{1} · {2} · {3} a second	{1} · {2} · 毎秒 {3}
+· there was no room for the rest	· 残りを入れる場所がありませんでした
+What its sensors measured, for programs on another computer.	センサーが測ったもの、別のコンピューターのプログラム用です。
+They are gone when the printer restarts.	プリンターが再起動すると消えます。
+None.	なし。
+ACCELEROMETER_MEASURE begins one and ends it, and TEST_RESONANCES makes one of each test.	ACCELEROMETER_MEASURE で記録を始めたり終えたりし、TEST_RESONANCES は試験ごとに 1 つ作ります。
+Tables (CSV) as Klipper writes them, for its calibrate_shaper.py and others.	Klipper が書くのと同じ表 (CSV) で、calibrate_shaper.py などに使えます。
+Tables (CSV) as Klipper writes them: how far the motor had turned, in 65,536ths of a turn.	Klipper が書くのと同じ表 (CSV) で、モーターが回った量を 1 回転の 65,536 分の 1 単位で表します。
+Save every sample	すべての測定値を保存
+Save its frequencies	周波数を保存
+, for its calibrate_shaper.py and others	、calibrate_shaper.py などに使えます
+: how far the motor had turned, in 65,536ths of a turn	: モーターが回った量、1 回転の 65,536 分の 1 単位
+· on that printer	· そのプリンターにあります
+· kept by other printers	· ほかのプリンターが保存しています
+Turn them on under Camera, and every print makes one.	カメラの項目でオンにすると、プリントごとに 1 つ作られます。
+· {1} MB	· {1} MB
+Save the video	動画を保存
+Making a video	動画を作成中
+Labels	ラベル
+For those with a label printer	ラベルプリンターをお持ちの方に
+Print a label	ラベルを印刷
+Label as a picture	画像としてのラベル
+For a label printer.	ラベルプリンター用です。
+When a roll comes off, you are offered one with its letters, what it is, and bars to scan instead of typing.	リールを外すと、識別文字、種類、入力の代わりに読み取れるバーコードの付いたラベルを作れます。
+How large are they, in mm?	大きさは何 mm ですか?
+Labels for rolls	リール用のラベル
+No labels	ラベルなし
+A label for {1}	{1} 用のラベル
+No barcode to be seen.	バーコードが見つかりません。
+Fill the picture with it, in good light and without glare.	明るい所で反射を避け、画面いっぱいに写してください。
+That picture could not be read: {1}	その画像は読み取れませんでした: {1}
+Scan the barcode or its label	バーコードかラベルを読み取る
+Reading the barcode…	バーコードを読み取っています…
+Filament data from the Open Filament Database and OpenPrintTag	フィラメントのデータは Open Filament Database と OpenPrintTag のものです
+An empty one weighs {1} g.	空のリールは {1} g です。
+{1} × {2} mm of {3}, for a laser	{1} × {2} mm、{3}、レーザー用
+{1} × {2} mm, for a laser	{1} × {2} mm、レーザー用
+This printer has no slicer yet	このプリンターにはまだスライサーがありません
+The slicer makes a model into something to print.	スライサーは、モデルをプリントできるものに変えます。
+The slicer	スライサー
+There is no slicer for mills here yet	ここにはまだフライス盤用のスライサーがありません
+It makes models and drawings into something that a mill can cut.	モデルや図面を、フライス盤で切れるものに変えます。
+The slicer for mills	フライス盤用スライサー
+What reads STEP files is not here yet	STEP ファイルを読むものがまだありません
+It makes a STEP file into a model that can be printed or milled.	STEP ファイルを、プリントやフライス加工ができるモデルに変えます。
+What reads STEP files	STEP ファイルを読むもの
+There is no slicer for lasers here yet	ここにはまだレーザー用のスライサーがありません
+It makes drawings into something that a laser can cut.	図面を、レーザーで切れるものに変えます。
+The slicer for lasers	レーザー用スライサー
+The lists are not here yet	リストがまだありません
+They are the printers that a setup can begin with, and the filaments that have a barcode.	設定の出発点にできるプリンターと、バーコードのあるフィラメントの一覧です。
+What makes circuit boards is not here yet	プリント基板を作るものがまだありません
+It makes the files of a circuit board into something that a mill can cut, and lists of parts into something that a needle can put on.	プリント基板のファイルをフライス盤で切れるものに、部品表を針で置けるものに変えます。
+The slicer for circuit boards	プリント基板用スライサー
+with an internet connection	インターネットに接続して
+Open this app once {1}.	このアプリを一度開いてください: {1}。
+The printer then keeps everything on its SD card, for all who use it.	その後はプリンターが SD カードにすべて保存し、使う人全員で使えます。
+Put an SD card, formatted as FAT32, into the printer before you switch it on, and open this app once {1}.	電源を入れる前に FAT32 でフォーマットした SD カードをプリンターに入れ、このアプリを一度開いてください: {1}。
+The printer then keeps everything on the card, for all who use it.	その後はプリンターがカードにすべて保存し、使う人全員で使えます。
+Or open this app once {1} on this phone or computer: the browser keeps it too.	または、この電話かコンピューターでこのアプリを一度開いてください: {1}。ブラウザーにも保存されます。
+Without the internet a computer that has this printer's source can put everything on the card: ./flash-it.sh with the printer connected, or ./flash-it.sh --card with the card in the computer.	インターネットがない場合は、このプリンターのソースがあるコンピューターでカードにすべて書き込めます: プリンターをつないで ./flash-it.sh、またはカードをコンピューターに入れて ./flash-it.sh --card。
+So that it is there next time	次回もここにあるように
+{1} is coming from another printer	{1} を別のプリンターから取得しています
+It comes from {1}	取得元: {1}
+It comes from the file	ファイルから取り込みます
+Update to {1}	{1} に更新
+Change to {1}	{1} に変更
+Update to	次に更新:
+Change to	次に変更:
+This would take the place of {1}, and is not a newer version of it.	これは {1} に取って代わりますが、その新しい版ではありません。
+It is not signed by whoever makes this printer's software.	このプリンターのソフトウェアの作成者による署名がありません。
+It could send anything to your printers that a file you add could.	追加したファイルと同じように、プリンターに何でも送れてしまいます。
+Use it only if you trust where it is from.	出どころを信頼できる場合だけ使ってください。
+Choose a file	ファイルを選ぶ
+The file is {1}.slicer, in web/slicer/releases of this printer's source: the one with the highest number up to {2}.	ファイルは {1}.slicer で、このプリンターのソースの web/slicer/releases にあります。{2} までで番号がいちばん大きいものです。
+A file can be another slicer too.	ファイルは別のスライサーでもかまいません。
+They are {1}.	これらは {1} です。
+It is {1}.	これは {1} です。
+They are	これらは
+It is	これは
+Looking for a newer one…	新しい版を探しています…
+There is no newer one.	新しい版はありません。
+This printer has no SD card to keep it on, so each browser that needs it gets it once and keeps it.	このプリンターには保存用の SD カードがないため、必要とするブラウザーがそれぞれ一度取得して保存します。
+This printer keeps it on its SD card, and your browser keeps it too, so that it only comes from the printer when that has another one.	このプリンターは SD カードに保存し、ブラウザーも保存するので、プリンターに別のものがある時だけプリンターから取得します。
+Your browser has it, and gives it to the printer for its SD card when nothing is being made.	ブラウザーにあり、何も作っていない時にプリンターの SD カードへ渡します。
+Whether there is a newer one could not be found out just now.	新しい版があるかどうか、今は確認できませんでした。
+{1}, where it is published, cannot be reached.	公開元の {1} に接続できません。
+Is this phone or computer on the internet?	この電話かコンピューターはインターネットにつながっていますか?
+It is not here.	ここにはありません。
+This is not a slicer for a printer	これはプリンター用のスライサーではありません
+{1} is for something else	{1} は別の用途のものです
+Only the owner of this printer can have it use a slicer that is not signed	署名のないスライサーを使わせられるのは、このプリンターの所有者だけです
+This slicer needs newer printer software: version {1} of the slicer interface, and this printer has {2}	このスライサーにはもっと新しいプリンターのソフトウェアが必要です: スライサーインターフェースのバージョン {1}、このプリンターは {2}
+This slicer needs older printer software: version {1} of the slicer interface, and this printer has {2}	このスライサーにはもっと古いプリンターのソフトウェアが必要です: スライサーインターフェースのバージョン {1}、このプリンターは {2}
+What {1} has is not signed by whoever makes this printer's software, so it is not used	{1} にあるものには、このプリンターのソフトウェアの作成者による署名がないため、使いません
+Some of it is missing	一部が欠けています
+The slicer could not be fetched: {1}	スライサーを取得できませんでした: {1}
+Reading the STEP file…	STEP ファイルを読み込んでいます…
+One assembly at a time: add the other afterwards	アセンブリは 1 つずつです。もう 1 つは後で追加してください
+Mill it	フライス加工する
+With the laser	レーザーで
+With the mill	フライス盤で
+There is neither a printer nor a mill here	ここにはプリンターもフライス盤もありません
+Slice it first, with the slicer for that printer, and add the sliced file	先にそのプリンター用のスライサーでスライスし、スライス済みのファイルを追加してください
+This device takes G-code, not models	このデバイスが受け付けるのは G-code で、モデルではありません
+A drawing is for a laser cutter or a mill, and there is none here	図面はレーザーカッターかフライス盤用ですが、ここにはどちらもありません
+Assembly	アセンブリ
+The zero is set	ゼロ点を決めました
+Labels are from 10 to 200 mm	ラベルは 10～200 mm です
+CORE One or One+	CORE One または One+
+CORE One L or L+	CORE One L または L+
+INDX, 4 tools	INDX、工具 4 本
+INDX, 8 tools	INDX、工具 8 本
+Its settings, as in Klipper's printer.cfg	Klipper の printer.cfg と同じ形の設定
+Something in its settings does not make sense: {1} {2} ({3}).	設定に正しくないところがあります: {1} {2} ({3})。
+Something in its settings does not make sense: {1} ({2}).	設定に正しくないところがあります: {1} ({2})。
+Something in its settings does not make sense: ({1}).	設定に正しくないところがあります: ({1})。
+Another one with Klipper	Klipper を使う別のプリンター
+It keeps its own firmware.	元のファームウェアのままです。
+This device gives it what to print, and says how that goes.	このデバイスがプリントするものを渡し、進み具合を知らせます。
+It has Moonraker, as with Mainsail or Fluidd	Mainsail や Fluidd と同じように Moonraker があるもの
+Which printer is it?	どのプリンターですか?
+How is it connected?	どうつながっていますか?
+With a USB cable	USB ケーブルで
+Safest.	いちばん安全です。
+The printer is on no network: only this device reaches it, and it does not reach the internet.	プリンターはどのネットワークにもつながりません。接続できるのはこのデバイスだけで、プリンターからインターネットにも出られません。
+There is a printer on this device's cable already.	このデバイスのケーブルには、すでにプリンターがあります。
+Another one needs a device of its own.	もう 1 台には専用のデバイスが必要です。
+Over your Wi-Fi	Wi-Fi 経由で
+Easiest.	いちばん簡単です。
+But whatever else is on your Wi-Fi can reach the printer too.	ただし、同じ Wi-Fi にあるほかのものもプリンターに接続できてしまいます。
+Plug the cable into this device's USB socket and into the printer's, where a USB stick would go.	このデバイスの USB 端子と、プリンターの USB メモリーを挿す端子を、ケーブルでつないでください。
+Switch the printer's own Wi-Fi off, on its screen.	プリンター自身の Wi-Fi は、プリンターの画面でオフにしてください。
+While that is on, others can reach it past this device.	オンの間は、このデバイスを通さずにほかから接続できてしまいます。
+Have the printer on the same Wi-Fi or network cable as this device, and a USB stick at hand.	プリンターをこのデバイスと同じ Wi-Fi かネットワークケーブルにつなぎ、USB メモリーを用意してください。
+It gets two small files from here.	ここから小さなファイルを 2 つ渡します。
+It keeps Prusa's firmware, and nothing on it is opened.	Prusa のファームウェアのままで、何も開けません。
+It is no longer in Prusa Connect while it is here: one or the other.	ここにある間は Prusa Connect には出ません。どちらか一方だけです。
+On the printer's screen, open the network settings and switch on <1>LAN Only</1>.	プリンターの画面でネットワーク設定を開き、<1>LAN Only</1> をオンにしてください。
+Switch on <1>Developer Mode</1> there, too.	そこで <1>Developer Mode</1> もオンにしてください。
+Without it the printer does not print what others send.	これがないと、ほかから送られたものをプリントしません。
+Bambu's cloud and its Handy app do not work while these are on.	これらがオンの間、Bambu のクラウドとアプリ Handy は使えません。
+Switch them off again, and all is as before.	オフに戻せば、すべて元どおりです。
+Have the printer on the same Wi-Fi as this device.	プリンターをこのデバイスと同じ Wi-Fi につないでください。
+Its address is on its screen, in the network settings.	アドレスは、プリンターの画面のネットワーク設定にあります。
+Your printer	あなたのプリンター
+Its address	アドレス
+Have your router always give it the same one, or it is not found after a while.	ルーターが常に同じアドレスを割り当てるようにしてください。そうしないと、しばらくすると見つからなくなります。
+Access code	アクセスコード
+Beside LAN Only on its screen	画面の LAN Only の横
+Serial number	シリアル番号
+In its settings, under Device.	設定の Device の中にあります。
+With it nobody else can pass for this printer.	これがあれば、ほかのものがこのプリンターになりすますことはできません。
+Its model, as your slicer calls it	スライサーでの機種名
+In a file from the slicer it is after “printer_model =”	スライサーのファイルでは「printer_model =」の後にあります
+Width, mm	幅、mm
+Depth, mm	奥行き、mm
+Height, mm	高さ、mm
+API key, if it asks for one	API キー、求められた場合
+Its nozzle	ノズル
+Making what the printer knows this device by.	プリンターがこのデバイスを見分けるためのものを作っています。
+Finding out this device's own address.	このデバイス自身のアドレスを調べています。
+Save both of these on the stick, not in a folder and with these names.	両方を USB メモリーに、フォルダーに入れずにこの名前のまま保存してください。
+Put the stick into the printer.	USB メモリーをプリンターに挿してください。
+Leave it there: the files to print go on it, too.	挿したままにしてください。プリントするファイルもそこに入ります。
+On its screen: <1>Settings</1>, <2>Network</2>, <3>Prusa Connect</3>, <4>Load Settings</4>.	プリンターの画面で: <1>Settings</1>、<2>Network</2>、<3>Prusa Connect</3>、<4>Load Settings</4>。
+Then switch <1>Connect</1> on there.	それから、そこで <1>Connect</1> をオンにしてください。
+Delete both files from the stick when it is found.	見つかったら、両方のファイルを USB メモリーから削除してください。
+Whoever has them could pass for this printer.	これらを持つ人は、このプリンターになりすませてしまいます。
+Do not press “Add Printer to Connect”.	「Add Printer to Connect」は押さないでください。
+Have your router always give this device the same address, {1}: the printer looks for it there.	ルーターがこのデバイスに常に同じアドレス {1} を割り当てるようにしてください。プリンターはそこを探します。
+Two files for a USB stick	USB メモリー用の 2 つのファイル
+Waiting for the printer…	プリンターを待っています…
+Add a file that was sliced for it, and it goes to the printer as soon as that is free.	このプリンター用にスライスしたファイルを追加すると、空き次第プリンターに送られます。
+{1} is there	{1} が見つかりました
+Now delete prusa_printer_settings.ini and connect.der from the USB stick.	prusa_printer_settings.ini と connect.der を USB メモリーから削除してください。
+The printer has copied them.	プリンターはもうコピーしました。
+That takes a moment.	少し時間がかかります。
+It is not there yet	まだ見つかりません
+Looking for it…	探しています…
+This device goes on trying.	このデバイスは試し続けます。
+The address	アドレス
+The serial number	シリアル番号
+The access code	アクセスコード
+The API key	API キー
+The size	大きさ
+This device does not drive printers with a firmware of their own.	このデバイスは、独自のファームウェアを持つプリンターを動かしません。
+{1} does not look right: letters, digits, dots and dashes only.	{1} は正しくないようです。使えるのは文字、数字、点、ハイフンだけです。
+is not a number that makes sense	は意味のある数ではありません
+does not look right: letters, digits, dots and dashes only	は正しくないようです。使えるのは文字、数字、点、ハイフンだけです
+There is no sliced plate in it.	スライス済みのプレートが入っていません。
+In the slicer, slice it first and export the sliced file	先にスライサーでスライスし、スライス済みのファイルを書き出してください
+up, or the bed down	上へ、またはベッドが下へ
+to the back, or the bed to the front	奥へ、またはベッドが手前へ
+The {1} arm	アーム {1}
+round against the clock, seen from above	上から見て反時計回りに
+away from the middle	中心から離れる方へ
+out, so that it gets longer	外へ、長くなるように
+to the right	右へ
+The bed that turns	回るベッド
+A carriage	キャリッジ
+A motor	モーター
+The probe	プローブ
+The nozzle's load cell	ノズルのロードセル
+The probe's sensor	プローブのセンサー
+A board of its own	専用の基板
+The nozzle's fan	ノズルのファン
+The fan	ファン
+The filament's switch	フィラメントスイッチ
+The BLTouch	BLTouch
+Measuring the bed	ベッドの測定
+The extruder	エクストルーダー
+The machine	機械
+Input shaping	入力整形
+Homing Z	Z の原点復帰
+The spindle	スピンドル
+The laser	レーザー
+The filament's way	フィラメントの経路
+Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.	プリンターの Z にはスイッチかプローブが必要です。ノズルの高さを毎回手で十分正確に合わせることはできません。
+{1} finds its place in a way that is not supported.	{1} の位置の決め方には対応していません。
+Fit a switch, and say where it is with position_endstop.	スイッチを取り付け、position_endstop で位置を指定してください。
+It moves in a way that is not supported yet.	この動き方にはまだ対応していません。
+Printers with a motor for each axis, CoreXY, CoreXZ, the hybrids of those, deltas, belts, and Klipper's rotary_delta, deltesian, polar, winch and generic_cartesian are.	対応しているのは、軸ごとにモーターがあるもの、CoreXY、CoreXZ、それらのハイブリッド、デルタ、ベルト、そして Klipper の rotary_delta、deltesian、polar、winch、generic_cartesian です。
+A machine without X, Y and Z has none there.	X、Y、Z のない機械では、そこは none です。
+A macro does not work: {1}	マクロが動きません: {1}
+What makes the laser's light has to be said: diode or co2.	レーザーの光を出すものを指定してください: diode または co2。
+A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin.	CO₂ 管は冷却しないと 1 分以内に割れるため、冷却中だと知らせるものが必要です: cooling_pin につないだ流量スイッチです。
+A diode without one says none.	それがないダイオードでは none とします。
+{1} is missing.	{1} がありません。
+Say none if there is no such switch.	そのようなスイッチがなければ none としてください。
+{1} has to connect to ground while all is well (^!), so that a wire that has come off counts as open.	{1} は、正常な間はグラウンドにつながっている必要があります (^!)。そうすれば、外れた線は開いたものとして扱われます。
+is missing.	がありません。
+Say none if there is no such switch	そのようなスイッチがなければ none としてください
+has to connect to ground while all is well (^!), so that a wire that has come off counts as open	は、正常な間はグラウンドにつながっている必要があります (^!)。そうすれば、外れた線は開いたものとして扱われます
+A laser that is on while its wire is low would be on while this chip starts.	信号線が Low の間に点くレーザーは、このチップの起動中に点いてしまいます。
+It needs an inverter in between.	間にインバーターが必要です。
+There is one USB port here, for one board or for one adapter to the CAN bus.	ここの USB ポートは 1 つで、基板 1 枚か CAN バスのアダプター 1 つに使えます。
+The others have to be on that bus or on a serial wire.	ほかはそのバスかシリアル線につなぐ必要があります。
+The Palette needs the USB port, and one of its own boards has that.	Palette には USB ポートが必要ですが、専用基板の 1 枚が使っています。
+That board has to be on a serial wire or on a CAN bus.	その基板はシリアル線か CAN バスにつなぐ必要があります。
+Two of its boards cannot be on one wire, and a wire takes the pins that a motor would have here: wire 1 those of X's, and wire 2 those of Y's.	1 本の線に基板 2 枚はつなげず、線はここでモーターが使うはずのピンを使います: 線 1 は X のピン、線 2 は Y のピンです。
+So those have to be on its own boards.	そのため、それらは専用基板につなぐ必要があります。
+The CAN bus takes the pins that the filament's motor would have here, so that has to be on one of its own boards.	CAN バスは、ここでフィラメントのモーターが使うはずのピンを使うため、そのモーターは専用基板の 1 枚につなぐ必要があります。
+It can have eight boards of its own at most.	専用基板は最大 8 枚です。
+The canbus_uuid of a board has twelve digits and letters.	基板の canbus_uuid は 12 文字の英数字です。
+Klipper calls it that, too.	Klipper でも同じ呼び名です。
+{1}: {2} is wired in a way that is not supported.	{1}: {2} の配線方法には対応していません。
+{1}: {2} has to be on the same board as the rest of it.	{1}: {2} は残りと同じ基板につなぐ必要があります。
+{1}: {2} is not a pin of this board that is free for that.	{1}: {2} は、この基板でそれに使える空きピンではありません。
+There are {1}, but for what a laser, a probe and the filament's switch take, for thermistors {2}, and for lights in a chain gpio{3}.	使えるのは {1} です。ただしレーザー、プローブ、フィラメントスイッチが使う分は除きます。サーミスター用は {2}、連結ライト用は gpio{3} です。
+{1}: {2} is taken already.	{1}: {2} はすでに使われています。
+{1} has a temperature sensor that is not supported here.	{1} の温度センサーは、ここでは対応していません。
+A MAX6675, 31855, 31856 or 31865 has to be on a board of the printer's own.	MAX6675、31855、31856、31865 はプリンターの専用基板につなぐ必要があります。
+does not go with the rest	はほかと合いません
+is not supported	には対応していません
+Which one do you have?	お持ちなのはどれですか?
+Getting the list of printers…	プリンターの一覧を取得しています…
+Custom printer	自作プリンター
+A print head	プリントヘッド
+A laser	レーザー
+A spindle	スピンドル
+A needle that picks parts up	部品を拾う針
+It has to have something to make things with	何かを作るためのものが必要です
+Printer	プリンター
+Its size is Cura's.	大きさは Cura のものです。
+Nobody has written down the rest.	残りはどこにも記録がありません。
+Its size is Cura's, and how it moves is Marlin's for the {1}.	大きさは Cura のもの、動き方は Marlin の {1} 用のものです。
+They are Klipper's for the {1}.	Klipper の {1} 用のものです。
+Klipper's settings and Cura's do not agree: {1} and {2}.	Klipper と Cura の設定が一致しません: {1} と {2}。
+Klipper's settings and others do not agree.	Klipper の設定がほかと一致しません。
+It is 8 on some of these and 4 on others.	これらの中には 8 のものと 4 のものがあります。
+Turn the screw once by hand, and measure how far it goes.	ねじを手で 1 回転させ、どれだけ動くか測ってください。
+Its maker says so, often as its build volume: look in the manual, or search for “{1} build volume”.	メーカーが造形サイズなどとして示しています。説明書を見るか、「{1} 造形サイズ」で検索してください。
+Do not find out by moving the head.	ヘッドを動かして調べないでください。
+Its maker says so, often as its build volume: look in the manual, or search for “its name build volume”.	メーカーが造形サイズなどとして示しています。説明書を見るか、名前と「造形サイズ」で検索してください。
+Router	フライス盤
+Laser	レーザー
+Picker	部品実装機
+Another 3D printer	別の 3D プリンター
+A CNC router or mill	CNC フライス盤
+A laser cutter	レーザーカッター
+A pick and place machine	部品実装機
+CORE One and One+, also Gen 2	CORE One と One+、Gen 2 も
+CORE One L and L+	CORE One L と L+
+The list of printers is not here	プリンターの一覧がここにありません
+Without the list	一覧なしで
+You are asked more about a printer: its size and how it moves.	プリンターについては、大きさや動き方など、もう少し質問があります。
+Or paste its Klipper settings.	または Klipper の設定を貼り付けてください。
+Not in the list	一覧にない
+No printer has that name.	その名前のプリンターはありません。
+Try a shorter word, or choose another one below.	もっと短い言葉で試すか、下から別のものを選んでください。
+Which one exactly?	正確にはどれですか?
+{1} is the name of more than one, and they differ inside.	{1} という名前のものは複数あり、中身が違います。
+Another one, or I am not sure	別のもの、または分からない
+to the right of	次の右側:
+to the left	左へ
+How far {1} {2} the beam is, in mm	ビームまでの距離 ({1} {2})、mm
+How far {1} {2} its middle is, in mm	中心までの距離 ({1} {2})、mm
+The beam	ビーム
+Less than 0 if it is {1}.	次の場合は 0 より小さい値です: {1}。
+Make a mark with each of them without moving the machine, and measure from one to the other: what is cut on a print is off by as much as this is.	機械を動かさずにそれぞれで印を付け、その間を測ってください。この値がずれた分だけ、プリントの上の切断もずれます。
+A motor for each axis	軸ごとに 1 つのモーター
+CoreXY: two motors move the head together	CoreXY: 2 つのモーターが一緒にヘッドを動かす
+Three arms (delta)	3 本のアーム (デルタ)
+How it moves	動き方
+What it prints on	プリントする面
+A bed	ベッド
+A belt without an end	端のないベルト
+How the head moves	ヘッドの動き方
+Does a motor move the head or the table up and down?	ヘッドかテーブルをモーターで上下に動かしますか?
+Many lasers are focused by hand.	手で焦点を合わせるレーザーも多くあります。
+Its own boards	専用基板
+What drives its motors?	モーターを動かすのは何ですか?
+The boards that it has	元からある基板
+Drivers wired to this board	この基板に配線したドライバー
+Its own boards keep the Klipper that they have, and everything that is wired to them.	専用基板は Klipper も配線もそのままです。
+This one takes the place of the computer that they were connected to.	この基板は、それらがつながっていたコンピューターの代わりになります。
+How is the mainboard connected?	メインボードはどうつながっていますか?
+How is its board {1} connected?	基板 {1} はどうつながっていますか?
+its board {1}	基板 {1}
+Serial wire 1	シリアル線 1
+Serial wire 2	シリアル線 2
+Wire 1 is GPIO 14, to what the board hears on, and GPIO 15, from what it says on.	線 1 は GPIO 14 (基板の受信側へ) と GPIO 15 (基板の送信側から) です。
+Wire 2 is GPIO 16 and 17.	線 2 は GPIO 16 と 17 です。
+For those its Klipper has to be made for that serial port, and as fast as it goes: 1000000 baud.	その場合、Klipper をそのシリアルポート用に、最高速度の 1000000 ボーでビルドする必要があります。
+How is the CAN bus of its boards connected?	基板の CAN バスはどうつながっていますか?
+A transceiver on GPIO 12 and 13	GPIO 12 と 13 のトランシーバー
+Over USB	USB 経由
+Over USB is with an adapter (candleLight, CANable, U2C), or a mainboard whose Klipper was made as a USB to CAN bus bridge.	USB 経由とは、アダプター (candleLight、CANable、U2C) か、Klipper を USB–CAN バスブリッジとしてビルドしたメインボードを使うことです。
+How big it is	大きさ
+Width of the bed, in mm	ベッドの幅、mm
+How high the nozzle is over the bed when its switches are pressed, in mm	スイッチが押された時のベッドからノズルまでの高さ、mm
+Measure it once with the head at the top.	ヘッドをいちばん上にして一度測ってください。
+It is set exactly later, with a sheet of paper.	正確な調整は、後で紙を使って行います。
+The arms	アーム
+Length of an arm, from joint to joint, in mm	アームの長さ、関節から関節まで、mm
+Measure from the middle of one joint to the middle of the other, to a tenth of a millimetre if you can.	片方の関節の中心からもう片方の中心まで、できれば 0.1 mm 単位で測ってください。
+From the middle to the joints, in mm	中心から関節まで、mm
+With the head in the middle: how much further out an arm's upper joint is than its lower one, seen from above.	ヘッドが中央にある時、アームの上の関節が下の関節よりどれだけ外側にあるか、上から見た値です。
+A millimetre wrong makes prints hollow or domed.	1 mm 違うと、プリントがへこんだり膨らんだりします。
+Width of the belt that it prints on, in mm	プリントするベルトの幅、mm
+Depth of the bed, in mm	ベッドの奥行き、mm
+How far X gets, in mm	X が届く範囲、mm
+How far the head goes up its frame, in mm	ヘッドがフレームを上がる距離、mm
+How far Y gets, in mm	Y が届く範囲、mm
+How far Z gets, in mm	Z が届く範囲、mm
+Width of what it cuts, in mm	切れる範囲の幅、mm
+Depth of what it cuts, in mm	切れる範囲の奥行き、mm
+How far it goes up and down, in mm	上下に動く距離、mm
+How far X goes, in mm	X が動く距離、mm
+How far Y goes, in mm	Y が動く距離、mm
+How far Z goes, in mm	Z が動く距離、mm
+How high it prints, in mm	プリントできる高さ、mm
+How far the belt goes on after a part, in mm	部品ごとにベルトが進む距離、mm
+Far enough for the part to fall off: about from the nozzle to the end of the belt.	部品が落ちるのに十分な距離: ノズルからベルトの端までくらいです。
+The motors	モーター
+Microsteps{1}	マイクロステップ{1}
+What your motor drivers are set to, by their jumpers or switches.	モータードライバーのジャンパーやスイッチで設定されている値です。
+Steps in one turn{1}	1 回転のステップ数{1}
+200 (1.8° each)	200 (1 ステップ 1.8°)
+400 (0.9° each)	400 (1 ステップ 0.9°)
+It is on the motors' labels.	モーターのラベルに書いてあります。
+X and Y	X と Y
+Microsteps that its old board made for {1}	以前の基板のマイクロステップ: {1}
+Marlin has {1} steps per mm there.	Marlin ではそこが 1 mm あたり {1} ステップです。
+With this and the steps in one turn, the rest is worked out.	これと 1 回転のステップ数から、残りを計算します。
+Leave it if you are not sure, and measure instead.	分からなければそのままにして、代わりに測ってください。
+For a belt: how many teeth the motor's wheel has, times how far they are apart.	ベルトの場合: モーターの歯車の歯数 × 歯の間隔です。
+For a screw: how far one turn moves it.	ねじの場合: 1 回転で動く距離です。
+Or work it out from the steps per mm in its old firmware (M503 shows them after M92): steps in one turn × microsteps there ÷ steps per mm.	または、以前のファームウェアの 1 mm あたりのステップ数から計算します (M503 で M92 の後に表示されます): 1 回転のステップ数 × そのマイクロステップ ÷ 1 mm あたりのステップ数。
+{1} moves in one turn of its motor, in mm	{1}: モーター 1 回転で動く距離、mm
+The belt	ベルト
+What goes up and down	上下に動くもの
+Steps in one turn × microsteps ÷ steps per mm of the extruder, as above.	上と同じく、1 回転のステップ数 × マイクロステップ ÷ エクストルーダーの 1 mm あたりのステップ数です。
+Measure it to be exact: mark the filament, and see how much goes in.	正確に知るには測ってください: フィラメントに印を付け、どれだけ入るかを見ます。
+The switches	スイッチ
+Which of X and Y have a switch at one end?	X と Y のうち、端にスイッチがあるのはどれですか?
+Both	両方
+Only X	X だけ
+Only Y	Y だけ
+Neither	どちらもない
+Without one, you push the head to its end by hand each time the machine is switched on or was stopped, and say so in the app.	スイッチがない場合は、電源を入れた時や停止した後に毎回、手でヘッドを端まで押し、アプリで知らせます。
+From then on it knows where it is, as others do.	それ以降は、ほかのものと同じように自分の位置が分かります。
+Is there a switch at the top of Z?	Z の上端にスイッチはありますか?
+Without one, you turn it all the way up by hand each time.	スイッチがない場合は、毎回手でいちばん上まで回します。
+It is at the {1}.	ここにあります: {1}。
+Which end you push {1} to	{1} をどちらの端へ押すか
+Which end {1}'s switch is at	{1} のスイッチがある端
+The {1}	側: {1}
+you have pushed it to its end	端まで押した時
+its switch is pressed	スイッチが押された時
+Where X is when {1}, in mm	{1}の X の位置、mm
+0 at the left, or the width of what it cuts at the right.	左なら 0、右なら切れる範囲の幅です。
+At the right edge it is the width of the bed.	右端ならベッドの幅です。
+Where Y is when {1}, in mm	{1}の Y の位置、mm
+0 at the front, or the depth of what it cuts at the back.	手前なら 0、奥なら切れる範囲の奥行きです。
+0 if the nozzle just touches the belt then.	その時にノズルがちょうどベルトに触れるなら 0 です。
+At the back edge it is the depth of the bed.	奥の端ならベッドの奥行きです。
+Where the switch of what goes up and down is	上下に動くもののスイッチの位置
+Pressed when it is at 0	0 の位置で押される
+Pressed at the other end	反対の端で押される
+There is none	ない
+Then you turn it to 0 by hand each time.	その場合は、毎回手で 0 まで回します。
+Going up in Z has to take the head and the sheet away from each other.	Z を上げると、ヘッドと板材が離れるようになっている必要があります。
+What feels the bed	ベッドを検知するもの
+A switch	スイッチ
+A probe	プローブ
+A BLTouch	BLTouch
+With it the bed is measured, and the first layers follow it.	これでベッドを測定し、最初の数層がその形に沿います。
+Where Z's switch is	Z のスイッチの位置
+Pressed when the nozzle is at the bed	ノズルがベッドに来ると押される
+How far {1} the nozzle the probe is, in mm	プローブまでの距離 ({1} ノズル)、mm
+Less than 0 if it is to the left.	左にある場合は 0 より小さい値です。
+Less than 0 if it is in front.	手前にある場合は 0 より小さい値です。
+M203 (speeds) and M201 (accelerations) in its old firmware, or its maker, say so.	以前のファームウェアの M203 (速度) と M201 (加速度)、またはメーカーの情報にあります。
+Speeds	速度
+Fastest it may move, in mm/s	最高速度、mm/s
+Fastest it may speed up, in mm/s²	最大加速度、mm/s²
+Fastest the belt may move, in mm/s	ベルトの最高速度、mm/s
+Fastest Z may move, in mm/s	Z の最高速度、mm/s
+Fastest the belt may speed up, in mm/s²	ベルトの最大加速度、mm/s²
+Fastest Z may speed up, in mm/s²	Z の最大加速度、mm/s²
+What makes its light	光を出すもの
+Laser diodes	レーザーダイオード
+A CO₂ tube	CO₂ 管
+Small modules that shine blue have diodes.	青く光る小さなモジュールはダイオードです。
+A CO₂ laser is a long glass or metal tube with mirrors, and its light cannot be seen.	CO₂ レーザーは鏡の付いた長いガラス管か金属管で、その光は目に見えません。
+How fast its power input may be switched	出力の入力を切り替えられる速さ
+1 kHz	1 kHz
+5 kHz	5 kHz
+10 kHz	10 kHz
+20 kHz	20 kHz
+Its manual, or that of its power supply, says so under PWM or TTL.	レーザーかその電源の説明書の、PWM または TTL の項目にあります。
+The input has to be one that is off while it gets nothing.	何も受け取っていない間はオフになる入力でなければなりません。
+The most power it may ever have, in %	出してよい最大出力、%
+What its maker allows for long.	メーカーが長時間の使用で認めている値です。
+A tube wears out quickly at 100%.	100% では管がすぐに消耗します。
+The least power that lights it, in %	光り始める最小出力、%
+A tube stays dark, or flickers, below about a tenth of its power.	出力のおよそ 10 分の 1 より下では、管は光らないか、ちらつきます。
+Find out where that ends with its own panel, or ask its maker.	本体のパネルで境目を調べるか、メーカーに問い合わせてください。
+Where there is light at all there is never less. 0 if there is no such limit.	光っている時は、これより弱くなりません。そのような下限がなければ 0 です。
+What S is full power in your files	ファイルで全出力を表す S の値
+1000 in LightBurn and Grbl, unless you changed it there ($30).	LightBurn と Grbl では、そこで変更していなければ 1000 です ($30)。
+With another number here everything is too strong or too weak.	ここの数が違うと、すべてが強すぎるか弱すぎることになります。
+What keeps you safe	安全を守るもの
+Does it have a lid with a switch that this board can see?	この基板から見えるスイッチの付いたふたがありますか?
+Opened, the beam goes off at once and the job waits.	開けると、ビームはすぐに消え、ジョブは待ちます。
+That is for convenience and not enough for your eyes: the switch has to cut the laser's own power as well, whatever this chip does.	これは便利のためのもので、目を守るには不十分です。このチップが何をしていても、スイッチがレーザー自体の電源も切る必要があります。
+Several switches, of a lid and a door, go one after the other on the same wire.	ふたと扉など複数のスイッチは、同じ線に直列につなぎます。
+Without a lid, whoever is in the room needs goggles made for 10,600 nm, which is what a CO₂ laser has.	ふたがない場合、部屋にいる全員に 10,600 nm 用の保護めがねが必要です。CO₂ レーザーの波長です。
+Without a lid, whoever is in the room needs goggles made for the wavelength on its label.	ふたがない場合、部屋にいる全員に、ラベルに記された波長用の保護めがねが必要です。
+Does something say that it is cooled, a flow switch or the chiller?	流量スイッチやチラーなど、冷却中だと知らせるものはありますか?
+It has to: a tube without cooling cracks within a minute.	必要です。冷却のない管は 1 分以内に割れます。
+One with only a fan of its own has nothing like that.	自身のファンしかないものには、そのようなものはありません。
+Its middle	その中心
+Fastest it turns, in turns a minute	最高回転数、毎分
+The needle	針
+Does a motor turn it?	モーターで回りますか?
+It is wired to where a printer has its extruder.	プリンターのエクストルーダーと同じ所に配線します。
+Without one, parts have to lie as they are to be on the board.	モーターがない場合、部品は基板に置く向きのまま並べておく必要があります。
+How far it turns in one turn of its motor, in degrees	モーター 1 回転で針が回る角度、度
+360 if it sits on the motor's own shaft.	モーターの軸に直接付いていれば 360 です。
+Can this board switch its vacuum?	この基板で吸引を切り替えられますか?
+No, it is always on	いいえ、常にオンです
+No pin of this board is left for it	この基板には、それに使えるピンが残っていません
+A pump or a valve on {1}, through a transistor.	{1} にトランジスター経由でつないだポンプか弁です。
+A pump or a valve that is on while a part hangs on the needle.	部品が針に吊られている間オンになるポンプか弁です。
+Without one the paste has to hold a part better than the needle does.	それがない場合、針よりもペーストのほうが部品をしっかり保持する必要があります。
+Temperature sensor	温度センサー
+The part's name, from its manual or maker.	部品の名前。説明書かメーカーの情報にあります。
+A wrong one reads wrong temperatures.	違うものを選ぶと、温度を間違って読み取ります。
+Hottest {1} may get, in °C	最高温度 ({1})、°C
+What its maker allows.	メーカーが認めている値です。
+How it is kept at a temperature	温度の保ち方
+With PID numbers	PID の値で
+Only switched on and off	オンとオフだけで
+The numbers are in its old firmware: M503 shows them after M301.	値は以前のファームウェアにあります: M503 で M301 の後に表示されます。
+Without them, choose on and off: the temperature then goes up and down by a few degrees.	値がなければオンとオフを選んでください。その場合、温度は数度上下します。
+The numbers are in its old firmware: M503 shows them after M304.	値は以前のファームウェアにあります: M503 で M304 の後に表示されます。
+Width of the nozzle, in mm	ノズルの直径、mm
+Filament from the extruder's wheels to the tip of the nozzle, in mm	エクストルーダーの歯車からノズルの先端までのフィラメント、mm
+The length of the tube and the hot end.	チューブとホットエンドの長さです。
+It is pushed in and pulled out by that much.	この長さだけ押し込み、引き出します。
+The filament	フィラメント
+What feels whether there is any	あるかどうかを検知するもの
+A wheel it turns	フィラメントで回る歯車
+With either, a print waits for another roll when the filament runs out.	どちらかがあれば、フィラメントが切れた時にプリントが次のリールを待ちます。
+A wheel also notices when it hangs on its roll or the nozzle is blocked.	歯車なら、リールに引っかかった時やノズルが詰まった時にも気づきます。
+With nothing, the print waits when the roll is empty by the count.	何もなければ、計算上リールが空になった時にプリントが待ちます。
+After how much filament without a turn of the wheel something is wrong, in mm	歯車が回らないまま何 mm 進んだら異常とするか、mm
+Klipper's 7 does for most wheels.	ほとんどの歯車では Klipper の 7 で十分です。
+More if prints stop for no reason.	理由なくプリントが止まる場合は、大きくしてください。
+Is it heated?	加熱しますか?
+The belt's heater	ベルトのヒーター
+how far each motor moves it	モーターごとに動く距離
+where its switches are	スイッチの位置
+how its heaters are best driven	ヒーターのいちばんよい制御方法
+how much filament goes in	フィラメントが入る量
+how far that is from the nozzle	ノズルからの距離
+Choose…	選んでください…
+What it has	備えているもの
+All settings, or a printer.cfg	すべての設定、または printer.cfg
+If this machine ran Klipper, paste its whole printer.cfg here, and behind it the files that it includes: what matters is taken out of them, macros too.	この機械で Klipper を使っていた場合は、printer.cfg 全体と、その後ろに読み込んでいるファイルをここに貼り付けてください。マクロも含め、必要なものを取り出します。
+Your machine	あなたの機械
+One of them works at a time, by what a file is for.	一度に使うのは 1 つで、ファイルの用途によって決まります。
+It has none of these, by its settings: files for it move, switch and heat what there is.	設定によると、どれもありません。この機械用のファイルは、あるものを動かし、切り替え、加熱します。
+Choose more than one if they are on the same machine.	同じ機械に付いているなら、複数選んでください。
+Still needed: {1}	まだ必要: {1}
+Nobody has written these down for exactly this printer, or it depends on yours.	このプリンターについて正確な記録がないか、お使いのものによって異なります。
+A wrong value can damage it, so nothing is guessed.	値が間違っていると壊れることがあるため、推測はしません。
+Look in its manual, ask its maker, or measure.	説明書を見る、メーカーに問い合わせる、または測ってください。
+It is set up with what you say here.	ここで答えた内容で設定します。
+That is all of it	これで全部です
+Measured with the printer	プリンターで測るもの
+Next, the app has the printer make small moves and tells you what to measure: {1}.	次に、アプリがプリンターを少しずつ動かし、測るものを知らせます: {1}。
+Say what you know already.	すでに分かっていることを入力してください。
+What you leave empty is measured.	空欄のものは測ります。
+Said, and not measured	入力したもの、測定なし
+I know some of it already	一部はもう分かっている
+{1} have no switch	{1} にはスイッチがありません
+This printer notices when it hits the end.	このプリンターは、端に当たると気づきます。
+That is not supported yet: fit a switch there.	それにはまだ対応していません。スイッチを付けてください。
+That is not supported yet: fit a switch there, or say below that there is none, and push it to its end by hand each time.	それにはまだ対応していません。スイッチを付けるか、下でスイッチなしと答え、毎回手で端まで押してください。
+{1} has no switch	{1} にはスイッチがありません
+, or say below that there is none, and push it to its end by hand each time	、または下でスイッチなしと答え、毎回手で端まで押してください
+What is known	分かっていること
+Change what is different on yours.	お使いのものと違うところを変えてください。
+its data wire	データ線
+What else it has	ほかに備えているもの
+Wire each to this pin of the board, through a transistor or a driver as its own board had.	それぞれを基板のこのピンに、元の基板と同じようにトランジスターかドライバーを通して配線してください。
+Lights in a chain and servos take the pin itself.	連結ライトとサーボはピンに直接つなぎます。
+A DS18B20 has three wires: ground, 3.3 V and data, with a 4.7 kΩ resistor from data to 3.3 V.	DS18B20 の線は 3 本です: グラウンド、3.3 V、データで、データと 3.3 V の間に 4.7 kΩ の抵抗を入れます。
+Several of them go on the same three.	複数ある場合も同じ 3 本につなぎます。
+<1>Left out:</1> {1}.	<1>除外したもの:</1> {1}。
+A DS18B20 has a serial_no like 28-0316a2794f1b, as Linux lists it under /sys/bus/w1/devices.	DS18B20 の serial_no は 28-0316a2794f1b のような形で、Linux では /sys/bus/w1/devices に表示されます。
+If it is the only one, any does as well.	1 つだけなら any でもかまいません。
+Some of its pins are on a board of the printer's own, and some are not.	一部のピンだけがプリンターの専用基板にあります。
+A sensor like that is not supported.	このようなセンサーには対応していません。
+Lights like these have to be on a mainboard that stays in the printer.	このようなライトは、プリンターに残すメインボードにつなぐ必要があります。
+This board has {1} pins for such things, {2} of which can take a thermistor, and one more for lights in a chain.	この基板には、こうしたもの用のピンが {1} 本あり、うち {2} 本はサーミスターに使えます。ほかに連結ライト用が 1 本あります。
+It can tell two servos where to go.	2 つのサーボに位置を指示できます。
+A laser, a probe and a switch for the filament take some of them.	レーザー、プローブ、フィラメントスイッチが一部を使います。
+They are your own.	ご自身で入力したものです。
+Those are not the settings of a machine: [printer] or its motors are missing.	これは機械の設定ではありません。[printer] かモーターがありません。
+{1}: that has to be a number from {2} to {3}.	{1}: {2} から {3} までの数でなければなりません。
+It needs a name.	名前が必要です。
+Still missing: {1}; and {2} more.	まだ足りないもの: {1}、ほか {2} 件。
+Still missing: {1}.	まだ足りないもの: {1}。
+A CO₂ tube has to have something that says that it is cooled, such as a flow switch: without water it cracks within a minute.	CO₂ 管には、流量スイッチのように冷却中だと知らせるものが必要です。水がないと 1 分以内に割れます。
+The least power has to be less than the most.	最小出力は最大出力より小さくなければなりません。
+The arms have to be longer than it is from the middle to their joints.	アームは、中心から関節までの距離より長くなければなりません。
+{1}'s place is not near either end like that.	それでは、{1} の位置がどちらの端の近くにもありません。
+{1}'s switch is not near either end like that.	それでは、{1} のスイッチがどちらの端の近くにもありません。
+Those are {1} bytes of settings, and there is room for {2}.	設定は {1} バイトですが、入るのは {2} バイトまでです。
+Leave out macros that no file calls.	どのファイルも呼び出さないマクロを除いてください。
+Up or down	上か下か
+Forwards or back	前か後ろか
+Left tower	左の支柱
+Right tower	右の支柱
+Back tower	奥の支柱
+up the frame	フレームの上へ
+forward, taking away what is on it	前へ、載っているものを運び去る向き
+against the clock, seen from above	上から見て反時計回りに
+in, towards the nozzle	中へ、ノズルの方へ
+{1}: switch	{1}: スイッチ
+Probe	プローブ
+Lid	ふた
+Cooling	冷却
+Filament switch	フィラメントスイッチ
+Filament wheel	フィラメントの歯車
+Press each switch by hand	各スイッチを手で押す
+Move each motor	各モーターを動かす
+Move X, Y and Z	X、Y、Z を動かす
+It goes to its switches by itself, slowly.	自分でゆっくりとスイッチまで動きます。
+Keep a hand near the switch at the wall.	壁のスイッチの近くに手を置いておいてください。
+It can do so once every motor and every switch is right.	すべてのモーターとスイッチが正しくなれば、できるようになります。
+Let it find its place	位置を見つけさせる
+Push it to its place	所定の位置へ押す
+Then it finds the rest.	残りは自分で見つけます。
+It can do so once every motor is right.	すべてのモーターが正しくなれば、できるようになります。
+It knows where it is, and its motors hold it there.	自分の位置が分かっていて、モーターがそこに保持しています。
+Let go, to push it again	もう一度押せるように放す
+How high the nozzle is	ノズルの高さ
+How far it goes past the bed	ベッドの外へ出る距離
+How its heaters behave	ヒーターの動作
+How filament moves	フィラメントの動き
+Check the sensor's wire	センサーの線を確認してください
+Home again	もう一度原点復帰する
+Check {1}	{1} を確認
+One thing left to do.	あと 1 つです。
+It works	動作します
+{1} things left to do.	あと {1} つです。
+All of it has been tried.	すべて試しました。
+Later	後で
+One thing	1 つ
+Feels something	何かを検知しています
+Feels nothing	何も検知していません
+There is filament	フィラメントがあります
+It turns	回っています
+It has not turned yet	まだ回っていません
+Shut	閉じています
+Open	開いています
+It is cooled	冷却されています
+Pressed	押されています
+Not pressed	押されていません
+Wrong way round	逆になっています
+Open the lid, and shut it.	ふたを開けて、閉めてください。
+Switch the cooling off for a moment, and on again.	冷却を一度オフにし、もう一度オンにしてください。
+If one of them says the opposite of what is so, wire its switch the other way: it has to be closed while all is well.	実際と反対のことを示すものがあれば、スイッチを逆に配線してください。正常な間は閉じている必要があります。
+Push the nozzle with something of wood, away from the belt, while it is cold.	冷えている時に、木でできたものでノズルをベルトから離れる方へ押してください。
+Hold what the bed is made of under the probe, or push it.	ベッドと同じ材質のものをプローブの下にかざすか、プローブを押してください。
+The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.	BLTouch は手では試せません。位置を見つける時にピンが出るのを見てください。
+Push a piece of filament into its switch, and pull it out again.	フィラメントの切れ端をスイッチに押し込み、また引き抜いてください。
+Push some filament through its wheel by hand.	手でフィラメントを歯車に少し通してください。
+Put filament in until the wheels hold it.	歯車がつかむまでフィラメントを入れてください。
+Push all three carriages up by hand, to about 5 cm under their switches.	3 つのキャリッジをすべて手で、スイッチの下 5 cm くらいまで押し上げてください。
+Turn the screw by hand until the nozzle is at least 5 cm above the bed, and at least 5 cm from the top.	ノズルがベッドから 5 cm 以上、上端から 5 cm 以上離れるまで、手でねじを回してください。
+Turn the screw by hand until the nozzle is a few centimetres above the bed.	ノズルがベッドの数センチ上に来るまで、手でねじを回してください。
+It moves a little first, to see which way.	最初に少し動いて、向きを確かめます。
+Push it 2 cm away if it stands right at one of its ends.	どちらかの端にぴったり付いている場合は、2 cm 離してください。
+Push it to its middle by hand.	手で中央まで押してください。
+It holds it.	保持しています。
+Turn a little	少し回す
+It is there.	着きました。
+It turns…	回っています…
+Did the filament move, by about 5 mm or more?	フィラメントは 5 mm くらいかそれ以上動きましたか?
+Did the left carriage move, by about 5 mm or more?	左のキャリッジは 5 mm くらいかそれ以上動きましたか?
+Did {1} move, by about 5 mm or more?	5 mm くらいかそれ以上動きましたか: {1}?
+the left carriage	左のキャリッジ
+Less, or not at all	それより少ない、または動かない
+Only a little	少しだけ
+It does not move	動きません
+Towards its switch	スイッチの方へ
+Away from it	スイッチから離れる方へ
+In, towards the nozzle	中へ、ノズルの方へ
+Out	外へ
+To the back, or the bed to the front	奥へ、またはベッドが手前へ
+To the right	右へ
+To the front, or the bed to the back	手前へ、またはベッドが奥へ
+To the left	左へ
+Forward	前へ
+Up, or the bed down	上へ、またはベッドが下へ
+Down, or the bed up	下へ、またはベッドが上へ
+Which way did it go, the last time?	前回はどちらへ動きましたか?
+Look where the switch is: it is about to go there.	スイッチの場所を見てください。これからそこへ動きます。
+About how far did it go, the last time?	前回はおよそどれだけ動きましたか?
+Roughly, in mm	およその値、mm
+It goes to its switch, slowly.	ゆっくりとスイッチまで動きます。
+Tap Stop if the nozzle touches the bed before that.	その前にノズルがベッドに触れたら、「停止」をタップしてください。
+Tap Stop if it goes the wrong way.	違う方向へ動いたら、「停止」をタップしてください。
+Now it goes to its switch, slowly, and stops there.	これからゆっくりとスイッチまで動き、そこで止まります。
+From there the whole way back is free.	そこからは、戻る方向がすべて空いています。
+Go to its switch	スイッチまで動かす
+It goes the other way	反対の方向へ動く
+Mark the filament about 12 cm above where it goes in, and measure how far that is.	入り口の約 12 cm 上でフィラメントに印を付け、その距離を測ってください。
+It goes in by about {1} mm.	約 {1} mm 入ります。
+Measure from something that stays where it is to the left carriage, as exactly as you can.	動かないものから左のキャリッジまで、できるだけ正確に測ってください。
+It goes about {1} mm away from its switch.	スイッチから約 {1} mm 離れます。
+It goes about {1} mm up, or the bed down.	約 {1} mm 上がるか、ベッドが下がります。
+It goes about {1} mm {2}.	約 {1} mm 動きます: {2}。
+It goes about {1} mm back.	約 {1} mm 戻ります。
+Measure from something that stays where it is to the head, or the bed if that moves, as exactly as you can.	動かないものからヘッドまで、ベッドが動く場合はベッドまで、できるだけ正確に測ってください。
+Measure from something that stays where it is to what moves, as exactly as you can.	動かないものから動くものまで、できるだけ正確に測ってください。
+the head, or the bed if that moves	ヘッド、ベッドが動く場合はベッド
+away from its switch	スイッチから離れる方へ
+How far it is now, in mm	今の距離、mm
+Move it	動かす
+It moves…	動いています…
+Measure to the mark again.	もう一度、印まで測ってください。
+Measure from the same place again.	もう一度、同じ場所から測ってください。
+to the mark	印まで
+from the same place	同じ場所から
+That is it	これで完了です
+It goes {1} mm in one turn, which is what {2} makes.	1 回転で {1} mm です。{2} に当たります。
+That is close to {1} mm, which is what {2} makes.	{1} mm に近い値です。{2} に当たります。
+Is that what it has?	付いているのはそれですか?
+It goes {1} mm in one turn.	1 回転で {1} mm です。
+, which is what {1} makes	、{1} に当たります
+Yes, {1} mm	はい、{1} mm です
+No, {1} mm	いいえ、{1} mm です
+Measure again	測り直す
+Once the left one is measured	左を測ってから
+Once X is measured	X を測ってから
+Nobody knows how far it goes	どれだけ動くか、誰にも分かりません
+10 mm	10 mm
+How far it moved, mm	動いた距離、mm
+How far did it move?	どれだけ動きましたか?
+Did it go {1} {2}?	{1} {2} 動きましたか?
+Measured	測定済み
+Should go {1} {2}	動くはずの距離と向き: {1} {2}
+The other way	反対の方向
+Another distance	別の距離
+If it goes another distance, its settings say something else than what is there.	違う距離を動く場合、設定が実物と合っていません。
+If not, one of the motors that it goes by turns the wrong way round, or goes another distance.	そうでなければ、位置の基準となるモーターのどれかが逆に回っているか、違う距離を動いています。
+Change that motor's dir_pin or rotation_distance in its settings.	設定でそのモーターの dir_pin か rotation_distance を変えてください。
+Have a ruler at hand.	定規を用意してください。
+Each that has a switch goes there first, slowly, and is measured on its way back: the whole axis is free then.	スイッチのある軸は先にゆっくりとスイッチまで動き、戻る途中で測ります。そうすれば軸全体が空いています。
+Take the filament out.	フィラメントを取り出してください。
+Push the head to about half way up by hand first.	先に手でヘッドを半分くらいの高さまで押してください。
+Push the head to about half way up by hand first, and take the filament out.	先に手でヘッドを半分くらいの高さまで押し、フィラメントを取り出してください。
+Push the head to the middle of the frame by hand first.	先に手でヘッドをフレームの中央まで押してください。
+Push the head to the middle of the frame by hand first, and take the filament out.	先に手でヘッドをフレームの中央まで押し、フィラメントを取り出してください。
+Push the head to the middle by hand first.	先に手でヘッドを中央まで押してください。
+Push the head to the middle by hand first, and take the filament out.	先に手でヘッドを中央まで押し、フィラメントを取り出してください。
+Push the head to about half way up	ヘッドを半分くらいの高さまで押す
+Push the head to the middle of the frame	ヘッドをフレームの中央まで押す
+Push the head to the middle	ヘッドを中央まで押す
+, and take the filament out	、フィラメントを取り出してください
+Lay a sheet of paper on the belt, and bring the nozzle down until the paper just drags.	ベルトに紙を 1 枚置き、紙が軽くこすれるまでノズルを下げてください。
+It thinks that it is {1} mm away.	機械は、距離が {1} mm だと考えています。
+It may be wrong by a lot: look, and go down in small steps	大きく間違っていることがあります。見ながら少しずつ下げてください
+It thinks that it is {1} mm away	機械は、距離が {1} mm だと考えています
+It thinks that it is {1} mm up.	機械は、高さが {1} mm だと考えています。
+It thinks that it is {1} mm up	機械は、高さが {1} mm だと考えています
+Lay a sheet of paper on the bed, and bring the nozzle down until the paper just drags.	ベッドに紙を 1 枚置き、紙が軽くこすれるまでノズルを下げてください。
+Nozzle over the belt	ベルトの上のノズル
+Set it with a sheet of paper, with the nozzle clean	ノズルをきれいにして、紙を使って合わせてください
+First let it find its place	先に位置を見つけさせてください
+Nozzle over the bed	ベッドの上のノズル
+Measured.	測定済みです。
+It rests where you pushed it.	押した位置にあります。
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, left to right.	ノズルの先端からベッドの端 (<1>{1}</1>) まで、左右の方向に測ってください。
+The nozzle is beside the bed	ノズルはベッドの横にあります
+It is over the bed	ベッドの上にあります
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, front to back.	ノズルの先端からベッドの端 (<1>{1}</1>) まで、前後の方向に測ってください。
+It rests next to its switches.	スイッチの隣にあります。
+, left to right	、左右の方向に
+, front to back	、前後の方向に
+How far apart they are, in mm	間の距離、mm
+Found out.	分かりました。
+The {1} is at <1>{2} °C</1>.	{1}: 今 <1>{2} °C</1>。
+It is heated and left to cool a few times.	何度か加熱し、冷まします。
+That takes ten minutes or more.	10 分以上かかります。
+Stay near it.	近くにいてください。
+That takes about five minutes.	5 分ほどかかります。
+ten minutes or more	10 分以上
+about five minutes	5 分ほど
+The printer heats the {1} a few times and finds out how to keep it at a temperature.	プリンターが何度か加熱し ({1})、温度の保ち方を調べます。
+Nothing may touch it.	何も触れないようにしてください。
+Find out	調べる
+Leave it: only on and off	そのままにする: オンとオフだけ
+Only switched on and off, it goes up and down by a few degrees.	オンとオフだけなので、数度上下します。
+At how many °C do you mostly {1}?	ふだんは何 °C ですか ({1})?
+The nozzle has to be hot for this.	これにはノズルが熱くなっている必要があります。
+Have filament at hand.	フィラメントを用意してください。
+Heat the nozzle	ノズルを加熱
+At how many °C is it printed?	何 °C でプリントしますか?
+The spool says so	リールに書いてあります
+The nozzle warms up again, as the printer was changed.	プリンターの設定が変わったので、ノズルをもう一度加熱しています。
+Do not touch it.	触れないでください。
+The nozzle is at <1>{1} °C</1> and goes to {2} °C.	ノズルは <1>{1} °C</1> で、{2} °C に向かっています。
+Stop, and let it cool	止めて冷ます
+The nozzle is hot.	ノズルが熱くなっています。
+Pull the filament back until the wheels only just hold its end.	歯車がフィラメントの端をかろうじてつかむ所まで引き戻してください。
+Then it goes in slowly, until you see it come out of the nozzle.	それからゆっくり入り、ノズルから出てくるのが見えるまで続きます。
+Push it in	押し込む
+It has gone in <1>{1} mm</1>.	<1>{1} mm</1> 入りました。
+Tap as soon as it comes out of the nozzle.	ノズルから出てきたら、すぐにタップしてください。
+It comes out	出てきた
+It should have come out long ago.	とっくに出てきているはずです。
+Is the wheel turning, and is the way free?	歯車は回っていますか? 通り道は空いていますか?
+It stopped before it found its switch.	スイッチを見つける前に止まりました。
+Did it go the right way, and is the switch's plug where it belongs?	正しい方向へ動きましたか? スイッチのプラグは正しい場所にありますか?
+Switch it off, and check that motor's wire and its driver	電源を切り、そのモーターの線とドライバーを確認してください
+Say about how many millimetres it went	およそ何ミリ動いたか入力してください
+Say how many millimetres it is now	今何ミリか入力してください
+It hardly moved.	ほとんど動きませんでした。
+Try it again	もう一度試してください
+That does not go with what you saw before, about {1} mm.	前に見た約 {1} mm と合いません。
+Measure again, from the same place	同じ場所から測り直してください
+a screw with 8 mm a turn	1 回転 8 mm のねじ
+a screw with 4 mm a turn	1 回転 4 mm のねじ
+a screw with 2 mm a turn	1 回転 2 mm のねじ
+an M8 rod	M8 のねじ棒
+an M5 rod	M5 のねじ棒
+a belt with 2 mm between its teeth and a wheel with {1}	歯の間隔 2 mm のベルトと {1} 歯の歯車
+Search {1} printers	{1} 台のプリンターから検索
+Search printers	プリンターを検索
+Saved.	保存しました。
+Check its motors and switches if you changed them	変更した場合は、モーターとスイッチを確認してください
+X is right and {1} is not, so the plugs of those two motors are the wrong way round.	X は正しく {1} は違うので、その 2 つのモーターのプラグが逆です。
+Switch it off, swap them, and move both again	電源を切って入れ替え、両方をもう一度動かしてください
+How many millimetres are they apart?	間は何ミリですか?
+Let it find its place first	先に位置を見つけさせてください
+That has to be from 40 to {1} °C: it goes a little past it, and may get to {2}	40 から {1} °C の間でなければなりません。少し超えて {2} まで上がることがあります
+That has to be from 170 to {1} °C	170 から {1} °C の間でなければなりません
+That was too short.	短すぎました。
+Pull it back and try again	引き戻してもう一度試してください
+How many millimetres did it move?	何ミリ動きましたか?
+The file is damaged, or is no assembly	ファイルが壊れているか、アセンブリではありません
+has to be {1} numbers	は {1} 個の数でなければなりません
+has to be a whole number from 1	は 1 以上の整数でなければなりません
+The material “{1}”	材料「{1}」
+needs to say what the stock is, and how thick in mm	には素材の種類と厚さ (mm) が必要です
+needs to say what the sheet is, and how thick in mm	には板材の種類と厚さ (mm) が必要です
+{1}, {2} mm	{1}、{2} mm
+{1}: size	{1}: size
+asks for something that keeps its shape at {1} °C and lasts outside, and no filament that is known does	は {1} °C で形を保ち屋外でももつものを求めていますが、該当する既知のフィラメントがありません
+asks for something that keeps its shape at {1} °C, and no filament that is known does	は {1} °C で形を保つものを求めていますが、該当する既知のフィラメントがありません
+and lasts outside	、屋外でももつ
+says something that cannot be of how near a colour has to be	は色の近さについてありえない値を示しています
+keeps its shape at {1} °C	{1} °C で形を保つ
+has a colour that is none: {1}	の色が正しくありません: {1}
+has a {1} that is not from {2} to {3}	にある次の値が {2} から {3} の範囲にありません: {1}
+assembly.json cannot be read: {1}	assembly.json を読めません: {1}
+assembly.json does not say which version of the format it is in	assembly.json に形式のバージョンがありません
+It is in version {1} of the format, which this app does not know	形式のバージョン {1} で、このアプリは対応していません
+needs {1}, which is not in the file	に必要な {1} がファイルにありません
+has a file of a kind that is not known: {1}	に知らない種類のファイルがあります: {1}
+The part “{1}”	部品「{1}」
+has too long a name: 40 letters at most, and `name` for more	の名前が長すぎます。最大 40 文字で、それ以上は `name` を使ってください
+does not say what it is made of	の材料が示されていません
+{1}: what to do with {2}	{1}: {2} をどうするか
+{1}: count	{1}: count
+{1}: turn	{1}: turn
+There are no parts in it	部品が入っていません
+“{1}”: count	「{1}」: count
+Step {1}{2}: view	手順 {1}{2}: view
+Step {1}{2}	手順 {1}{2}
+adds “{1}”, which is not in the list	で追加する「{1}」が一覧にありません
+{1}: at	{1}: at
+{1}: from	{1}: from
+is used {1} times, and there is one	は {1} 回使われていますが、1 個しかありません
+is used {1} times, and there are {2}	は {1} 回使われていますが、{2} 個しかありません
+It has no surfaces in it	面がありません
+There is no model in it	モデルが入っていません
+There is no assembly in this file	このファイルにアセンブリはありません
+needs “{1}”, which is not in {2}.	に必要な「{1}」が {2} にありません。
+In it: {1}	入っているもの: {1}
+In it: nothing with a name	入っているもの: 名前の付いたものはなし
+nothing with a name	名前の付いたものはなし
+There is no printer here	ここにはプリンターがありません
+On {1} now.	今 {1} にあります。
+{1} may ask for it	{1} が求めることがあります
+On {1} now	今 {1} にあります
+No printer here gets hot enough for it	ここのどのプリンターも、必要な温度まで上がりません
+On no printer: one of them will ask you for it	どのプリンターにもありません。どれかが入れるように求めます
+On no printer: {1} will ask you for it	どのプリンターにもありません。{1} が入れるように求めます
+On no printer: these parts wait until somebody puts it on	どのプリンターにもありません。誰かが入れるまでこれらの部品は待ちます
+one of them	どれか
+Another filament for this	これには別のフィラメント
+{1}, any colour	{1}、どの色でも
+It {1}	{1}
+For {1}	{1} 用
+{1}, any colour{2}	{1}、どの色でも{2}
+What cuts it	切るもの
+{1} knows how to mill it	{1} は削り方を知っています
+{1} knows how to cut it	{1} は切り方を知っています
+You are asked which tools {1} has for it, and how fast they go	{1} が使う工具とその速さを尋ねられます
+You are asked how strong and how fast {1} cuts it	{1} が切る強さと速さを尋ねられます
+There is no mill here, so these parts are left out	ここにはフライス盤がないので、これらの部品は除きます
+There is no laser cutter here, so these parts are left out	ここにはレーザーカッターがないので、これらの部品は除きます
+Each one is whole before the next is begun	1 つが完成してから次を始めます
+By {1}	使うもの: {1}
+Look at the instructions	説明を見る
+Printed	プリント
+Ask for filament that is not on	入っていないフィラメントを求める
+Printers that can use it ask you to put it on	使えるプリンターが、入れるように求めます
+Several parts on a bed	1 つのベッドに複数の部品
+Fewer beds to clear.	片付けるベッドが減ります。
+If one goes wrong, all that is on it is made again	1 つ失敗すると、その上のすべてを作り直します
+Each part is a print of its own, so that all printers work at once	部品ごとに別のプリントになるので、すべてのプリンターが同時に働きます
+Only printers that have it on make these parts	入っているプリンターだけがこれらの部品を作ります
+Cut and milled	切断とフライス加工
+Cut from sheets	板材から切り出し
+Not made here	ここでは作りません
+To build it: {1}	組み立てるには: {1}
+No machine here can make this	これを作れる機械がここにありません
+Slicing, and sending it to the machines	スライスして機械に送っています
+No machine here can make any of it	どれも、ここの機械では作れません
+Press Make again to make the rest.	残りを作るには、「作る」をもう一度押してください。
+Putting it in the queue	待ち行列に入れています
+{1} is in the queue	{1} は待ち行列にあります
+{1} is in the queue.	{1} は待ち行列にあります。
+There was no room to keep its instructions here: keep the file	説明を保存する場所がここにありませんでした。ファイルを取っておいてください
+{1}: it is too large for every machine here.	{1}: ここのどの機械にも大きすぎます。
+{1}: it is left out.	{1}: 除きます。
+{1}: no machine here can make it.	{1}: 作れる機械がここにありません。
+it is too large for every machine here	ここのどの機械にも大きすぎます
+it is left out	除きます
+no machine here can make it	作れる機械がここにありません
+the printer $1	プリンター $1
+Its instructions are not here	その説明はここにありません
+Opening the instructions…	説明を開いています…
+No device that has them can be reached	それを持つデバイスに接続できません
+The SD card cannot be read	SD カードを読み取れません
+not made here	ここでは作りません
+{1} of {2} made, {3} on the way	{2} 個中 {1} 個完成、{3} 個作成中
+, {1} on the way	、{1} 個作成中
+no. {1}{2} of {3}	{1}{2} 番目、全 {3}
+Find out how the head shakes	ヘッドの揺れ方を調べる
+Find out how uneven the motors of X and Y are	X と Y のモーターのむらを調べる
+It would have gone further than the printer can.	プリンターが動ける範囲を超えるところでした。
+The printer has to find its place first: press Home.	プリンターが先に位置を見つける必要があります。「原点復帰」を押してください。
+The nozzle is too cold for that.	それにはノズルの温度が低すぎます。
+That is hotter than the printer may get.	プリンターに許された温度を超えています。
+The printer cannot do that now.	プリンターは今それをできません。
+The printer cannot read that.	プリンターが読み取れません。
+Something in it is wrong.	どこかが間違っています。
+The accelerometer says nothing that anything can be made of.	加速度センサーから使える値が来ません。
+Look at its plug.	プラグを確認してください。
+Run	実行
+Less	減らす
+That did not work.	うまくいきませんでした。
+A line of G-code	G-code を 1 行
+The head is shaken at {1} Hz along {2}.	ヘッドを {1} Hz で {2} 方向に揺らしています。
+That takes some minutes for each axis, and is loud.	軸ごとに数分かかり、大きな音がします。
+Send	送信
+It finds out how the head shakes.	ヘッドの揺れ方を調べています。
+Working on it.	処理中です。
+It is printing.	プリント中です。
+What you run comes in between two lines of that.	実行したものは、プリントの行と行の間に入ります。
+The print waits, and goes on from where it was.	プリントは待ち、元の場所から続きます。
+It stays as you leave it: what you heat stays hot, until nobody has used it for a while.	すべてそのままの状態で残ります。加熱したものは、しばらく誰も使わなくなるまで熱いままです。
+The head is shaken at {1} Hz along {2}	ヘッドを {1} Hz で {2} 方向に揺らしています
+It finds out how the head shakes	ヘッドの揺れ方を調べています
+The printer is busy with something else.	プリンターは別の作業中です。
+The drawings cannot be made in this browser	このブラウザーでは図面を作れません
+Instructions for {1}	{1} の説明
+Next	次へ
+Made here	ここで作ったもの
+You need	必要なもの
+From the shop	店で買うもの
+Not all of it is made yet.	まだすべてはできていません。
+Step {1}{2}: {3}	手順 {1}{2}: {3}
+Tap it to put it together.	タップすると組み立てます。
+Drag to turn it.	ドラッグすると回ります。
+This browser cannot draw it.	このブラウザーでは描画できません。
+Normal	標準
+Strong	丈夫
+Solid	中まで詰まった
+Some of the slicer is missing	スライサーの一部が欠けています
+The slicer does not know this printer.	スライサーがこのプリンターを知りません。
+Where	場所
+All of it	全体
+Parts	部品
+Brush	ブラシ
+Tap a part to give it this one	部品をタップすると、これを割り当てます
+How wide the brush is	ブラシの太さ
+Clear	消去
+Stopped.	停止しました。
+A belt's layers lie at a slant	ベルトの層は斜めになります
+This slicer has no such setting	このスライサーにはその設定がありません
+Your printer or Cura cannot have it like that	プリンターか Cura では、そのようにできません
+Cura has it for all of a print or not at all	Cura では、プリント全体に使うか、まったく使わないかのどちらかです
+Too thick for your nozzle	お使いのノズルには厚すぎます
+Thinner than your printer can	プリンターが作れるより薄いです
+{1}, in {2}	{1}、{2} 内
+From the files: {1} setting used, {2} left out	ファイルから: 設定 {1} 件を使用、{2} 件を除外
+From the files: {1} setting used	ファイルから: 設定 {1} 件を使用
+From the files: {1} settings used, {2} left out	ファイルから: 設定 {1} 件を使用、{2} 件を除外
+From the files: {1} settings used	ファイルから: 設定 {1} 件を使用
+From the files: no setting used, {1} left out	ファイルから: 使用した設定なし、{1} 件を除外
+From the files: no setting used	ファイルから: 使用した設定なし
+From the files: no settings used, {1} left out	ファイルから: 使用した設定なし、{1} 件を除外
+From the files: no settings used	ファイルから: 使用した設定なし
+From the file: {1} setting used, {2} left out	ファイルから: 設定 {1} 件を使用、{2} 件を除外
+From the file: {1} setting used	ファイルから: 設定 {1} 件を使用
+From the file: {1} settings used, {2} left out	ファイルから: 設定 {1} 件を使用、{2} 件を除外
+From the file: {1} settings used	ファイルから: 設定 {1} 件を使用
+From the file: no setting used, {1} left out	ファイルから: 使用した設定なし、{1} 件を除外
+From the file: no setting used	ファイルから: 使用した設定なし
+From the file: no settings used, {1} left out	ファイルから: 使用した設定なし、{1} 件を除外
+From the file: no settings used	ファイルから: 使用した設定なし
+, {1} left out	、{1} 件を除外
+All: {1}	すべて: {1}
+{1}, yours {2}	{1}、お使いのものは {2}
+About the part	部品について
+What counts for everything on the bed is off.	ベッド上のすべてに効くものはオフです。
+About the printer and filament	プリンターとフィラメントについて
+Made for “{1}”, so they may not suit yours.	「{1}」用に作られたものなので、お使いのものに合わないことがあります。
+They count for whichever printer takes it: {1} or {2}.	引き受けるプリンターに適用されます: {1} または {2}。
+Made for another printer, so they may not suit yours.	別のプリンター用に作られたものなので、お使いのものに合わないことがあります。
+Cannot be used here	ここでは使えません
+Start, end and other G-code	開始、終了、その他の G-code
+These are commands for that printer.	これらはそのプリンター用の命令です。
+They can move the head anywhere and get around your printer's limits.	ヘッドをどこへでも動かし、お使いのプリンターの制限をすり抜けることがあります。
+To print with them, add G-code from the other program.	これらを使ってプリントするには、元のプログラムの G-code を追加してください。
+It is too large to be painted.	大きすぎて塗れません。
+It has {1} colours: the nearest of {2} are used	{1} 色あります。{2} の中からいちばん近いものを使います
+{1} and {2} more	{1}、ほか {2} 件
+Eight filaments are the most	フィラメントは最大 8 つです
+Only models can be put here: STL, OBJ or 3MF	ここに置けるのはモデルだけです: STL、OBJ、3MF
+Not while it is slicing	スライス中はできません
+The slicer could not be fetched.	スライサーを取得できませんでした。
+It has no surfaces in it.	面がありません。
+{1} is too much for this browser's memory.	{1} は、このブラウザーのメモリには大きすぎます。
+{1} could not be opened.	{1} を開けませんでした。
+Painted supports	塗ったサポート
+Where it is painted	塗った所
+Painted seams	塗った継ぎ目
+Layers of different height	高さの違う層
+Pause {1} mm up	高さ {1} mm で一時停止
+It waits for you	あなたを待ちます
+and {1} more	、ほか {1} 件
+{1} is too big for any printer here.	{1} は、ここのどのプリンターにも大きすぎます。
+Turn it, or make it smaller under Size.	回すか、「大きさ」で小さくしてください。
+{1} is too big for {2}.	{1} は {2} には大きすぎます。
+any printer here	ここのどのプリンター
+{1} is over the edge of the bed.	{1} がベッドの端からはみ出しています。
+Move it further in.	もっと内側へ動かしてください。
+{1} with its brim or raft would be over the edge of the bed.	{1} はブリムかラフトを付けるとベッドの端からはみ出します。
+with its brim or raft would be	ブリムかラフトを付けると
+Between two filaments the printer cleans its nozzle on a small tower, and beside this there is no room for it.	フィラメントを替える間に、プリンターは小さな塔でノズルをきれいにしますが、横にその場所がありません。
+Make it smaller, or print it in one colour.	小さくするか、1 色でプリントしてください。
+Moved a little: a tower that cleans the nozzle goes beside it	少し動かしました。横にノズルをきれいにする塔が入ります
+has no room for so many filaments	にはそれほど多くのフィラメントを入れられません
+has room for {1} filaments	にはフィラメント {1} 本分の場所があります
+does not get hot enough for {1}	では {1} に必要な温度まで上がりません
+does no layers this thin	ではこれほど薄い層を作れません
+does no layers this thick	ではこれほど厚い層を作れません
+The slicer ran out of memory.	スライサーのメモリが足りなくなりました。
+Try fewer or simpler models.	モデルを減らすか、もっと単純なものにしてください。
+Layer {1}{2} of {3}, {4} mm	層 {1}{2} / {3}、{4} mm
+Pause after layer {1}	層 {1} の後で一時停止
+Add a pause	一時停止を追加
+Bed {1}{2}, after layer {3}, {4} mm up, {5} in	ベッド {1}{2}、層 {3} の後、高さ {4} mm、開始から {5}
+after layer {1}, {2} mm up, {3} in	層 {1} の後、高さ {2} mm、開始から {3}
+Bed {1}{2},	ベッド {1}{2}、
+What to do then: put in a magnet	その時にすること: 磁石を入れる
+What to do {1}	すること {1}
+Pause {1}	一時停止 {1}
+Do not pause there	そこで一時停止しない
+If nobody comes within 10 minutes, the nozzle goes off, and the bed of {1} with it.	10 分以内に誰も来なければ、ノズルが切れ、ベッドも切れます ({1})。
+A part can come loose from a cold bed.	冷えたベッドからは部品が外れることがあります。
+To keep it warm, set “Bed while a print waits” in the printer's menu.	温かいままにするには、プリンターのメニューで「プリント待機中のベッド」を設定してください。
+If nobody comes within 10 minutes, the nozzle goes off, and the bed with it.	10 分以内に誰も来なければ、ノズルが切れ、ベッドも切れます。
+A pause above the last layer is left out.	最後の層より上の一時停止は除きます。
+Slide on the left to another layer.	左のスライダーで別の層へ動かしてください。
+Bed {1}{2} of {3}	ベッド {1}{2} / {3}
+{1} models on {2} beds	モデル {1} 個、ベッド {2} 枚
+on {1} beds	ベッド {1} 枚
+Colours	色
+Several	複数
+Layers	層
+Finest, and slowest	最も細かく、最も遅い
+Strength	強さ
+{1}% infill	充填 {1}%
+Supports	サポート
+None	なし
+Where it hangs	張り出している所
+Only where painted	塗った所だけ
+The striped sides would be printed on air.	しま模様の側面は空中にプリントされることになります。
+Turn it, or add supports.	回すか、サポートを追加してください。
+First free	最初に空いたもの
+More settings, {1} changed	ほかの設定、{1} 件変更
+More settings	ほかの設定
+Tidy up	整える
+Side by side	並べて
+The printer stops for each change, and asks for the next	交換のたびにプリンターが止まり、次のものを求めます
+{1} · {2} layer	{1} · {2} 層
+{1} · {2} layers	{1} · {2} 層
+{1} g of {2}	{2} {1} g
+On {1} or {2}, whichever is free first	{1} か {2}、先に空いたほうで
+On {1}	{1} で
+You change the filament once: it stops and asks	フィラメントを 1 回交換します。止まって知らせます
+You change the filament {1} times: it stops and asks	フィラメントを {1} 回交換します。止まって知らせます
+Not on {1}: it {2}	{1} は不可: {2}
+{1} lies on another side than in its file, so the layers and pauses that it has there are left out.	{1} はファイルと違う面で置かれているため、そこにある層と一時停止は除きます。
+Getting the slicer	スライサーを取得しています
+It comes from your printer.	プリンターから取得します。
+Your browser keeps it, so next time it is quicker.	ブラウザーが保存するので、次回は速くなります。
+No slicer	スライサーがありません
+Slicing	スライス中
+Sending it to the printer	プリンターに送信中
+Opening it	開いています
+Do these belong together?	これらは一組ですか?
+In their files they fit into each other.	ファイルの中では、互いに組み合わさっています。
+Add a model	モデルを追加
+Slice	スライス
+Bed {1}{2}	ベッド {1}{2}
+None of the printers here says what it is, so there is nothing to slice for.	ここのどのプリンターも機種を示していないため、スライスする対象がありません。
+G-code from a slicer still works.	スライサーの G-code は使えます。
+Slicing for {1}	{1} 用のスライス
+Everything that is sliced for it starts from here: Cura's own settings for any printer with a {1} mm nozzle, and your changes.	これ用にスライスするものはすべてここから始まります: ノズル {1} mm の一般的なプリンター用の Cura の設定と、あなたの変更です。
+Everything that is sliced for it starts from here: Cura's own settings for the {1} with a {2} mm nozzle, and your changes.	これ用にスライスするものはすべてここから始まります: ノズル {2} mm の {1} 用の Cura の設定と、あなたの変更です。
+Your changes	あなたの変更
+Change a setting	設定を変更
+What is in the queue already stays as it was sliced	すでに待ち行列にあるものは、スライスした時のままです
+Fetching the slicer…	スライサーを取得しています…
+It is too much for this browser's memory.	このブラウザーのメモリには大きすぎます。
+It is not said what printer this is	プリンターの機種が示されていません
+Try fewer parts, or simpler ones.	部品を減らすか、もっと単純なものにしてください。
+Cura has nothing like it	Cura には同じようなものがありません
+First layer	最初の層
+Vase: one wall that winds up	花瓶: らせん状に上がる 1 枚の壁
+Walls	壁
+Layers on top	上面の層数
+Infill	充填
+Infill pattern	充填パターン
+Infill pattern: {1}	充填パターン: {1}
+Infill direction	充填の方向
+Infill in every few layers only	数層ごとにだけ充填
+Layers at the bottom	底面の層数
+Support shape	サポートの形
+Where supports stand	サポートを立てる場所
+Supports from	サポートを付ける角度
+Gap above supports	サポート上のすき間
+Roof on supports	サポートの屋根
+Holding on to the bed	ベッドへの定着
+Seam	継ぎ目
+Ironing	アイロンがけ
+Fuzzy skin	ざらざらの表面
+Order of walls	壁の順序
+Pattern on top	上面のパターン
+One thing after the other	1 つずつ順に
+Everything on the bed is printed together here	ここでは、ベッド上のすべてを一緒にプリントします
+Nozzle, first layer	ノズル、最初の層
+Fan, at most	ファン、最大
+Fan from layer	ファンを始める層
+Flow	流量
+Retraction	引き戻し
+Retraction speed	引き戻し速度
+Bed, first layer	ベッド、最初の層
+Speed of outer walls	外壁の速度
+Speed of inner walls	内壁の速度
+Speed of infill	充填の速度
+Speed of the top	上面の速度
+Speed of supports	サポートの速度
+Speed of the first layer	最初の層の速度
+Speed of travel	移動の速度
+Acceleration	加速度
+Acceleration of outer walls	外壁の加速度
+Acceleration of inner walls	内壁の加速度
+Acceleration of travel	移動の加速度
+Width of lines	線の幅
+Lift when it travels	移動時の持ち上げ
+Outside wider by	外形を広げる量
+Holes wider by	穴を広げる量
+First layer wider by	最初の層を広げる量
+Worked out from other settings of that printer	そのプリンターのほかの設定から計算したもの
+No match is known in Cura	Cura に対応するものが知られていません
+The file is damaged.	ファイルが壊れています。
+The paint is damaged.	塗り情報が壊れています。
+It holds no model.	モデルが入っていません。
+Blocks that supports are wanted in	サポートが必要なブロック
+Parts that make holes are left out: Cura knows none.	穴を作る部品は除きます。Cura にはありません。
+Settings for a block in it that lies in several colours	複数の色にまたがるブロックの設定
+There is no solid in this file.	このファイルに立体がありません。
+{1} to {2} mm	{1}～{2} mm
+What is painted on it	塗られているもの
+Not read from files yet	ファイルからはまだ読み取りません
+What Cura does to a finished file is not done here	完成したファイルへの Cura の後処理は、ここでは行いません
+The file only names Cura's profile “{1}”, which is different for every printer	ファイルには Cura のプロファイル名「{1}」しかなく、プリンターごとに内容が違います
+End mill	エンドミル
+Ball nose	ボールエンドミル
+V-bit, {1}°	V ビット、{1}°
+Angle, °	角度、°
+Cutting length, mm	刃の長さ、mm
+Depth of a pass, mm	1 回の深さ、mm
+Feed, mm/min	送り、mm/分
+Plunge, mm/min	切り込み、mm/分
+Turns a minute	毎分回転数
+Lines apart, % of its width	線の間隔、幅の %
+Finishing lines apart, %	仕上げ線の間隔、%
+Below the stock, mm	素材の下へ、mm
+Travels above it, mm	上を移動する高さ、mm
+Bridges: height, mm	ブリッジ: 高さ、mm
+Bridges: width, mm	ブリッジ: 幅、mm
+Bridges: how far apart, mm	ブリッジ: 間隔、mm
+There has to be a tool.	工具が必要です。
+{1}: “{2}” is from {3} to {4}.	{1}: 「{2}」は {3} から {4} までです。
+“{1}” is from {2} to {3}.	「{1}」は {2} から {3} までです。
+A V-bit alone only cuts lines: add an end mill.	V ビットだけでは線しか切れません。エンドミルを追加してください。
+Add a tool	工具を追加
+A large end mill clears, a smaller one goes where that does not fit, and a ball nose makes what is curved smooth.	大きいエンドミルが広く削り、それが入らない所に小さいものが入り、ボールエンドミルが曲面を滑らかにします。
+Cutting length is from the tip to where it gets wider or stops cutting.	刃の長さは、先端から太くなる所か切れなくなる所までです。
+Fewer settings	設定を減らす
+What kind of tool	工具の種類
+Without this tool	この工具なし
+Parts hang on bridges until you cut them off.	部品は、切り離すまでブリッジでつながっています。
+Without them (a height of 0) they come loose, so they have to be stuck down.	ブリッジがない (高さ 0) と部品が外れるので、貼り付けておく必要があります。
+How deep and how fast is up to your tool, your stock and how stiff your machine is, so it is left to you.	深さと速さは、工具、素材、機械の剛性によって決まるため、あなたに任されています。
+Whoever makes the tool has a table to begin with.	工具のメーカーに、最初の目安となる表があります。
+It is remembered for the next time.	次回のために記憶します。
+Take a longer one, or a stock that is less thick.	もっと長いものか、もっと薄い素材を使ってください。
+{1} would go {2} mm deep, and cuts only {3} mm.	{1} は深さ {2} mm まで入りますが、切れるのは {3} mm だけです。
+Some of it hangs over: what is below that no tool gets to from above, and it stays.	一部が張り出しています。その下には上からどの工具も届かず、そのまま残ります。
+Another side up may be better.	別の面を上にするほうがよいかもしれません。
+In red is what these tools do not get to, {1} mm² of it: corners that are tighter than the tools are round.	赤い所にはこれらの工具が届きません ({1} mm²)。工具の丸みよりも狭い角です。
+A narrower tool gets further.	もっと細い工具なら、さらに届きます。
+A mill takes models (STL, OBJ) and drawings (SVG, DXF)	フライス盤はモデル (STL、OBJ) と図面 (SVG、DXF) を扱います
+There is no mill here	ここにはフライス盤がありません
+Mill {1}	{1} を削る
+Cut out	切り抜く
+Pocket	ポケット
+Line	線
+{1} of text is left out: turn text into lines in the program that you draw with.	文字 {1} 件を除きます。作図したプログラムで文字を線に変えてください。
+{1} of text are left out: turn text into lines in the program that you draw with.	文字 {1} 件を除きます。作図したプログラムで文字を線に変えてください。
+{1} in it is left out.	除くもの: {1}。
+{1} in it are left out.	除くもの: {1}。
+{1} in it that this cannot read is left out.	読み取れないため除くもの: {1}。
+{1} in it that this cannot read are left out.	読み取れないため除くもの: {1}。
+The drawing does not say in which unit it is.	図面に単位が示されていません。
+Millimetres are assumed: look at its size.	ミリメートルとみなします。大きさを確認してください。
+What comes out, seen from above	できあがり、上から見た図
+What comes out, seen from above.	できあがり、上から見た図。
+{1}, {2} mm, the first of {3}.	{1}、{2} mm、{3} のうちの最初。
+About {1}	約 {1}
+The stock is at least {1} × {2} mm	素材は {1} × {2} mm 以上
+Zero is at its front left corner, on top.	ゼロ点は素材の左手前の角、上面です。
+Clamps have to stay out of what you see, and lower than {1} mm above the stock.	クランプは見えている範囲の外に置き、素材の上 {1} mm より低くしてください。
+{1}, {2} mm.	{1}、{2} mm。
+, the first of {1}	、{1} のうちの最初
+The drawing	図面
+What is the stock?	素材は何ですか?
+Working it out…	計算しています…
+See what comes out	できあがりを見る
+{1} × {2} × {3} mm	{1} × {2} × {3} mm
+The model, seen from above	モデル、上から見た図
+On which mill	どのフライス盤で
+Which way up	どの面を上に
+It is cut from above, so what counts has to look up.	上から切るので、大事な面を上に向けてください。
+Tip forward	手前に倒す
+Tip sideways	横に倒す
+Turn round	回す
+Layer “{1}”	レイヤー「{1}」
+Areas of this colour	この色の面
+Lines of this colour	この色の線
+Areas	面
+Lines	線
+What to do with layer {1}	レイヤー {1} をどうするか
+What to do with {1}	{1} をどうするか
+How deep, mm	深さ、mm
+Stocks	素材
+Another	別のもの
+Birch plywood	シラカバ合板
+What it is	種類
+Thick, mm	厚さ、mm
+Along X, mm	X 方向、mm
+Along Y, mm	Y 方向、mm
+Say how deep that is.	深さを入力してください。
+There is nothing left to cut.	切るものが残っていません。
+Say how thick the stock is.	素材の厚さを入力してください。
+The stock is less thick than the model is high: {1} mm.	素材がモデルの高さ {1} mm より薄いです。
+{1} goes {2} mm up and down.	{1} は上下に {2} mm 動きます。
+Say what the stock is, so that the tools' numbers are found again.	工具の値を次に見つけられるように、素材の種類を入力してください。
+It needs {1} × {2} mm with room for the tool round it, and there are {3}.	周りの工具の余地を含めて {1} × {2} mm 必要ですが、{3} しかありません。
+{1}, stock {2}{3}	{1}、素材 {2}{3}
+The tools' numbers could not be kept for the next time	工具の値を次回のために保存できませんでした
+It has something to engrave, which takes a laser	彫刻するものがあり、それにはレーザーが必要です
+It does not say how deep the layer “{1}” is cut	レイヤー「{1}」の深さが示されていません
+It does not say how deep what is {1} is cut	次のものの深さが示されていません: {1}
+the layer “{1}”	レイヤー「{1}」
+what is {1}	{1}
+There is nothing to cut in it	切るものが入っていません
+It is {1} mm high, and the stock only {2} mm thick	高さは {1} mm ですが、素材の厚さは {2} mm しかありません
+, stock {1}{2}	、素材 {1}{2}
+How to mill {1}	{1} の削り方
+{1} has not cut this yet.	{1} はまだこれを切ったことがありません。
+It is for {1}, which may be curved: a ball nose makes that smooth.	これは {1} 用で、曲面のことがあります。ボールエンドミルなら滑らかになります。
+Leave these parts out	これらの部品を除く
+It is for {1}.	これは {1} 用です。
+, which may be curved: a ball nose makes that smooth	、曲面のことがあります。ボールエンドミルなら滑らかになります
+Begin with the numbers of another stock	別の素材の値から始める
+As {1}	{1} と同じ
+There is no room for so many tapes on the machine	機械にそれほど多くのテープを置く場所がありません
+Width at the tip, mm	先端の幅、mm
+Bare round the copper, mm	銅の周りを取り除く幅、mm
+Lines apart, % of what it cuts	線の間隔、切る幅の %
+At once, mm	1 回の深さ、mm
+Down, mm/min	下降、mm/分
+Length, mm	長さ、mm
+A drill may be off by, mm	ドリル径の許容差、mm
+Width of the two holes, mm	2 つの穴の直径、mm
+Into what is below, mm	下のものに入る深さ、mm
+Height to go across, mm	移動する高さ、mm
+Across, mm/min	移動、mm/分
+The last bit down, mm/min	最後の下降、mm/分
+Speeding up, mm/s²	加速度、mm/s²
+On a part before it takes it, ms	部品を取る前に置く時間、ms
+On the board before it leaves, ms	基板から離れる前に置く時間、ms
+Into the paste, mm	ペーストに入る深さ、mm
+X, mm	X、mm
+Y, mm	Y、mm
+Z, mm	Z、mm
+How thick a part is, mm	部品の厚さ、mm
+Top of the part, Z	部品の上面、Z
+To the next, mm	次までの距離、mm
+Lies turned by, °	置かれている角度、°
+How many are left	残りの数
+On to the nearest hole, mm	最も近い穴までの距離、mm
+Top of it, Z	その上面、Z
+Turned by, °	回転、°
+Edge of the board	基板の縁
+Holes	穴
+Leave it out	除く
+Circuit board	プリント基板
+Board	基板
+There is nothing of a circuit board in it	プリント基板のデータが入っていません
+The file: {1}	ファイル: {1}
+The file	ファイル
+Mill the board	基板を削る
+Put its parts on	部品を載せる
+A list of parts is for a machine with a needle, and there is none here	部品表は針のある機械用ですが、ここにはありません
+Circuit boards are cut by a mill, and there is none here	プリント基板はフライス盤で切りますが、ここにはありません
+There is no copper, no edge and no hole in it	銅も縁も穴も入っていません
+The file has two for that: {1}.	ファイルにはそれ用が 2 つあります: {1}。
+The file has {1} for that: {2}.	ファイルにはそれ用が {1} あります: {2}。
+The file has no marks for that, so these are two of its holes.	ファイルにそれ用の目印がないため、これらは穴のうちの 2 つです。
+{1} {2} mm wide	{1}、幅 {2} mm
+{1} of {2} mm	{1}、{2} mm
+Which copper is cut	切る銅の面
+The stock	素材
+It cuts the board out, and mills holes.	基板を切り抜き、穴を削ります。
+Leave its width empty if there is none.	ない場合は、幅を空欄にしてください。
+How deep and how fast is up to your tools and how stiff your machine is, so it is left to you.	深さと速さは、工具と機械の剛性によって決まるため、あなたに任されています。
+Whoever makes them has a table to begin with.	工具のメーカーに、最初の目安となる表があります。
+Glass fibre dust is bad for the lungs: suck it away or keep it wet.	ガラス繊維の粉じんは肺に有害です。吸い取るか、湿らせておいてください。
+All of this is remembered.	これらはすべて記憶します。
+What {1} is	{1} は何か
+The front	表
+The back	裏
+Both sides	両面
+You see it from the back, as it lies on the machine: the other way round than in the program that it was drawn with.	機械に置いた時の向き、つまり裏から見た図です。作図したプログラムとは逆になります。
+Fewer along {1}	{1} 方向に減らす
+More along {1}	{1} 方向に増やす
+How many along {1}	{1} 方向の数
+What cuts the copper	銅を切るもの
+How even is it	銅の平らさ
+How even is it?	銅は平らですか?
+Before it cuts, the tool touches the copper in many places, and follows it from then on.	切る前に工具が銅の多くの場所に触れ、その後はその高さに沿います。
+For that the touch plate's wire goes on the copper and the other one on the tool, and neither spindle nor stock may be connected to anything else.	そのためには、タッチプレートの線を銅に、もう一方を工具につなぎます。スピンドルも素材も、ほかの何にもつながっていてはいけません。
+A cut 0.1 mm deep needs copper that is even to a few hundredths.	深さ 0.1 mm の切り込みには、100 分の数ミリの範囲で平らな銅が必要です。
+Boards are not, unless they are held down flat.	基板は、平らに押さえておかないとそうなりません。
+Even enough	十分に平ら
+Touch it first	先に触れて測る
+Drills	ドリル
+The board has {1}.	基板には {1} あります。
+A hole that none of these is right for is milled, if the end mill below is narrow enough.	合うドリルがない穴は、下のエンドミルが十分に細ければ削って作ります。
+Add a drill	ドリルを追加
+Without this one	これを使わない
+Turning it over	裏返し
+Two holes are drilled beside the board.	基板の横に穴を 2 つ開けます。
+Once it is turned over the camera looks where they are, and the back is cut where it belongs, however it lies.	裏返すとカメラがその位置を見て、どう置かれていても裏面を正しい位置で切ります。
+One of the drills has to be that wide, and wide enough to be seen: a millimetre is.	ドリルの 1 本がその直径で、見えるだけの太さが必要です。1 mm あれば見えます。
+Two holes beside the board, right through and into what is under it.	基板の横に、貫通して下のものまで入る穴を 2 つ開けます。
+One of the drills has to be as wide as your pins.	ドリルの 1 本がお使いのピンと同じ直径でなければなりません。
+How it finds the board again	基板を見つけ直す方法
+The camera finds it	カメラが見つける
+On pins	ピンで
+The board hangs on bridges until you break it out.	基板は、折り取るまでブリッジでつながっています。
+With a height of 0 there are none, and it has to be stuck down.	高さ 0 ではブリッジがないので、貼り付けておく必要があります。
+A V-bit cuts wider the deeper it goes.	V ビットは深く入るほど幅広く切れます。
+The copper of most boards is 0.035 mm thick.	ほとんどの基板の銅は厚さ 0.035 mm です。
+It cuts {1} mm wide, so tracks have to be at least that far apart.	幅 {1} mm を切るので、配線の間隔はそれ以上必要です。
+“Bare” is how much goes round the copper that stays: 100 takes all of it away.	「銅の周りを取り除く幅」は、残す銅の周りから取り除く量です。100 ですべて取り除きます。
+An end mill is at least 0.05 mm wide.	エンドミルの幅は 0.05 mm 以上です。
+{1} turns {2} times a minute at most.	{1} の回転数は毎分 {2} までです。
+One of the drills has to be as wide as the two holes.	ドリルの 1 本がその 2 つの穴と同じ直径でなければなりません。
+One of the drills has to be as wide as the pins.	ドリルの 1 本がピンと同じ直径でなければなりません。
+Take a longer one.	もっと長いものを使ってください。
+The {1} would go {2} mm deep, and is {3} mm long.	{1} は深さ {2} mm まで入りますが、長さは {3} mm です。
+It takes {1} × {2} mm, and {3} goes {4} × {5} mm.	{1} × {2} mm 必要ですが、{3} が動けるのは {4} × {5} mm です。
+In red: copper that should not be joined still is, in 500 places or more.	赤: つながってはいけない銅が、500 か所以上でつながったままです。
+The gaps there are narrower than what the tool cuts.	そこのすき間は、工具が切る幅より狭くなっています。
+Take a finer one, go less deep, or draw the tracks further apart.	もっと細いものを使うか、浅く切るか、配線の間隔を広げてください。
+In red: copper that should not be joined still is, in one place.	赤: つながってはいけない銅が、1 か所でつながったままです。
+In red: copper that should not be joined still is, in {1} places.	赤: つながってはいけない銅が、{1} か所でつながったままです。
+in 500 places or more	500 か所以上で
+in one place	1 か所で
+in {1} places	{1} か所で
+Not made: {1}.	作らないもの: {1}。
+No drill is near enough, and the end mill does not fit.	近い直径のドリルがなく、エンドミルも入りません。
+Something that is cut out of the board is narrower than the end mill, and stays.	基板から切り抜くものの一部がエンドミルより細く、そのまま残ります。
+None of the files says where the board ends, so it is not cut out.	どのファイルにも基板の縁が示されていないため、切り抜きません。
+Without an end mill it is not cut out.	エンドミルがないと切り抜きません。
+Zero is at its front left corner, on the copper.	ゼロ点は左手前の角、銅の上です。
+Touch every tool off on the copper: a tenth of a millimetre too low cuts twice as wide.	すべての工具を銅に触れさせて合わせてください。0.1 mm 低いだけで幅が 2 倍になります。
+There are {1} boards on it.	基板が {1} 枚入っています。
+The back as it comes out	裏面のできあがり
+The back, seen from there.	裏側から見た裏面。
+Dark copper stays, light copper is left over, green is laid bare.	濃い銅は残り、薄い銅は余り、緑の所は銅が取り除かれます。
+The front.	表面。
+The front as it comes out	表面のできあがり
+back, seen from there	裏側から見た裏面
+Two sides	両面
+The front goes first.	表面を先に切ります。
+Then the machine waits: turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	次に機械が待ちます。素材をページのように左から右へ裏返し、元の位置から 3 mm 以内に固定してください。
+Blow the dust out of the two holes at the middle of the front and back edge: the camera looks for them.	手前と奥の縁の中央にある 2 つの穴から粉じんを吹き飛ばしてください。カメラがその穴を探します。
+The zero in X and Y stays.	X と Y のゼロ点はそのままです。
+Touch the tool off again.	工具をもう一度触れさせてください。
+Then the machine waits: put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	次に機械が待ちます。手前と奥の縁の中央にある 2 つの穴にピンを入れ、素材をページのように左から右へ裏返して、ピンに押し込んでください。
+turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	素材をページのように左から右へ裏返し、元の位置から 3 mm 以内に固定してください。
+put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	手前と奥の縁の中央にある 2 つの穴にピンを入れ、素材をページのように左から右へ裏返して、ピンに押し込んでください。
+Where the needle is now	今の針の位置
+Show every place first	先にすべての場所を示す
+Boards	基板
+Everything here is measured from the zero of the jig, that is the plate that boards and tapes are fixed on: the needle on its front left corner, touching it.	ここではすべて治具のゼロ点から測ります。治具とは基板とテープを固定する板で、その左手前の角に針を触れさせた位置です。
+Another board	別の基板
+Tapes	テープ
+Pieces of tape with the cover off, or parts laid out in a row.	カバーを外したテープの切れ端か、一列に並べた部品。
+Add a tape	テープを追加
+“Lies turned by” is how it lies compared with how the program that the board was drawn with has it at 0°, against the clock.	「置かれている角度」は、基板を作図したプログラムでの 0° の向きと比べて、反時計回りにどれだけ回っているかです。
+How it goes	流れ
+The vacuum goes on above the tape, and off on the board.	吸引はテープの上でオンになり、基板の上でオフになります。
+It goes to the corner of each board and to each tape, and waits for you	各基板の角と各テープまで動き、あなたを待ちます
+Nothing switches the vacuum here, so it is always on: turn it down until the paste holds a part better than the needle does.	ここには吸引を切り替えるものがなく、常にオンです。針よりもペーストのほうが部品をしっかり保持するまで弱めてください。
+The needle of this machine does not turn, so each part has to lie as it is on the board.	この機械の針は回らないので、どの部品も基板での向きのまま置いておく必要があります。
+The same kind can be in several tapes, each turned another way.	同じ種類を、違う向きで複数のテープに入れてもかまいません。
+{1}<1/>{2} has legs or no pads, and is left to you.	{1}<1/>{2} は足があるかパッドがないため、あなたにお任せします。
+Front left corner of the board in the file	ファイル内の基板の左手前の角
+Seen from the front.	表から見た位置。
+It is where the edge of the board is drawn.	基板の縁が描かれている所です。
+The list does not say where the board is: look in the program that it was drawn with, or add the file with its edge.	部品表には基板の位置がありません。作図したプログラムで確認するか、縁のあるファイルを追加してください。
+{1}<1/>{2} has legs or no pads, and are left to you.	{1}<1/>{2} は足があるかパッドがないため、あなたにお任せします。
+{1}<1/>{2} have legs or no pads, and is left to you.	{1}<1/>{2} は足があるかパッドがないため、あなたにお任せします。
+{1}<1/>{2} have legs or no pads, and are left to you.	{1}<1/>{2} は足があるかパッドがないため、あなたにお任せします。
+{1} has legs or no pads, and is left to you.	{1} は足があるかパッドがないため、あなたにお任せします。
+{1} has legs or no pads, and are left to you.	{1} は足があるかパッドがないため、あなたにお任せします。
+{1} have legs or no pads, and is left to you.	{1} は足があるかパッドがないため、あなたにお任せします。
+{1} have legs or no pads, and are left to you.	{1} は足があるかパッドがないため、あなたにお任せします。
+Which side is up	上になる面
+Front up	表が上
+Back up	裏が上
+Programs differ in how they count the angle of what is on the back.	裏面のものの角度の数え方は、プログラムによって違います。
+Look at the first part of each kind before the paste is on.	ペーストを塗る前に、種類ごとに最初の部品を確認してください。
+Marks	目印
+It finds two round marks or holes on every board, so that has to lie only about where you say, to within 3 mm.	どの基板でも 2 つの丸い目印か穴を見つけるので、基板は指定した位置から 3 mm 以内にあれば十分です。
+Leave them empty to have the boards lie exactly there.	基板を正確にそこへ置く場合は、空欄にしてください。
+From the front left corner of the board, as it lies.	置かれている基板の左手前の角からの位置です。
+The file has nothing that the camera could look for.	カメラが探せるものがファイルにありません。
+Board {1}{2}: its front left corner	基板 {1}{2}: 左手前の角
+Its front left corner	左手前の角
+Board {1}{2}: its	基板 {1}{2}:
+Its	その
+Where the next parts are	次の部品の位置
+What is in it	入っているもの
+The middle of the next part, on top.	次の部品の中心、上面です。
+The ones after that are	その後のものは
+The same after half a turn	半回転しても同じ
+{1} ({2} needed)	{1} ({2} 個必要)
+({1} needed)	({1} 個必要)
+How wide the tape is	テープの幅
+How wide the tape is, for the camera to look at its holes	テープの幅、カメラが穴を見るため
+No holes	穴なし
+Where its holes are	穴の位置
+Seen along the way to the next part.	次の部品へ進む方向に見た位置です。
+The hole nearest to the next part is 2 mm further on in a new tape.	新しいテープでは、次の部品にいちばん近い穴は 2 mm 先にあります。
+Holes on the {1}	こちら側の穴: {1}
+One for each of {1} kinds	{1} 種類に 1 つずつ
+Where bad parts are dropped	不良品を落とす場所
+The camera looks at every part from below.	カメラがすべての部品を下から見ます。
+What hangs wrong, or is another size than those before it, is dropped here, from this height.	吊られ方がおかしいものや、それまでと大きさの違うものは、ここに、この高さから落とします。
+Without a place it stops and asks you.	場所がなければ、止まって尋ねます。
+Say what is in the tape.	テープに何が入っているか入力してください。
+There has to be a tape, or parts laid out in a row.	テープか、一列に並べた部品が必要です。
+The marks	目印
+None of the parts can be put on like this.	このままでは、どの部品も置けません。
+{1} does not get that far: it goes {2} × {3} mm, and this takes {4} × {5}.	{1} はそこまで届きません。動けるのは {2} × {3} mm ですが、{4} × {5} 必要です。
+Not enough of {1}.	{1} が足りません。
+{1}: {2} missing	{1}: {2} 個不足
+They lie the wrong way round, and the needle does not turn: {1}.	向きが違いますが、針が回りません: {1}。
+{1} for {2}, which takes a tape that lies turned by {3}°	{2} 用の {1}。{3}° 回して置いたテープが必要です
+° or	° または
+In no tape, and left to you: {1}.	どのテープにもなく、あなたにお任せするもの: {1}。
+Where parts come from and go to, seen from above	部品の出どころと行き先、上から見た図
+The jig from above, with its zero at the front left.	上から見た治具、ゼロ点は左手前です。
+In red is what is not put on.	赤いものは置きません。
+{1} in about {2}	{1}、約 {2}
+The lowest parts go on first	いちばん低い部品から置きます
+Zero is where the needle touches the front left corner of the jig.	ゼロ点は、針が治具の左手前の角に触れる位置です。
+Once this is in the queue, the tapes here are counted on by what it takes.	待ち行列に入ると、使う分だけここのテープの数が進みます。
+If you give it up half way, put the place of the next part and the number that is left right again.	途中でやめた場合は、次の部品の位置と残りの数を直してください。
+By sight	目で見て
+You can close the app meanwhile.	その間、アプリを閉じてもかまいません。
+The camera beside the needle finds {1}.	針の横のカメラが{1}見つけます。
+The camera beside the needle finds nothing here: there are neither marks nor holes.	針の横のカメラはここでは何も見つけられません。目印も穴もありません。
+every board by its marks	すべての基板を目印で
+the tapes by their holes	テープを穴で
+nothing here: there are neither marks nor holes	ここでは何も: 目印も穴もありません
+The one that looks up sees every part, which is turned and moved until it hangs right.	上を見るカメラがすべての部品を見て、まっすぐ吊られるまで回して動かします。
+What to do	すること
+The board as it is drawn	描かれたとおりの基板
+On which machine	どの機械で
+Copper-clad board, {1} mm, {2} × {3} mm	銅張基板、{1} mm、{2} × {3} mm
+Parts on {1}	{1} の部品
+What you typed is not kept: {1}	入力したものは保存されません: {1}
+The tapes and boards are kept	テープと基板は保存されます
+It is not a ZIP file, or not all of one	ZIP ファイルではないか、途中で切れています
+It is damaged	壊れています
+{1} in it is too large	中の {1} が大きすぎます
+{1} is packed in a way that cannot be read here	{1} はここでは読み取れない方法で圧縮されています
+It is of an Eagle from before version 6: open it in a newer one and save it	バージョン 6 より前の Eagle のものです。新しい版で開いて保存してください
+It is not a board of KiCad	KiCad の基板ではありません
+There is no line in it that says which column is X, Y, the rotation and the name of the part	どの列が X、Y、回転、部品名かを示す行がありません
+Cut through	切り抜く
+Mark a line	線を付ける
+Engrave	彫刻する
+Times	回数
+Lines apart, mm	線の間隔、mm
+The power is from 1 to 100%	出力は 1 から 100% です
+The speed is from 0.1 to 1000 mm/s	速さは 0.1 から 1000 mm/s です
+“{1}” is from {2} to {3}	「{1}」は {2} から {3} までです
+A cut is from 0 to 2 mm wide.	切り幅は 0 から 2 mm です。
+Power, %	出力、%
+Speed, mm/s	速さ、mm/s
+So much goes up in smoke.	これだけの幅が煙になります。
+With it, what is cut out has the size that was drawn, and what plugs together fits.	これにより、切り抜いたものが描いたとおりの大きさになり、差し込むものがぴったり合います。
+Cut a square of 50 mm out with 0 here: what it lacks of 50 mm is how wide the cut is.	ここを 0 にして 50 mm の正方形を切り抜いてください。50 mm に足りない分が切り幅です。
+How wide a cut is, mm	切り幅、mm
+Never cut vinyl or PVC: its fumes are poisonous, and eat the machine.	ビニールや PVC は絶対に切らないでください。煙は有毒で、機械も腐食します。
+Light from a blue diode goes through clear plastic, and burns what is behind it.	青色ダイオードの光は透明なプラスチックを通り抜け、後ろにあるものを焼きます。
+Bare metal does not take a CO₂ laser's light, and throws it back.	むき出しの金属は CO₂ レーザーの光を吸収せず、はね返します。
+A laser takes drawings: SVG or DXF	レーザーは図面を扱います: SVG か DXF
+There is no laser here	ここにはレーザーがありません
+Cut {1}	{1} を切る
+{1} of text is left out: turn text into paths in the program that you draw with.	文字 {1} 件を除きます。作図したプログラムで文字をパスに変えてください。
+{1} of text are left out: turn text into paths in the program that you draw with.	文字 {1} 件を除きます。作図したプログラムで文字をパスに変えてください。
+Millimetres are assumed: look at its width.	ミリメートルとみなします。幅を確認してください。
+What is cut and engraved	切断と彫刻の内容
+What is the sheet?	板材は何ですか?
+On which laser	どのレーザーで
+{1} cuts {2} × {3} mm at most.	{1} が切れるのは最大 {2} × {3} mm です。
+areas in {1}	{1} の面
+lines in {1}	{1} の線
+{1} round it	周囲に {1}
+Sheets	板材
+Birch plywood, 3 mm	シラカバ合板、3 mm
+What it is, and how thick	種類と厚さ
+Say what the sheet is, so that these are found again.	次に見つけられるように、板材の種類を入力してください。
+It has pockets, which a laser does not cut	ポケットがありますが、レーザーでは切れません
+{1}, sheet {2}{3}	{1}、板材 {2}{3}
+, sheet {1}{2}	、板材 {1}{2}
+For {1} and {2} more.	{1}、ほか {2} 件用。
+Not on {1}	{1} は不可
+Is it like one that it knows?	知っているものと似ていますか?
+The DXF is damaged	DXF が壊れています
+There is only text in it.	文字しか入っていません。
+Turn text into lines first	先に文字を線に変えてください
+There is nothing flat in it: only solids, or what this cannot read	平らなものがありません。立体か、ここでは読み取れないものだけです
+This DXF is a binary one: save it as text (ASCII)	この DXF はバイナリ形式です。テキスト (ASCII) で保存してください
+This is not a drawing that can be read	読み取れる図面ではありません
+There is only text or pictures in it.	文字か画像しか入っていません。
+Turn text into paths first	先に文字をパスに変えてください
+Some of the reader is missing	読み取りプログラムの一部が欠けています
+The reader gave up on another file	読み取りプログラムが別のファイルで止まりました
+The STEP file is damaged, or is none	STEP ファイルが壊れているか、STEP ではありません
+There are no solid parts in it, only lines or nothing at all	立体がなく、線だけか何も入っていません
+The STEP file cannot be read	STEP ファイルを読み取れません
+The bed, in three dimensions	ベッド、立体表示
+Leave this	ここを離れる
+Beds	ベッド
+Show all of it	全体を表示
+Model	モデル
+Layer shown	表示する層
+How to print it	プリントのしかた
+Search settings	設定を検索
+Settings from the file	ファイルの設定
+Turn	回す
+Size	大きさ
+Lay flat	平らに置く
+Copy	コピー
+Reset	リセット
+A port of UltiMaker Cura, free software under the AGPL 3 and LGPL 3: github.com/D1plo1d/cura-wasm	UltiMaker Cura の移植版、AGPL 3 と LGPL 3 の自由ソフトウェア: github.com/D1plo1d/cura-wasm
+From the file	ファイルから
+{1} turns/min	{1} 回転/分
+The beam is on	ビームが出ています
+Put the sheet in, set the zero in the app, and shut the lid.	板材を入れ、アプリでゼロ点を決めて、ふたを閉めてください。
+Then stay with it: what it cuts can catch fire.	その後はそばにいてください。切っているものに火がつくことがあります。
+Lay in the boards and the tapes, and set the zero in the app, at the corner of the jig.	基板とテープを置き、アプリで治具の角をゼロ点にしてください。
+Clamp the stock, and set the zero in the app, where the file has its own.	素材を固定し、アプリでファイルのゼロ点の位置をゼロにしてください。
+Touch it off in the app, then carry on.	アプリで触れさせてから続けてください。
+The beam went off at once, so a short piece may not be cut.	ビームはすぐに消えたので、短い部分が切れていないかもしれません。
+Shut it to carry on.	続けるには閉めてください。
+{1}.{2} kg	{1}.{2} kg
+A board's Klipper does not suit	基板の Klipper が合っていません
+Flash the board with a current Klipper, and check its pins.	最新の Klipper を基板に書き込み、ピンを確認してください。
+nothing evens this motor out	このモーターのむらはならせません
+It is not cooled: look at the chiller	冷却されていません。チラーを確認してください
+From this zero it does not fit: set it elsewhere	このゼロ点からでは入りません。別の場所にしてください
+The Klipper on this board cannot do phase stepping	この基板の Klipper はフェーズステッピングができません
+Phase stepping is {1}	フェーズステッピングは{1}です
+Nozzle {1}: X {2}, Y {3}, Z {4}	ノズル {1}: X {2}、Y {3}、Z {4}
+{1} is {2} mm long	{1} の長さは {2} mm です
+{1}: {2} turns a minute	{1}: 毎分 {2} 回転
+{1} has {2} °C	{1} は {2} °C です
+No phase stepping	フェーズステッピングなし
+The Klipper on this board cannot do that.	この基板の Klipper ではできません。
+Phase stepping is on	フェーズステッピングはオンです
+X and Y hum less while a print runs.	プリント中の X と Y の音が小さくなります。
+Switch it off	オフにする
+Measure the motors	モーターを測る
+Phase stepping is off	フェーズステッピングはオフです
+With it X and Y hum less while a print runs.	オンにすると、プリント中の X と Y の音が小さくなります。
+Switch it on	オンにする
+Nobody has tried it yet	まだ誰も試していません
+Only on a printer that is made up.	模擬のプリンターだけです。
+Stay beside it.	そばにいてください。
+With it on, nobody notices if the head runs into something.	オンの間は、ヘッドが何かにぶつかっても気づきません。
+Leave it off	オフのままにする
+That takes an accelerometer on the head, an empty bed, and some 6 minutes.	ヘッドの加速度センサー、空のベッド、約 6 分が必要です。
+Begin	始める
+Until the printer starts again, or for good if you keep it.	プリンターが再起動するまで有効です。残せば、その後も有効です。
+Keep it	残す
+Not for good	残さない
+The motors are measured	モーターを測りました
+It goes by that until the printer starts again, or for good if you keep it.	プリンターが再起動するまで有効です。残せば、その後も有効です。
+Lamp	ランプ
+Backward	後ろへ
+It is set	設定済み
+Front side	表面
+Back side	裏面
+It cannot be read	読み取れません
+{1} is missing	{1} がありません
+{1} makes no sense	{1} の意味がわかりません
+A mark is X, Y and how wide	目印は X、Y、幅で示します
+There is no such board	その基板はありません
+There is no such tape	そのテープはありません
+It takes two holes	穴が 2 つ必要です
+It is not known	わかりません
+There is nothing to look at	見るものがありません
+The marks of board {1} are not as far apart as in the file: {2} mm off.	基板 {1} の目印の間隔がファイルと違います。{2} mm ずれています。
+Is it the right board, and are those its marks?	基板は合っていますか? それはその基板の目印ですか?
+It does not see mark {1} of board {2}.	基板 {2} の目印 {1} が見えません。
+Look whether the board lies where it should, and whether the camera is clean.	基板が正しい位置にあるか、カメラがきれいか確認してください。
+It does not see the hole of tape {1} beside part {2}.	テープ {1} の部品 {2} の横の穴が見えません。
+Look whether the tape lies where it should.	テープが正しい位置にあるか確認してください。
+The holes are not as far apart as they were drilled: {1} mm off.	穴の間隔が開けたときと違います。{1} mm ずれています。
+Is there something in one of them?	どちらかの穴に何か入っていませんか?
+It does not see hole {1}.	穴 {1} が見えません。
+Look whether it is free of dust, and whether something light is behind it.	粉じんがないか、後ろに明るいものがあるか確認してください。
+that looks up	上を見る
+that looks down	下を見る
+The camera {1} makes only H.264, and nothing can be looked for in that.	{1}カメラは H.264 しか出せず、その中では何も探せません。
+It takes one that makes JPEGs too.	JPEG も出せるカメラが必要です。
+The camera {1} does not answer.	{1}カメラが応答しません。
+The camera {1} sees nothing of it.	{1}カメラには何も見えません。
+The camera that looks down does not get over a mark: that would be at X{1} Y{2} of the machine.	下を見るカメラが目印の上まで届きません。機械の X{1} Y{2} になります。
+Tape {1} is empty, as {2} of its parts could not be used.	テープ {1} は空です。部品のうち {2} 個が使えませんでした。
+Fill it up again.	補充してください。
+It goes on with part {1}.	部品 {1} から続けます。
+{1} parts from tape {2} in a row did not hang on the needle as they should.	テープ {2} の部品が続けて {1} 個、針に正しく吊られませんでした。
+Look at the tape, the needle and its vacuum.	テープ、針、吸引を確認してください。
+It has lost its place	位置がわからなくなりました
+What hangs on the needle is not as it should be, or nothing does.	針に吊られているものがおかしいか、何も吊られていません。
+Take it off.	外してください。
+Then the next one of tape {1} is tried.	その後、テープ {1} の次の部品を試します。
+It sees no round mark near the middle of the picture.	画像の中央付近に丸い目印が見えません。
+It has to be sharp, all of it to be seen, and darker or lighter than what is round it.	ピントが合い、全体が見えて、周りより暗いか明るい必要があります。
+What it sees does not go with the needle as it should.	見えているものが、針と一緒に正しく動いていません。
+Does the mark hang on that, and does the camera look straight up?	目印は針に付いていますか? カメラは真上を向いていますか?
+What it sees does not move as a mark on the jig should.	見えているものが、治具の目印らしく動いていません。
+Does the camera look straight down?	カメラは真下を向いていますか?
+The mark is too large for this camera, or the camera is too near.	目印がこのカメラには大きすぎるか、カメラが近すぎます。
+The camera does not look straight at it: things are not as large one way as the other.	カメラが正面から見ていません。縦と横で大きさが違います。
+What it saw was up to {1} mm off.	見えた位置が最大 {1} mm ずれていました。
+Is everything fixed, and in focus?	すべて固定され、ピントが合っていますか?
+The mark hangs too exactly in the middle to see which way the needle turns.	目印がちょうど中央にあるため、針の回る向きがわかりません。
+Hang it a millimetre beside that.	1 mm ずらして付けてください。
+The needle should have turned by 90° against the clock, as seen from above, and turned by {1}°.	針は上から見て反時計回りに 90° 回るはずでしたが、{1}° 回りました。
+Look at its motor in the settings.	設定でそのモーターを確認してください。
+Both cameras have to know the machine first.	先に両方のカメラが機械を覚える必要があります。
+It did not see a part on the needle.	針に部品が見えませんでした。
+Does the needle touch it, and does its vacuum work?	針は部品に触れていますか? 吸引は働いていますか?
+It did not see the part that it has put down.	置いた部品が見えませんでした。
+It lies {1} mm beside where it should.	正しい位置から {1} mm ずれています。
+Did it slip, or stick to the needle?	滑りましたか? それとも針にくっつきましたか?
+See the queue and the printers	待ち行列とプリンターを見る
+Add things to make	作るものを追加する
+Change what is in the queue, and its order	待ち行列の中身と順番を変える
+Run the printers, and change filament	プリンターを動かし、フィラメントを交換する
+Take work back from other printers	ほかのプリンターから作業を取り戻す
+Change how printers are set up	プリンターの設定を変える
+A print or another job is done	プリントやほかの作業が終わりました
+A job went wrong	作業がうまくいきませんでした
+Make one more	もう 1 つ作る
+The one at {1}	{1} にあるもの
+The nozzle has another sensor: it is the {1} hotend	ノズルのセンサーが違います。ホットエンドは {1} です
+!! [{1}] {2}: that cannot be	!! [{1}] {2}: それはできません
+There is no room for that among the settings	設定にその空きがありません
+The machine is busy	機械は作業中です
+Written down	書き込みました
+Nothing came from {1}, so there is no recording.	{1} から何も届かなかったので、記録はありません。
+Its wires may be loose, or its board needs a newer Klipper	配線がゆるいか、基板の Klipper が古いかもしれません
+It did not begin with it.	始まりませんでした。
+The relay was off meanwhile, and the printer does not say how it came out.	その間リレーがオフで、プリンターは結果を伝えません。
+It was given up at the printer.	プリンター側で中止されました。
+Another printer answers there: it has another serial number.	別のプリンターが応答しています。シリアル番号が違います。
+What answers there does not prove that it is made by Bambu Lab.	応答しているものは、Bambu Lab 製であることを証明しません。
+The connection to it does not work.	接続がうまくいきません。
+No serial number looks like that.	そのようなシリアル番号はありません。
+Something answers there, and it is no printer.	何かが応答していますが、プリンターではありません。
+It does not accept the access code.	アクセスコードが受け付けられません。
+It has hung up.	接続が切られました。
+Nothing answers at its address.	そのアドレスでは何も応答しません。
+It does not answer any more.	もう応答しません。
+The connection was lost before it was told to print.	プリントを指示する前に接続が切れました。
+It does not do as it is told: switch on Developer Mode in its settings.	指示どおりに動きません。プリンターの設定で Developer Mode をオンにしてください。
+It does not do as it is told.	指示どおりに動きません。
+It does not do as it is told: {1}	指示どおりに動きません: {1}
+Pull the filament that is on its holder out of the tube.	ホルダーのフィラメントをチューブから引き抜いてください。
+Push the filament of its holder into the tube, until it stops.	ホルダーのフィラメントを、止まるまでチューブに押し込んでください。
+Look whether filament comes out of the nozzle.	ノズルからフィラメントが出ているか確認してください。
+If none does, push it a little further and choose Retry on its screen.	出ていなければ、もう少し押し込み、プリンターの画面で Retry を選んでください。
+There is no filament left on its holder.	ホルダーにフィラメントが残っていません。
+It shows error {1}-{2}: its screen says more.	エラー {1}-{2} が表示されています。詳しくはプリンターの画面を見てください。
+It wants an API key: say it in its settings.	API キーが必要です。設定に入力してください。
+It answered with error {1}.	エラー {1} が返されました。
+Nothing answers on the USB cable.	USB ケーブルでは何も応答しません。
+Something answers there, and it is not Moonraker.	何かが応答していますが、Moonraker ではありません。
+It cannot print now.	今はプリントできません。
+The connection was lost while the file was sent.	ファイルの送信中に接続が切れました。
+It answered with something odd.	おかしな応答がありました。
+The file did not get there.	ファイルが届きませんでした。
+The printer is not connected any more.	プリンターはもう接続されていません。
+The printer does not know this device yet: that takes a USB stick with two files on it.	プリンターはまだこの機器を知りません。ファイルが 2 つ入った USB メモリーが必要です。
+This device has another address now, {1}.	この機器のアドレスが {1} に変わりました。
+The printer looks for it at {1}, so it needs a new USB stick.	プリンターは {1} を探すため、新しい USB メモリーが必要です。
+The printer has not come yet.	プリンターからまだ接続がありません。
+A printer came that does not say what it should.	正しい情報を示さないプリンターから接続がありました。
+Load the settings from the USB stick on it once more, and do not add it to Connect there.	プリンターで USB メモリーの設定をもう一度読み込み、そこでは Connect に追加しないでください。
+The printer cannot write the file.	プリンターがファイルを書き込めません。
+Look at its USB stick: is it full?	USB メモリーを確認してください。いっぱいですか?
+The printer did not take the file.	プリンターがファイルを受け取りませんでした。
+The printer does not do that now.	プリンターは今それを行いません。
+The printer says: {1}.	プリンターの応答: {1}。
+The printer does not answer to that.	プリンターがそれに応答しません。
+The printer has no place for the file.	プリンターにファイルの保存先がありません。
+Put a USB stick into it.	USB メモリーを差し込んでください。
+MMU slot	MMU スロット
+“{1}” makes no sense in it.	その中の「{1}」の意味がわかりません。
+It drills with T{1}, and does not say how wide that is.	T{1} で穴を開けますが、直径が示されていません。
+It drills before it says with what.	何で開けるかを示す前に穴を開けています。
+A hole is nowhere.	位置のない穴があります。
+There is a number that cannot be.	ありえない数値があります。
+There is nothing yet.	まだ何もありません。
+It is neither a Gerber file nor a drill file.	Gerber ファイルでもドリルファイルでもありません。
+There is no such file.	そのファイルはありません。
+It draws before it says with what.	何で描くかを示す前に描いています。
+It draws a line with something that is neither round nor a rectangle, which no program should.	円でも長方形でもないもので線を描いています。どのプログラムもしないはずのことです。
+It draws with D{1}, and does not say what that is.	D{1} で描いていますが、それが何か示されていません。
+It is drawn as a negative, which is not read.	ネガで描かれているため、読み取れません。
+The end of it is missing.	終わりの部分がありません。
+There is more in it than this can work with.	ここで扱える量を超えています。
+end mill, {1} mm	エンドミル、{1} mm
+There is nothing in these files that a mill could cut.	これらのファイルには、フライスで切れるものがありません。
+A board with copper on both sides takes pins to be turned over on, or a camera on the mill.	両面に銅のある基板には、裏返すためのピンか、フライスのカメラが必要です。
+drill, {1} mm	ドリル、{1} mm
+{1} take a drill of {2} mm.	{1} には {2} mm のドリルが必要です。
+The holes that the camera looks for	カメラが探す穴
+The pins	ピン
+The lines of the board's edge do not close, so there is no telling what is inside.	基板の縁の線が閉じていないため、どこが内側かわかりません。
+There is nothing here that these tools could do.	これらの工具でできることがここにはありません。
+A tape has nothing in it.	空のテープがあります。
+The needle has to go across higher: what hangs on it would touch the tape with {1}.	針をもっと高く動かす必要があります。吊られたものが {1} のテープに触れます。
+The needle has to go across higher: what hangs on it would touch parts that are on a board.	針をもっと高く動かす必要があります。吊られたものが基板の部品に触れます。
+, after turning the stock over	、素材を裏返した後
+ball nose, {1} mm	ボールエンドミル、{1} mm
+Failed calibration - sensor not updating for each step	校正に失敗しました - ステップごとにセンサーの値が変わりません
+Unable to write to tle5012b chip	チップ tle5012b に書き込めません
+stepper not defined	ステッパーが指定されていません
+MT6826S Run calibration sequence	MT6826S の校正を実行します
+Motor will do 18+ rotations - ensure pulley is disconnected	モーターが 18 回転以上します - プーリーを外しておいてください
+Nobody knows how far a turn of {1} is	{1} の 1 回転の移動量がわかりません
+Calibration failed	校正に失敗しました
+Calibration success, please poweroff sensor	校正に成功しました。センサーの電源を切ってください
+Unable to query {1} chip	チップ {1} に問い合わせできません
+Failed calibration - incomplete sensor data	校正に失敗しました - センサーのデータが不完全です
+Driver phase not known for {1}	{1} のドライバーの位相がわかりません
+No Mag: {1}	磁石なし: {1}
+Weak Mag: {1}	磁石が弱い: {1}
+Under Voltage: {1}	電圧不足: {1}
+No Calibration	校正なし
+Running Calibration	校正中
+Calibration Failed	校正に失敗しました
+Calibration Successful	校正に成功しました
+The value '{1}' is not valid for {2}	値 '{1}' は {2} には使えません
+How fast it swings at which height: SAVE_CONFIG writes that down	高さごとの振動の速さ: SAVE_CONFIG で書き込みます
+PROBE_SPEED is no speed	PROBE_SPEED が速さではありません
+Main calibration data not available.	主要な校正データがありません。
+Must complete PROBE_EDDY_CURRENT_CALIBRATE first	先に PROBE_EDDY_CURRENT_CALIBRATE を終えてください
+Must complete valid 'refine' step first	先に有効な 'refine' の手順を終えてください
+Please provide a valid TAP parameter	有効なパラメーター TAP を指定してください
+Run tap probe for last tap analysis.	解析を見るには、先に tap で測ってください。
+Last tap: z={1} f={2} s={3} q={4}	前回の tap: z={1} f={2} s={3} q={4}
+Warning!	注意!
+Last tap did not succeed.	前回の tap は失敗しました。
+{1}: Z Calibration Temperature set to {2}.	{1}: Z の校正温度を {2} にしました。
+SAVE_CONFIG writes that down	SAVE_CONFIG で書き込みます
+Must complete valid 'tap' probe first	先に有効な 'tap' の測定を終えてください
+TAP_THRESHOLD tests should remain below {1}	TAP_THRESHOLD の試験は {1} 未満にしてください
+The probe felt nothing	プローブが何も感じませんでした
+Tap probing reports z={1}	tap の測定結果は z={1} です
+Frequency stops decreasing at step {1}	ステップ {1} で周波数が下がらなくなります
+Frequency too noisy at step {1} -> {2}: diff {3}, MAD_Hz {4} -> {5}	ステップ {1} -> {2} で周波数のノイズが大きすぎます: 差 {3}、MAD_Hz {4} -> {5}
+Failed calibration - No usable data	校正に失敗しました - 使えるデータがありません
+probe_eddy_current: noise {1}mm, MAD_Hz={2}, total frequency range: {3} Hz	probe_eddy_current: ノイズ {1}mm、MAD_Hz={2}、周波数の全範囲: {3} Hz
+There is no [temperature_probe] of that name	その名前の [temperature_probe] はありません
+Printer must be homed before calibration	校正の前に原点復帰が必要です
+Already in probe drift calibration.	プローブのドリフト校正はすでに実行中です。
+Use TEMPERATURE_PROBE_COMPLETE or ABORT to exit.	TEMPERATURE_PROBE_COMPLETE か ABORT で終了してください。
+{1} is no number	{1} が数値ではありません
+Invalid STEP and/or TARGET parameters resulted in too few expected samples	STEP か TARGET の値が正しくなく、測定の数が足りません
+temperature_probe: collected sample {1}/{2} at temp {3}C, next sample scheduled at temp {4}C	temperature_probe: {3}C で {1}/{2} 回目を測定しました。次は {4}C です
+{1}: calibration aborted	{1}: 校正を中止しました
+calibration error, unable to fit polynomial	校正エラー、多項式が合いません
+{1}: invalid calibration detected, curves overlap at temp {2}C.	{1}: 校正が正しくありません。{2}C で曲線が重なります。
+{1}: generated {2} 2D polynomials.	{1}: 2 次元多項式を {2} 個作りました。
+Working on calibration...	校正を計算中...
+delta_radius: {1}.	delta_radius: {1}。
+shoulder_radius: {1} shoulder_height: {2}.	shoulder_radius: {1} shoulder_height: {2}。
+Delta calibrate is only for delta printers	デルタの校正はデルタ型プリンター専用です
+MANUAL_HEIGHT is no height	MANUAL_HEIGHT が高さではありません
+Adding manual height: {1},{2},{3} is actually z={4}	手動の高さを追加: {1},{2},{3} は実際には z={4}
+Unknown calibrate action	不明な校正操作です
+Not all measurements provided	指定されていない測定があります
+Must run basic calibration with DELTA_CALIBRATE first	先に DELTA_CALIBRATE で基本の校正をしてください
+Parameter '{1}' must have {2} values	パラメーター '{1}' には値が {2} 個必要です
+Unable to parse parameter '{1}'	パラメーター '{1}' を読み取れません
+it has no gcode	gcode がありません
+initial_duration is no time	initial_duration が時間ではありません
+Printer is ready	プリンターの準備ができました
+All that there is: docs/machine.md, G-code	使えるものの一覧: docs/machine.md, G-code
+Invalid STEPPER '{1}' specified	STEPPER '{1}' は正しくありません
+A valid string that references at least one carriage must be provided for '{1}'	'{1}' には、少なくとも 1 つのキャリッジを示す文字が必要です
+SET_STEPPER_CARRIAGES cannot add or remove carriages that the stepper controls	SET_STEPPER_CARRIAGES では、ステッパーが動かすキャリッジを追加も削除もできません
+Filament width:{1}	フィラメントの幅:{1}
+sensor disabled	センサーはオフ
+not present	なし
+Filament diameter: {1}	フィラメントの直径: {1}
+Filament state: {1}	フィラメントの状態: {1}
+Width sensor: {1}	幅センサー: {1}
+Flow compensation: {1}	流量の補正: {1}
+Filament dia (measured mm): {1}	フィラメントの直径 (測定値、mm): {1}
+Filament NOT present	フィラメントがありません
+Filament width measurements cleared!	フィラメント幅の測定を消去しました!
+Filament width sensor: ON	フィラメント幅センサー: オン
+Filament width sensor: OFF	フィラメント幅センサー: オフ
+Filament width sensor is already On	フィラメント幅センサーはすでにオンです
+Filament width sensor Turned On	フィラメント幅センサーをオンにしました
+Filament width sensor is already Off	フィラメント幅センサーはすでにオフです
+Filament width sensor Turned Off	フィラメント幅センサーをオフにしました
+Filament width logging: {1}	フィラメント幅の記録: {1}
+Already in a manual Z probe.	手動の Z 測定はすでに実行中です。
+Use ABORT to abort it.	中止するには ABORT を使ってください。
+Already in bed_screws helper; use ABORT to exit	ベッドのねじの補助はすでに実行中です。ABORT で終了してください
+SPEED is no speed	SPEED が速さではありません
+Not supported manual method	この方法は手動ではできません
+AXIS_TWIST_COMPENSATION requires [probe] to be defined	AXIS_TWIST_COMPENSATION には [probe] が必要です
+SAMPLE_COUNT to probe must be 2 to {1}	SAMPLE_COUNT は 2 から {1} までです
+AXIS_TWIST_COMPENSATION requires {1} to be defined	AXIS_TWIST_COMPENSATION には {1} が必要です
+Starting manual Z probe.	手動の Z 測定を始めます。
+Use TESTZ to adjust position.	TESTZ で位置を調整してください。
+Finish with ACCEPT or ABORT command.	ACCEPT か ABORT で終えてください。
+WARNING: No change in position (reached stepper resolution)	注意: 位置が変わりません (ステッパーの最小単位です)
+TESTZ: unable to parse '{1}'	TESTZ: '{1}' を読み取れません
+Manual probe failed!	手動の測定に失敗しました!
+Use TESTZ commands to position the	TESTZ でノズルの位置を合わせてから
+nozzle prior to running ACCEPT.	ACCEPT を実行してください。
+Z position is {1}	Z の位置は {1} です
+AXIS_TWIST_COMPENSATION_CALIBRATE: Calibration complete, offsets: {1}, mean z_offset: {2}.	AXIS_TWIST_COMPENSATION_CALIBRATE: 校正が終わりました。ずれ: {1}、平均の z_offset: {2}。
+[bed_mesh] does not say where it is	[bed_mesh] に位置がありません
+BED_MESH_CALIBRATE: that makes no sense: {1}	BED_MESH_CALIBRATE: 意味がわかりません: {1}
+screw at {1},{2}	{1},{2} のねじ
+Adjust {1}.	{1} を調整してください。
+Then run ACCEPT, ADJUSTED, or ABORT	その後 ACCEPT、ADJUSTED、ABORT のどれかを実行してください
+Use ADJUSTED if a significant screw adjustment is made	ねじを大きく回したときは ADJUSTED を使ってください
+Bed screws tool completed successfully	ベッドのねじの調整が終わりました
+variable_{1} is no value: {2}	variable_{1} が値ではありません: {2}
+a line is too long	長すぎる行があります
+Precise homing failed: {1}	精密な原点復帰に失敗しました: {1}
+filament sensor: {1}	フィラメントセンサー: {1}
+The filament sensor in the print head says nothing	ヘッドのフィラメントセンサーが何も伝えません
+not detected	検出なし
+Filament Sensor {1}: filament {2}	フィラメントセンサー {1}: フィラメント {2}
+SET_GCODE_VARIABLE: there is no macro {1}	SET_GCODE_VARIABLE: マクロ {1} はありません
+{1} has no variable '{2}'	{1} に変数 '{2}' はありません
+VARIABLE must not contain upper case	VARIABLE に大文字は使えません
+there is no room to save more variables	これ以上変数を保存する空きがありません
+it calls itself	自分自身を呼び出しています
+Malformed command '{1}'	コマンド '{1}' の書き方が正しくありません
+Error on '{1}': missing {2}	'{1}' のエラー: {2} がありません
+[{1}]: Invalid axes_map parameter	[{1}]: パラメーター axes_map が正しくありません
+Error on '{1}': unable to parse {2}	'{1}' のエラー: {2} を読み取れません
+WIPER must be between 0 and {1}	WIPER は 0 から {1} までです
+New value for DIGIPOT = {1}, wiper = {2}	DIGIPOT の新しい値 = {1}、ワイパー = {2}
+BLTouch commands: {1}	BLTouch のコマンド: {1}
+BLTouch output modes: 5V, OD	BLTouch の出力モード: 5V, OD
+Storing BLTouch output mode: {1}	BLTouch の出力モードを保存中: {1}
+MEAS_TIME must be above 0 and at most 60	MEAS_TIME は 0 より大きく 60 以下です
+Error on '{1}': missing AXIS	'{1}' のエラー: AXIS がありません
+Unsupported axis '{1}'	軸 '{1}' は使えません
+Invalid format of axis '{1}'	軸 '{1}' の書き方が正しくありません
+Unable to parse axis direction '{1}'	軸 '{1}' の向きを読み取れません
+Name '{1}' is not valid for CHIPS parameter	名前 '{1}' はパラメーター CHIPS には使えません
+Invalid POINT parameter, must be 'x,y,z'	パラメーター POINT は 'x,y,z' でなければなりません
+Unsupported output '{1}', only 'resonances' and 'raw_data' are supported	出力 '{1}' は使えません。'resonances' と 'raw_data' だけです
+SmartEffector sensitivity was reset	SmartEffector の感度をリセットしました
+{1} must have minimum of 0.0	{1} は 0.0 以上です
+control_pin must be set in [smart_effector] for sensitivity programming	感度を設定するには、[smart_effector] に control_pin が必要です
+probing accelartion: {1}	測定時の加速度: {1}
+probing acceleration control disabled	測定時の加速度は制御しません
+probe recovery time: {1}	プローブの休止時間: {1}
+probe recovery time disabled	プローブの休止時間なし
+PULLUP must be above 0.0	PULLUP は 0.0 より大きくしてください
+Available ADC objects: {1}	使える ADC: {1}
+ADC object "{1}" has value {2} (timestamp {3})	ADC "{1}" の値は {2} です (時刻 {3})
+resistance {1} (with {2} pullup)	抵抗 {1} (プルアップ {2})
+Unknown register name '{1}'	レジスター名 '{1}' は不明です
+Unable to read tmc '{1}'	TMC '{1}' を読み取れません
+The board did not do it	基板が実行しませんでした
+'{1}' has not been read yet	'{1}' はまだ読み取っていません
+{1}: reg_drive_current: {2}	{1}: reg_drive_current: {2}
+The SAVE_CONFIG command will update the printer config file	SAVE_CONFIG で、これをプリンターの設定に書き込み、
+with the above and restart the printer.	プリンターを再起動します。
+The coil does not answer	コイルが応答しません
+Accelerometer REG[{1}] = {2}	加速度センサー REG[{1}] = {2}
+Failed to read or set an accelerometer register	加速度センサーのレジスターを読み書きできませんでした
+No accelerometer measurements found	加速度センサーの測定がありません
+accelerometer values (x, y, z): {1}, {2}, {3}	加速度センサーの値 (x, y, z): {1}, {2}, {3}
+Axes noise for {1}-axis accelerometer: {2} (x), {3} (y), {4} (z)	{1} 軸の加速度センサーのノイズ: {2} (x)、{3} (y)、{4} (z)
+Bed Mesh state has been saved to profile [{1}] for the current session.	ベッドのメッシュをこのセッションのプロファイル [{1}] に保存しました。
+Value for parameter 'PROFILE' must be specified	パラメーター 'PROFILE' の値が必要です
+Invalid syntax '{1}'	書き方が正しくありません: '{1}'
+Value for parameter '{1}' must be specified	パラメーター '{1}' の値が必要です
+Profile 'default' is reserved, please choose another profile name.	プロファイル 'default' は予約済みです。別の名前にしてください。
+Unable to save to profile [{1}], the bed has not been probed	プロファイル [{1}] に保存できません。ベッドを測っていません
+No profile named [{1}] to remove	削除するプロファイル [{1}] がありません
+Profile [{1}] removed from storage for this session.	プロファイル [{1}] をこのセッションから削除しました。
+Bed has not been probed	ベッドを測っていません
+Mesh Leveling Probed Z positions:	ベッドのメッシュで測った Z の位置:
+Search Height: {1}	探す高さ: {1}
+Mesh Average: {1}	メッシュの平均: {1}
+Mesh Range: min={1} max={2}	メッシュの範囲: min={1} max={2}
+Interpolation Algorithm: {1}	補間の方法: {1}
+Measured points:	測定点:
+Palette 2 is not connected, connect first	Palette 2 が接続されていません。先に接続してください
+[palette2]: {1} cannot be that	[palette2]: {1} はその値にできません
+[palette2]: serial is missing	[palette2]: serial がありません
+Disconnecting from Palette 2	Palette 2 との接続を切っています
+Palette 2: too much or too little filament goes in	Palette 2: 入るフィラメントが多すぎるか少なすぎます
+Palette 2 firmware version is too old, update to at least 9.0.9	Palette 2 のファームウェアが古すぎます。9.0.9 以上にしてください
+Palette 2: error{1}	Palette 2: エラー{1}
+Unable to auto load filament, extruder is below minimum temp	エクストルーダーの温度が低く、フィラメントを自動で入れられません
+Palette 2 serial port is already active, disconnect first	Palette 2 のシリアルポートは使用中です。先に接続を切ってください
+No response from Palette 2	Palette 2 が応答しません
+Palette 2 waiting on user to complete setup	Palette 2 が設定の完了を待っています
+Cannot initialize print, palette 2 is not connected	プリントを準備できません。Palette 2 が接続されていません
+Incorrectly formatted splice command	接合コマンドの書き方が正しくありません
+Cannot auto load when the Palette 2 is not ready	Palette 2 の準備ができるまで自動で入れられません
+Stats not available for stepper {1}	ステッパー {1} の統計がありません
+No steppers found. (Be sure to home at least once.)	ステッパーがありません。(少なくとも 1 回は原点復帰してください。)
+{1}: trigger_phase={2}/{3} (range {4} to {5})	{1}: trigger_phase={2}/{3} (範囲 {4} から {5})
+The SAVE_CONFIG command will update the printer config	SAVE_CONFIG で、これらの値をプリンターの設定に書き込み、
+file with these parameters and restart the printer.	プリンターを再起動します。
+[corexy_home_refine] needs [stepper_x] and [stepper_y]	[corexy_home_refine] には [stepper_x] と [stepper_y] が必要です
+[corexy_home_refine] needs the same steps of X and Y	[corexy_home_refine] では X と Y のステップが同じでなければなりません
+Precise homing isn't calibrated.	精密な原点復帰が校正されていません。
+Run COREXY_HOME_CALIBRATE first	先に COREXY_HOME_CALIBRATE を実行してください
+nobody knows how its motors stand	モーターの状態がわかりません
+its motors make other steps	モーターのステップが違います
+the head did not get to an end	ヘッドが端まで届きませんでした
+an end is further than expected	端が予想より遠くにあります
+a motor is held up before it gets to an end	モーターが端に届く前に止められます
+no two ways are as long	同じ長さの経路がありません
+{1}: {2} after {3} steps ({4} mm), {5} after {6} ({7} mm): {8}, {9} rounds	{1}: {2} まで {3} ステップ ({4} mm)、{5} まで {6} ({7} mm): {8}、{9} 周
+it is somewhere else each time	毎回違う位置になります
+two places do not agree	2 つの位置が合いません
+Precise homing is calibrated: {1}, {2} rounds.	精密な原点復帰を校正しました: {1}、{2} 周。
+One motor finds the end of {1} {2} mm away and that of {3} {4} mm, and both {5} mm	片方のモーターは {1} の端を {2} mm で、{3} の端を {4} mm で見つけ、両方では {5} mm です
+{1} rough homes ended within {2} mm of where most do.	おおまかな原点復帰 {1} 回が、多くの位置から {2} mm 以内で終わりました。
+{1} mm would do	{1} mm で足ります
+SAVE_CONFIG writes it down	SAVE_CONFIG で書き込みます
+a motor has lost steps	モーターが脱調しました
+its places are not as far apart as they should be	位置の間隔が正しくありません
+Nothing to do: Z Offset is 0	することはありません: Z のずれは 0 です
+{1}: {2} at {3} Hz leaves {4}% of the ringing, up to {5} mm/s².	{1}: {3} Hz の {2} で、{5} mm/s² まで振動が {4}% 残ります。
+The motor of {1} shakes {2}% less forwards and {3}% less backwards.	{1} のモーターの揺れが、前進で {2}%、後退で {3}% 減ります。
+ENABLE is 0 or 1	ENABLE は 0 か 1 です
+What drives the motors of X and Y cannot do that	X と Y のモーターを動かすものは、それができません
+Phase stepping is {1}.	フェーズステッピングは{1}です。
+Shaken along {1} it rings most at	{1} に沿って揺らすと、最も響くのは
+There is no such sensor	そのセンサーはありません
+STATE is NINS, INS or SAVE	STATE は NINS、INS、SAVE のどれかです
+What the sensor says makes no sense: is it wired?	センサーの値の意味がわかりません。配線されていますか?
+It says the same with and without filament	フィラメントがあってもなくても同じ値です
+There is no hotend {1} in [hotends]	[hotends] にホットエンド {1} がありません
+Skew {1}: SAVE_CONFIG writes that down	傾き {1}: SAVE_CONFIG で書き込みます
+No samples returned from sensor!	センサーから測定が返りませんでした!
+Collecting load cell data for 10 seconds...	ロードセルのデータを 10 秒間集めています...
+Already Calibrating a Load Cell.	ロードセルはすでに校正中です。
+Use ABORT to quit.	ABORT で終了してください。
+Starting load cell calibration.	ロードセルの校正を始めます。
+1.) Remove all load and run TARE.	1.) 荷重をすべて取り除き、TARE を実行してください。
+Complete calibration with the ACCEPT command.	ACCEPT で校正を終えてください。
+Use the ABORT command to quit.	ABORT で終了してください。
+{1} is out of range	{1} が範囲外です
+Tap the load cell {1} times:	ロードセルを {1} 回たたいてください:
+You must use TARE first.	先に TARE を実行してください。
+GRAMS has to be from 50 to 25000	GRAMS は 50 から 25000 までです
+Calibration process is incomplete, aborting	校正が不完全なため中止します
+Load cell calibration settings:	ロードセルの校正値:
+Load cell calibration aborted	ロードセルの校正を中止しました
+Test timeout out	試験の時間が切れました
+Tap Detected!	たたいたのを検出しました!
+Test complete, {1} taps detected	試験が終わりました。検出 {1} 回
+Sensor reported {1} errors while sampling	測定中にセンサーがエラーを {1} 件報告しました
+Some samples are saturated (+/-100%)	飽和した測定があります (+/-100%)
+Load cell tare value: {1}% ({2})	ロードセルの風袋値: {1}% ({2})
+WARNING: tare value is more than 2% away from 0!	注意: 風袋値が 0 から 2% 以上離れています!
+The load cell's range will be impacted.	ロードセルの測定範囲が狭くなります。
+Check for external force on the load cell.	外からロードセルに力がかかっていないか確認してください。
+Now apply a known force to the load cell and enter the force value with: CALIBRATE GRAMS=nnn	ロードセルにわかっている力をかけ、その値を入力してください: CALIBRATE GRAMS=nnn
+Calibration value: {1}% ({2}), Counts/gram: {3}, Total capacity: +/- {4}Kg	校正値: {1}% ({2})、カウント/グラム: {3}、全容量: +/- {4}Kg
+ERROR: Tare and Calibration readings are the same!	エラー: 風袋と校正の測定値が同じです!
+Check wiring and validate sensor with READ_LOAD_CELL command.	配線を確認し、READ_LOAD_CELL でセンサーを調べてください。
+ERROR: Tare and Calibration readings are less than 1% different!	エラー: 風袋と校正の測定値の差が 1% 未満です!
+Use more force when calibrating or a higher sensor gain.	校正の力を強くするか、センサーのゲインを上げてください。
+Invalid counts per gram value	1 グラム当たりのカウントが正しくありません
+WARNING: Load cell capacity is less than 1kg!	注意: ロードセルの容量が 1kg 未満です!
+Check wiring and consider using a lower sensor gain.	配線を確認し、センサーのゲインを下げることを検討してください。
+WARNING: Load cell capacity is more than 25Kg!	注意: ロードセルの容量が 25Kg を超えています!
+Check wiring and consider using a higher sensor gain.	配線を確認し、センサーのゲインを上げることを検討してください。
+Accept calibration with the ACCEPT command.	ACCEPT で校正を確定してください。
+Sensor reported no errors	センサーはエラーを報告していません
+Sensor reported errors: {1} errors, {2} overflows	センサーがエラーを報告しました: エラー {1}、オーバーフロー {2}
+999 or more	999 以上
+Samples Collected: {1}	集めた測定: {1}
+Measured samples per second: {1}, configured: {2}	毎秒の測定: {1}、設定: {2}
+Good samples: {1}, Saturated samples: {2}, Unique values: {3}	良い測定: {1}、飽和した測定: {2}、異なる値: {3}
+Sample range: [{1}% to {2}%]	測定の範囲: [{1}% から {2}%]
+Sample range / sensor capacity: {1}%	測定の範囲 / センサーの容量: {1}%
+it has no text	文字がありません
+{1} is no value	{1} が値ではありません
+there is no '{1}'	'{1}' がありません
+INDEX is no light	INDEX がライトではありません
+Unknown display_template '{1}'	display_template '{1}' は不明です
+Invalid display_template parameter: {1}	display_template のパラメーターが正しくありません: {1}
+too many things go by a template	テンプレートに従うものが多すぎます
+Invalid parameter to display_template {1}	display_template {1} のパラメーターが正しくありません
+Invalid NAME parameter	パラメーター NAME が正しくありません
+{1} measurements started	測定を始めました: {1}
+Writing raw {1} data to {2}.csv, under Recordings in the app	{1} の生データを {2}.csv に書き込みます。アプリの「記録」にあります
+mm to the right	mm 右へ
+mm to the back, or the bed to the front	mm 奥へ、またはベッドを手前へ
+mm up, or the bed down	mm 上へ、またはベッドを下へ
+front left corner	左手前の角
+behind	後ろ
+in front	前
+the needle	針
+needle	針
+the jig	治具
+drill	ドリル
+end mill	エンドミル
+ball nose	ボールエンドミル
+V-bit	V ビット
+any	どれでも
+done	完了
+Mill	フライス
+Pick and place	部品の実装
+{1} kinds	{1} 種類
+{1} files	{1} ファイル
+1 piece	1 個
+{1} pieces	{1} 個
+{1} models	{1} モデル
+1 model	1 モデル
+{1} changed	{1} 件変更
+{1} switch	{1} スイッチ
+Nozzle {1} °C	ノズル {1} °C
+Bed {1} °C	ベッド {1} °C
+Nozzle, °C	ノズル、°C
+Bed, °C	ベッド、°C
+{1} boards	基板 {1} 枚
+1 board	基板 1 枚
+{1} tapes	テープ {1} 本
+1 tape	テープ 1 本
+for {1}	{1} 用
+release {1}	リリース {1}
+{1} release {2}	{1} リリース {2}
+Ultra	ウルトラ
+Super	スーパー
+Dynamic	ダイナミック
+Standard	標準
+Low	低
+Fine	細かい
+Draft	下書き
+Extra Fine	極細
+Extra Fast	超高速
+Fast	高速
+Extra Coarse	極粗
+Coarse	粗い
+Here	ここ
+Not here	ここ以外
+Erase	消す
+All settings	すべての設定
+All extruders	すべてのエクストルーダー
+No setting has that name.	その名前の設定はありません。
+Try a shorter word.	もっと短い言葉で試してください。
+Changed	変更したもの
+This has to be a whole number.	整数を入力してください。
+This has to be a number.	数値を入力してください。
+At least {1}{2}	{1}{2} 以上
+At least {1}	{1} 以上
+At most {1}{2}	{1}{2} 以下
+At most {1}	{1} 以下
+Undo the change to {1}	{1} の変更を元に戻す
+Not ported yet, so it changes nothing.	まだ移植されていないため、変えても何も変わりません。
+{1}: what it does	{1}: 働き
+Change settings inside it	その中の設定を変える
+Change infill inside it	その中の充填を変える
+Print it as support	サポートとしてプリントする
+Keep supports out of it	その中にサポートを作らない
+Tap the side that should lie on the bed	ベッドに置く面をタップしてください
+Degrees around {1}	{1} まわりの角度
+Turn back around {1}	{1} まわりに戻す
+Turn around {1}	{1} まわりに回す
+As in the file	ファイルのとおり
+Lay a side flat	面を平らに置く
+Width	幅
+Depth	奥行き
+Height	高さ
+Scale in percent	倍率 (パーセント)
+Scale, %	倍率、%
+Fill the bed	ベッドを埋める
+Brush size	ブラシの大きさ
+Where layers may begin and end	層を始めたり終えたりしてよい所
+Where supports go, even with supports off	サポートがオフでも作る所
+Printed by this extruder	このエクストルーダーでプリント
+What to paint	塗るもの
+Use	用途
+Above the bed, mm	ベッドからの高さ、mm
+Extruder	エクストルーダー
+Its own settings, {1} changed	個別の設定、{1} 件変更
+Its own settings	個別の設定
+Add a block that changes a part	一部を変えるブロックを追加
+How many copies	コピーの数
+Copied, but {1} do not fit on the bed	コピーしましたが、{1} 個はベッドに載りません
+Added {1} copies, but {2} do not fit on the bed	コピーを {1} 個追加しましたが、{2} 個はベッドに載りません
+Copied	コピーしました
+Added {1} copies	コピーを {1} 個追加しました
+Add copies	コピーを追加
+Outer wall	外壁
+Inner wall	内壁
+Top and bottom	上面と底面
+Support	サポート
+Support interface	サポートの接触面
+Skirt or brim	スカートかブリム
+Wipe tower	ワイプタワー
+Travel	移動
+Travel, retracted	移動 (引き戻し済み)
+This browser cannot show 3D.	このブラウザは 3D を表示できません。
+front right corner	右手前の角
+back left corner	左奥の角
+back right corner	右奥の角
+mm to the left	mm 左へ
+mm to the front	mm 手前へ
+mm up	mm 上へ
+mm down	mm 下へ
+mm in, towards the nozzle	mm 中へ、ノズルの方へ
+mm out	mm 外へ
+mm up the frame	mm フレームに沿って上へ
+mm forward, taking away what is on it	mm 前へ、載っているものを運び出します
+mm against the clock, seen from above	mm 上から見て反時計回りに
+push the tool to the {1} {2} corner	工具を{1}{2}の角まで押してください
+push the tool all the way to the {1}	工具を端まで押してください ({1})
+push the head to the {1} {2} corner, and turn Z {3}	ヘッドを{1}{2}の角まで押し、Z を{3}回してください
+push the head all the way to the {1}, and turn Z {2}	ヘッドを端まで押し ({1})、Z を{2}回してください
+push the tool to the {1} {2} corner, and turn Z {3}	工具を{1}{2}の角まで押し、Z を{3}回してください
+push the tool all the way to the {1}, and turn Z {2}	工具を端まで押し ({1})、Z を{2}回してください
+sparkle	ラメ
+glow	蓄光
+marble	マーブル
+wood	木質
+carbon	カーボン
+Nozzle {1} °C.	ノズル {1} °C。
+1 change	変更 1 件
+about {1}	約 {1}
+how is the mainboard connected?	メイン基板はどう接続されていますか?
+keep it	保温
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	そのときノズルがベッドの縁 ({1}) にちょうどあれば 0、縁を越えていれば 0 未満です。
+Lists	一覧

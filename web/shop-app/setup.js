@@ -826,7 +826,7 @@ globalThis.hsSetup = (() => {
         if (!delta && !rare) {
           // At which end it is Marlin knows, and not how far from the bed.
           const end = (k, low, high) => (theirs.ends?.[k] ? `It is at the ${theirs.ends[k] > 0 ? high : low}. ` : "");
-          const side = (edge, past) => `0 if the nozzle is right at the ${edge} edge of the bed then, less than 0 if it is past it. ${past}`;
+          const side = (edge, past) => `It is 0 if the nozzle is right at the ${edge} edge of the bed then, less than 0 if it is past it. ${past}`;
           for (const [s, id, name, low, high] of [["stepper_x", "x", "X", "left", "right"], ["stepper_y", "y", "Y", "front", "back"]]) {
             const k = id === "x" ? 0 : 1;
             const hand = isByHand(c, s);
@@ -1194,7 +1194,7 @@ globalThis.hsSetup = (() => {
       if (g?.at === "start") return `<p>${e ? "Put filament in until the wheels hold it." : delta ? "Push all three carriages up by hand, to about 5 cm under their switches." : !hasSwitch(k) && z ? "Turn the screw by hand until the nozzle is at least 5 cm above the bed, and at least 5 cm from the top." : z ? "Turn the screw by hand until the nozzle is a few centimetres above the bed. It moves a little first, to see which way." : hasSwitch(k) ? "It moves a little first, to see which way. Push it 2 cm away if it stands right at one of its ends." : "Push it to its middle by hand. It moves a little first, to see which way."}</p>${acts(button("little", e ? "It holds it. Turn a little" : hasSwitch(k) ? "Turn a little" : "It is there. Turn a little", off, "main"))}`;
       if (g?.at === "little") return `<p>${turns ? "It turns…" : e ? "Did the filament move, by about 5 mm or more?" : `Did ${delta ? "the left carriage" : name} move, by about 5 mm or more?`}</p>${halt || acts(`${button("seen", "Yes")}${Math.abs(g.turns) < (z || e ? 8 : 1) ? button("more", "Less, or not at all") : button("seen", "Only a little") + button("none", "It does not move")}`)}`;
       if (g?.at === "way") {
-        const ways = hasSwitch(k) ? [["right", "Towards its switch"], ["wrong", "Away from it"], ...(together && k === 0 ? [["askew", across()]] : [])] : e ? [["right", "In, towards the nozzle"], ["wrong", "Out"]] : k < 2 ? [["right", k ? "To the back, or the bed to the front" : "To the right"], ["wrong", k ? "To the front, or the bed to the back" : "To the left"], ...(together && k === 0 ? [["askew", across()]] : [])] : isBelt(made.config) ? [["right", "Forward"], ["wrong", "Back"]] : [["right", "Up, or the bed down"], ["wrong", "Down, or the bed up"]];
+        const ways = hasSwitch(k) ? [["right", "Towards its switch"], ["wrong", "Away from it"], ...(together && k === 0 ? [["askew", across()]] : [])] : e ? [["right", "In, towards the nozzle"], ["wrong", "Out"]] : k < 2 ? [["right", k ? "To the back, or the bed to the front" : "To the right"], ["wrong", k ? "To the front, or the bed to the back" : "To the left"], ...(together && k === 0 ? [["askew", across()]] : [])] : isBelt(made.config) ? [["right", "Forward"], ["wrong", "Backward"]] : [["right", "Up, or the bed down"], ["wrong", "Down, or the bed up"]];
         return `<p>Which way did it go, the last time?${hasSwitch(k) ? " Look where the switch is: it is about to go there." : ""}</p>${acts(ways.map(([id, text]) => button(id, text)).join(""))}`;
       }
       if (g?.at === "rough") return `<p>About how far did it go, the last time?</p>${typed("su-rough", "Roughly, in mm")}${acts(button("rough", "Go on", "", "main"))}`;
@@ -1233,7 +1233,7 @@ globalThis.hsSetup = (() => {
       return paper === "down" ? `<p>Lay a sheet of paper on the ${belt ? "belt" : "bed"}, and bring the nozzle down until the paper just drags.</p>
           <div class="actions" style="margin-top:.6rem">${(up > 60 ? [-50, -10, -1] : up > 12 ? [-10, -1, 10] : [-1, -0.1, -0.02, 0.1]).map(by).join("")}</div><p class="small muted figures" style="margin-top:.4rem">It thinks that it is ${up.toFixed(2)} mm ${belt ? "away" : "up"}${isDelta(made.config) || rareOf(made.config)?.tops.length ? ". It may be wrong by a lot: look, and go down in small steps" : ""}</p>
           <div class="actions" style="margin-top:.6rem"><button class="main" data-paper="set" ${off}>It drags</button><button class="side" data-paper="stop">Leave it</button></div>`
-        : `<div class="row"><div class="grow"><p>Nozzle over the ${belt ? "belt" : "bed"}</p><p class="small muted">${live.homed ? "Set it with a sheet of paper, with the nozzle clean" : paper === "done" || !made.unsure.has("height") ? "Set" : "First let it find its place"}</p></div>${!made.unsure.has("height") ? `<span class="ok">✓</span>` : ""}<button class="side" data-paper="start" ${live.homed ? off : "disabled"}>Set</button></div>`;
+        : `<div class="row"><div class="grow"><p>Nozzle over the ${belt ? "belt" : "bed"}</p><p class="small muted">${live.homed ? "Set it with a sheet of paper, with the nozzle clean" : paper === "done" || !made.unsure.has("height") ? "It is set" : "First let it find its place"}</p></div>${!made.unsure.has("height") ? `<span class="ok">✓</span>` : ""}<button class="side" data-paper="start" ${live.homed ? off : "disabled"}>Set</button></div>`;
     }
     /** With X and Y at their switches, a ruler says how far those are from the edges of the bed. The head goes nowhere for it. */
     function ends() {

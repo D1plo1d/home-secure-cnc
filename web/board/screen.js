@@ -116,7 +116,7 @@ function wrongIn(made, paths, of = "") {
   return null;
 }
 
-const SIDES = { front: "Front", back: "Back", edge: "Edge of the board", holes: "Holes", other: "Leave it out" };
+const SIDES = { front: "Front side", back: "Back side", edge: "Edge of the board", holes: "Holes", other: "Leave it out" };
 const DEAD = [[0, 0, 0, 0], [184, 112, 56, 255], [226, 188, 146, 255], [52, 104, 78, 255], [20, 22, 24, 255], [226, 38, 28, 255]];
 
 function openThings(host, files = null, i = null) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The screens in another language. They are all written in English, and each text is put into the other as it gets onto the
-//! screen, as the app does it (`web/shop-app/words.js`). What has no translation stays as it is.
+//! screen, as the app does it (`home-safe/web/words/words.js`). What has no translation stays as it is.
 
 use alloc::string::String;
 use alloc::vec::Vec;

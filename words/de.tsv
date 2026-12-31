@@ -527,7 +527,7 @@ Fan, goes by itself · off	Lüfter, läuft von selbst · aus
 Output	Ausgang
 On	An
 Off	Aus
-Light	Licht
+Light	Leicht
 Colour of {1}	Farbe von {1}
 {1}, set to {2}	{1}, eingestellt auf {2}
 The bed is at {1}	Das Bett liegt bei {1}
@@ -1137,14 +1137,2457 @@ does not stop at its end	stoppt nicht am Ende
 {1}: {2} turns a minute, and not {3} to {4}	{1}: {2} Umdrehungen pro Minute statt {3} bis {4}
 {1}: {2} °C, and not {3} to {4}	{1}: {2} °C statt {3} bis {4}
 the nozzle	die Düse
-the probe touched nothing	der Taster hat nichts berührt
-something pushed the probe before it went down	etwas hat den Taster gedrückt, bevor er herunterging
-the probe's pin does not move	der Stift des Tasters bewegt sich nicht
+the probe touched nothing	die Sonde hat nichts berührt
+something pushed the probe before it went down	etwas hat die Sonde gedrückt, bevor sie herunterging
+the probe's pin does not move	der Stift der Sonde bewegt sich nicht
 Z would have to go faster than max_z_accel and max_z_velocity allow	Z müsste schneller sein, als max_z_accel und max_z_velocity erlauben
 the bed is too uneven for fade_end or fade_target	das Bett ist zu uneben für fade_end oder fade_target
-the probe is not steady	der Taster misst ungleichmäßig
+the probe is not steady	die Sonde misst ungleichmäßig
 Free the nozzle if something sticks to it.	Die Düse befreien, wenn etwas daran klebt.
 Then the belt takes away what there is.	Dann nimmt das Band weg, was da ist.
 Translated by a machine	Von einer Maschine übersetzt
 Nobody has checked it.	Niemand hat es geprüft.
 bed {1} °C	Bett {1} °C
+Workshop	Werkstatt
+Free software under the AGPL 3, without warranty.	Freie Software unter der AGPL 3, ohne Gewähr.
+the device did not understand	das Gerät hat das nicht verstanden
+What the camera sees now	Was die Kamera gerade sieht
+Needs a faster spindle	Braucht eine schnellere Spindel
+Needs newer software than any machine here has	Braucht neuere Software, als irgendeine Maschine hier hat
+It looks through a camera that no machine here has, or that has not learned yet how it sees it	Das schaut durch eine Kamera, die keine Maschine hier hat oder die noch nicht gelernt hat, wie sie es sieht
+the bed is too uneven for what [bed_mesh] says of fade_end or fade_target	das Bett ist zu uneben für das, was [bed_mesh] bei fade_end oder fade_target vorgibt
+the probe felt the same place at heights that are too far apart	die Sonde hat dieselbe Stelle in zu unterschiedlichen Höhen gespürt
+nothing was found that evens this motor out, so it stays as it was	es wurde nichts gefunden, was diesen Motor gleichmäßiger macht, also bleibt er, wie er war
+The page around this app is too old for that.	Die Seite um diese App herum ist dafür zu alt.
+Close it and open it again	Schließen und wieder öffnen
+The slicer here is from before assemblies.	Der Slicer hier ist von einer Zeit vor den Baugruppen.
+Update it first	Zuerst aktualisieren
+It is not cooled: look at the chiller or the pump	Er wird nicht gekühlt: nach Kühler oder Pumpe sehen
+The camera shows nothing yet	Die Kamera zeigt noch nichts
+First say when the tip is on the dot	Erst sagen, wann die Spitze auf dem Punkt steht
+By hand, take the head to where X, Y and Z are all 0, and keep the cables tight.	Den Kopf von Hand dorthin bringen, wo X, Y und Z alle 0 sind, und die Seile straff halten.
+down to where it is 0	nach unten bis dahin, wo es 0 ist
+all the way up	ganz nach oben
+to the {1} {2} corner	in die Ecke {1} {2}
+all the way to the {1}	ganz nach {1}
+turn Z {1}	Z {1} drehen
+By hand, {1}.	Von Hand: {1}.
+If the table moves instead, push that: {1} has to end up over its {2}.	Bewegt sich stattdessen der Tisch, dann den schieben: {1} muss am Ende über {2} stehen.
+If the table moves instead, push that: {1} has to end up over its {2} edge.	Bewegt sich stattdessen der Tisch, dann den schieben: {1} muss am Ende über dieser Kante stehen: {2}.
+If the bed moves instead, push that: {1} has to end up over its {2}.	Bewegt sich stattdessen das Bett, dann das schieben: {1} muss am Ende über {2} stehen.
+If the bed moves instead, push that: {1} has to end up over its {2} edge.	Bewegt sich stattdessen das Bett, dann das schieben: {1} muss am Ende über dieser Kante stehen: {2}.
+The left tower	Der linke Turm
+The right tower	Der rechte Turm
+The back tower	Der hintere Turm
+The first arm	Der erste Arm
+The second arm	Der zweite Arm
+The third arm	Der dritte Arm
+The left carriage	Der linke Schlitten
+The right carriage	Der rechte Schlitten
+The arm	Der Arm
+The frame	Der Rahmen
+The {1} cable	Das Seil {1}
+The motor {1}	Der Motor {1}
+The carriage {1}	Der Schlitten {1}
+The second carriage	Der zweite Schlitten
+Print head {1}{2}	Druckkopf {1}{2}
+{1}'s motor no.	{1}: Motor Nr.
+The heater {1}	Die Heizung {1}
+Check that nothing is in the way and that the probe feels the bed.	Prüfen, dass nichts im Weg ist und die Sonde das Bett spürt.
+Check the cable to it, and if that is a CAN bus, that both of its ends have their resistor.	Das Kabel dorthin prüfen und, falls es ein CAN-Bus ist, ob an beiden Enden der Widerstand sitzt.
+{1}: its Klipper does not suit	{1}: das Klipper darauf passt nicht
+It has no {1}.	Es hat kein {1}.
+If that is a pin, check it in the settings.	Falls das ein Pin ist, ihn in den Einstellungen prüfen.
+If not, flash the board with a current Klipper.	Falls nicht, die Platine mit einem aktuellen Klipper flashen.
+Flash the board with a current Klipper, and check that the pins in the settings are its own.	Die Platine mit einem aktuellen Klipper flashen und prüfen, dass die Pins in den Einstellungen zu ihr gehören.
+Check that the motors have power, and what the settings say of the drivers.	Prüfen, dass die Motoren Strom haben und was die Einstellungen über die Treiber sagen.
+If it is where it belongs, find its phase out anew: ENDSTOP_PHASE_CALIBRATE.	Steht er dort, wo er hingehört, seine Phase neu bestimmen: ENDSTOP_PHASE_CALIBRATE.
+The probe's pin does not move	Der Stift der Sonde bewegt sich nicht
+Shaking at {1} Hz along {2}	Rüttelt mit {1} Hz entlang {2}
+Cutting	Schneidet
+Lay a sheet of paper on the print, under the nozzle.	Ein Blatt Papier auf den Druck legen, unter die Düse.
+Touch it off on the plate, on the stock's top where nothing was cut, then carry on.	Auf der Platte antasten, oben auf dem Rohmaterial, wo nichts geschnitten wurde, dann weitermachen.
+Move or touch off	Bewegen oder antasten
+The lid was opened	Der Deckel wurde geöffnet
+The beam went off at once, and the head came to rest a little further on.	Der Strahl ging sofort aus, und der Kopf kam ein Stück weiter zum Stehen.
+So a short piece of a line may not be cut.	Ein kurzes Stück einer Linie ist also vielleicht nicht geschnitten.
+Shut the lid to carry on.	Zum Weitermachen den Deckel schließen.
+The laser is not cooled	Der Laser wird nicht gekühlt
+Look at the chiller or the pump.	Nach Kühler oder Pumpe sehen.
+The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.	Der Strahl ging sofort aus, und der Kopf kam ein Stück weiter zum Stehen, ein kurzes Stück einer Linie ist also vielleicht nicht geschnitten.
+Is there a sheet on the bed?	Liegt eine Druckplatte auf dem Bett?
+If there is a nozzle in the head and the printer does not know which, say so first: Macros, under ⋯, INDX_HOLDS with its number, counted from 0.	Ist eine Düse im Kopf und der Drucker weiß nicht welche, das zuerst angeben: Makros, unter ⋯, INDX_HOLDS mit ihrer Nummer, von 0 an gezählt.
+Is nothing in its way?	Ist nichts im Weg?
+Then it begins with what is in the queue for it.	Dann beginnt er mit dem, was für ihn in der Warteschlange steht.
+It is free	Er ist frei
+Is the belt empty?	Ist das Band leer?
+May the next thing begin?	Darf das Nächste beginnen?
+Say so once nothing is in its way.	Bescheid sagen, sobald nichts mehr im Weg ist.
+It may	Es darf
+Take it off the {1}{2}, or leave it there for the laser.	Vom {1}{2} nehmen oder für den Laser dort lassen.
+, or leave it there for the laser	, oder für den Laser dort lassen
+Move or set the zero	Bewegen oder Nullpunkt setzen
+Its strongest line has {1}% power.	Die stärkste Linie hat {1} % Leistung.
+For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it.	Was hier gedruckt wurde, liegen lassen: Die Datei schneidet an derselben Stelle des Betts, an der ein Druck es hat.
+For a sheet, lay it in: <1>{1}</1>.	Eine Platte einlegen: <1>{1}</1>.
+Then take the head to where the file has its zero, its front left, and set it.	Dann den Kopf dorthin bringen, wo die Datei ihren Nullpunkt hat, vorne links, und ihn setzen.
+The edge it shows without the beam.	Den Umriss fährt er ohne Strahl ab.
+{1}{2} The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	{1}{2} Der Druckkopf ist noch heiß: Er kühlt erst an der Seite ab, damit nichts auf die Platte tropft.
+<1>Stay with it while it cuts.</1>	<1>Dabeibleiben, solange er schneidet.</1>
+What it cuts can catch fire, and an app cannot put that out.	Was er schneidet, kann Feuer fangen, und eine App kann das nicht löschen.
+Then take the head to where the file has its zero, and set it.	Dann den Kopf dorthin bringen, wo die Datei ihren Nullpunkt hat, und ihn setzen.
+For a sheet, lay it in, take the head to where the file has its zero, its front left, and set it.	Eine Platte einlegen, den Kopf dorthin bringen, wo die Datei ihren Nullpunkt hat, vorne links, und ihn setzen.
+For a sheet, lay it in, take the head to where the file has its zero, and set it.	Eine Platte einlegen, den Kopf dorthin bringen, wo die Datei ihren Nullpunkt hat, und ihn setzen.
+Lay the sheet in: <1>{1}</1>.	Die Platte einlegen: <1>{1}</1>.
+Lay the sheet in, take the head to where the file has its zero, its front left, and set it.	Die Platte einlegen, den Kopf dorthin bringen, wo die Datei ihren Nullpunkt hat, vorne links, und ihn setzen.
+Lay the sheet in, take the head to where the file has its zero, and set it.	Die Platte einlegen, den Kopf dorthin bringen, wo die Datei ihren Nullpunkt hat, und ihn setzen.
+For a sheet, lay it in	Eine Platte einlegen
+Lay the sheet in	Die Platte einlegen
+Then	Dann
+, its front left	, vorne links
+Goggles on, everybody in the room: made for 10,600 nm.	Schutzbrille auf, alle im Raum: eine für 10.600 nm.
+Goggles on, everybody in the room: made for the wavelength on the laser.	Schutzbrille auf, alle im Raum: eine für die Wellenlänge, die auf dem Laser steht.
+Then shut the lid.	Dann den Deckel schließen.
+10,600 nm	10.600 nm
+the wavelength on the laser	die Wellenlänge, die auf dem Laser steht
+The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	Der Druckkopf ist noch heiß: Er kühlt erst an der Seite ab, damit nichts auf die Platte tropft.
+Start cutting	Schneiden starten
+Show the edge	Umriss zeigen
+Lay in what it says: {1}.{2}The zero is where the needle touches the front left corner of the jig.	Einlegen, was dort steht: {1}.{2}Der Nullpunkt ist dort, wo die Nadel die vordere linke Ecke der Vorrichtung berührt.
+the boards and the tapes	die Platinen und die Gurte
+Clamp the stock: <1>{1}</1>, and put in the <2>{2}</2>.	Das Rohmaterial einspannen: <1>{1}</1>, und einsetzen: <2>{2}</2>.
+The file has its zero at the front left corner of the stock, on top: set it there.	Die Datei hat ihren Nullpunkt an der vorderen linken Ecke des Rohmaterials, oben: dort setzen.
+Later it asks for the {1}.	Später fragt sie danach: {1}.
+Clamp the stock: <1>{1}</1>, and set the zero where the file has its own.	Das Rohmaterial einspannen: <1>{1}</1>, und den Nullpunkt dort setzen, wo die Datei ihren hat.
+Clamp the stock, and put in the <1>{1}</1>.	Das Rohmaterial einspannen und einsetzen: <1>{1}</1>.
+Clamp the stock, and set the zero where the file has its own.	Das Rohmaterial einspannen und den Nullpunkt dort setzen, wo die Datei ihren hat.
+, and put in the <1>{1}</1>.	, und einsetzen: <1>{1}</1>.
+, and set the zero where the file has its own.	, und den Nullpunkt dort setzen, wo die Datei ihren hat.
+, and the	, und
+({1}) has {2}	({1}) hat {2}
+, in <1>{1}</1>	, in <1>{1}</1>
+Check the {1}'s thermistor wiring	Verkabelung des Temperatursensors prüfen: {1}
+Camera	Kamera
+looking for {1}: the board that answers is {2}, and the settings have another canbus_uuid	sucht {1}: Die Platine, die antwortet, ist {2}, und in den Einstellungen steht eine andere canbus_uuid
+: the board that answers is {1}, and the settings have another canbus_uuid	: Die Platine, die antwortet, ist {1}, und in den Einstellungen steht eine andere canbus_uuid
+Change them by hand, {1}	Von Hand wechseln, {1}
+Use the holder: up to {1} by hand	Den Halter benutzen: bis zu {1} von Hand
+Use the holder: {1} by hand	Den Halter benutzen: {1} von Hand
+Written for a laser whose full power is at least S{1}, which is more than here.	Geschrieben für einen Laser, dessen volle Leistung mindestens S{1} ist, also mehr als hier.
+It would burn too much	Er würde zu stark brennen
+{1} of {2}, making {3}, {4} given to other printers	{1} von {2}, macht {3}, {4} an andere Drucker vergeben
+{1} of {2}, making {3}	{1} von {2}, macht {3}
+{1} of {2}, {3} given to other printers	{1} von {2}, {3} an andere Drucker vergeben
+, making {1}	, macht {1}
+{1} has {2} software, and this printer cannot talk to it.	{1} hat Software {2}, und dieser Drucker kann nicht mit ihm sprechen.
+{1} is answering…	{1} antwortet gerade…
+{1} cannot be reached.	{1} ist nicht erreichbar.
+has {1} software, and this printer cannot talk to it.	hat Software {1}, und dieser Drucker kann nicht mit ihm sprechen.
+is answering…	antwortet gerade…
+cannot be reached.	ist nicht erreichbar.
+Add a drawing (SVG or DXF) for the laser.	Eine Zeichnung (SVG oder DXF) für den Laser hinzufügen.
+Add G-code from your slicer or CAM, one file or a whole assembly.	G-Code aus dem Slicer oder CAM hinzufügen, eine Datei oder eine ganze Baugruppe.
+Add a drawing (SVG or DXF) for the mill.	Eine Zeichnung (SVG oder DXF) für die Fräse hinzufügen.
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code	Ein Modell (STL, OBJ, 3MF oder STEP), eine Baugruppe oder G-Code hinzufügen
+Add G-code	G-Code hinzufügen
+<1><2>All printers</2><3>{1}</3></1>{2}<4>{3}</4>	<1><2>Alle Drucker</2><3>{1}</3></1>{2}<4>{3}</4>
+<1><2>All printers</2><3>{1}</3></1>{2}<4>Asking them…</4>	<1><2>Alle Drucker</2><3>{1}</3></1>{2}<4>Sie werden gefragt…</4>
+<1><2>All printers</2><3/></1>{1}<4>{2}</4>	<1><2>Alle Drucker</2><3/></1>{1}<4>{2}</4>
+<1><2>All printers</2><3/></1>{1}<4>Asking them…</4>	<1><2>Alle Drucker</2><3/></1>{1}<4>Sie werden gefragt…</4>
+1 printer does	1 Drucker tut es
+{1} printers do	{1} Drucker tun es
+They	Sie
+Made in {1}, which is not the slicer here now	Mit {1} gemacht, und das ist nicht der Slicer, der jetzt hier ist
+Cura's own, with {1}	Curas eigene, mit {1}
+nothing for X, Y and Z	nichts für X, Y und Z
+{1} × {2} mm, over a belt	{1} × {2} mm, über einem Band
+Servo	Servo
+, set to {1}	, auf {1} gestellt
+The probe is off by {1}	Die Sonde ist um {1} daneben
+The nozzle goes {1} lower	Die Düse fährt {1} tiefer
+The nozzle goes {1} higher	Die Düse fährt {1} höher
+That is what it found out about how high it is over its probe.	Das hat er darüber herausgefunden, wie hoch die Düse über der Sonde steht.
+The motor of {1} is evened out	Der Motor von {1} läuft jetzt gleichmäßiger
+It shakes {1}% less forwards and {2}% less backwards.	Er rüttelt vorwärts {1} % weniger und rückwärts {2} % weniger.
+That counts while phase stepping is on.	Das gilt, solange Phase Stepping eingeschaltet ist.
+SAVE_CONFIG writes it into its settings.	SAVE_CONFIG schreibt es in die Einstellungen.
+{1}: {2} at {3} Hz	{1}: {2} bei {3} Hz
+That leaves {1}% of the ringing, up to {2} mm/s².	Damit bleiben {1} % des Nachschwingens, bis {2} mm/s².
+It goes by that until it is switched off.	Das gilt, bis er ausgeschaltet wird.
+{1} for 100 mm to the right, {2} for 100 mm to the back	{1} auf 100 mm nach rechts, {2} auf 100 mm nach hinten
+The nozzle follows it until the machine is switched off.	Die Düse folgt dem, bis die Maschine ausgeschaltet wird.
+To keep that, write it into its settings:	Damit das so bleibt, in die Einstellungen schreiben:
+x_adjust: {1}, y_adjust: {2}, z_adjust: {3}	x_adjust: {1}, y_adjust: {2}, z_adjust: {3}
+How far its axes are from square	Wie weit die Achsen vom rechten Winkel abweichen
+{1}: {2} clockwise	{1}: {2} im Uhrzeigersinn
+{1}: {2} anticlockwise	{1}: {2} gegen den Uhrzeigersinn
+no print head	kein Druckkopf
+CNC machine	CNC-Maschine
+pick and place	Bestückung
+· {1} mm nozzle	· Düse {1} mm
+Each print stays on the belt until you have seen it, and the next one waits for you.	Jeder Druck bleibt auf dem Band, bis du ihn gesehen hast, und der nächste wartet auf dich.
+Each print goes off the end of the belt, and the next one starts.	Jeder Druck fällt am Ende vom Band, und der nächste beginnt.
+Belt	Band
+Goes on by {1} mm after each part	Läuft nach jedem Teil {1} mm weiter
+Zero here	Hier Nullpunkt
+For what it cuts.	Für das, was er schneidet.
+It is set already so that a file cuts at the same place of the bed as a print has it	Er ist schon so gesetzt, dass eine Datei an derselben Stelle des Betts schneidet, an der ein Druck es hat
+Where the file has its own zero	Wo die Datei ihren eigenen Nullpunkt hat
+Thickness of the plate, mm	Dicke der Platte, mm
+Touch off	Antasten
+Lay the plate on the stock, under the tool	Die Platte auf das Rohmaterial legen, unter das Werkzeug
+Have a Home Secure camera look at it	Eine Kamera von Home Secure zusehen lassen
+Time lapses	Zeitraffer
+Slicer for the laser	Slicer für den Laser
+Slicer for the mill	Slicer für die Fräse
+Circuit boards	Leiterplatten
+STEP files	STEP-Dateien
+Recordings	Aufzeichnungen
+What its sensors measured, for another computer	Was die Sensoren gemessen haben, für einen anderen Computer
+Name, size and motors.	Name, Größe und Motoren.
+A print head, a laser or a spindle can be added	Ein Druckkopf, ein Laser oder eine Spindel kann dazukommen
+Name, size, nozzle, motors and heaters.	Name, Größe, Düse, Motoren und Heizungen.
+Tapes and boards	Gurte und Platinen
+Where the needle finds them	Wo die Nadel sie findet
+Time lapse of every print	Zeitraffer von jedem Druck
+A picture as each layer begins, kept on the SD card	Ein Bild zu Beginn jeder Schicht, auf der SD-Karte gespeichert
+cannot be reached by the printer.	ist für den Drucker nicht erreichbar.
+Is it on?	Ist sie eingeschaltet?
+is switched off, in its own app.	ist in ihrer eigenen App ausgeschaltet.
+sees nothing.	sieht nichts.
+Its own app says why.	Ihre eigene App sagt warum.
+Camera that looks up at the {1}	Kamera, die zur {1} hinaufschaut
+Camera beside the needle	Kamera neben der Nadel
+Camera beside the spindle	Kamera neben der Spindel
+Puts every part straight before it goes on	Richtet jedes Teil gerade aus, bevor es aufgesetzt wird
+Finds boards and tapes, wherever they lie	Findet Platinen und Gurte, wo immer sie liegen
+Finds a board again that was turned over	Findet eine umgedrehte Platine wieder
+{1} · nothing to be seen	{1} · nichts zu sehen
+{1} · ready	{1} · bereit
+{1} · not set up yet	{1} · noch nicht eingerichtet
+nothing to be seen	nichts zu sehen
+not set up yet	noch nicht eingerichtet
+The webcam plugged into it	Die eingesteckte Webcam
+On its USB port	An ihrem USB-Anschluss
+A Home Secure camera	Eine Kamera von Home Secure
+A device of its own, wherever it is fixed	Ein eigenes Gerät, wo immer es befestigt ist
+None is plugged in	Keine eingesteckt
+It stands on the jig and looks up.	Sie steht auf der Vorrichtung und schaut nach oben.
+Every part is held over it once: it is turned and moved until it hangs right, and what is not a good part is dropped.	Jedes Teil wird einmal darübergehalten: Es wird gedreht und verschoben, bis es richtig hängt, und was kein gutes Teil ist, wird fallen gelassen.
+It takes a webcam that is plugged in here, or a Home Secure camera, that can be sharp from a few centimetres.	Es braucht eine hier eingesteckte Webcam oder eine Kamera von Home Secure, die aus wenigen Zentimetern scharf sehen kann.
+The looking is done by the machine or the camera itself: nobody has to have this app open.	Das Hinschauen übernimmt die Maschine oder die Kamera selbst: Niemand muss dafür diese App offen haben.
+The looking is done by the mill or the camera itself: nobody has to have this app open.	Das Hinschauen übernimmt die Fräse oder die Kamera selbst: Niemand muss dafür diese App offen haben.
+It is fixed beside the needle and looks down.	Sie ist neben der Nadel befestigt und schaut nach unten.
+It finds two marks on every board and the holes in the tapes, so none of them has to lie exactly.	Sie findet auf jeder Platine zwei Marken und in den Gurten die Löcher, also muss nichts davon genau liegen.
+It is fixed beside the spindle and looks down.	Sie ist neben der Spindel befestigt und schaut nach unten.
+A board with copper on both sides needs no pins: once it is turned over, the camera finds two of its holes, and the back is cut where it belongs.	Eine Platine mit Kupfer auf beiden Seiten braucht keine Stifte: Ist sie umgedreht, findet die Kamera zwei ihrer Löcher, und die Rückseite wird dort geschnitten, wo sie hingehört.
+Which one is it?	Welche ist es?
+It learns anew what it sees.	Sie lernt neu, was sie sieht.
+Keep {1}	{1} behalten
+The webcam {1}	Die Webcam {1}
+The webcam	Die Webcam
+{1}, mm	{1}, mm
+Check one camera against the other	Eine Kamera mit der anderen abgleichen
+The needle does not turn, so this is needed before it can place anything.	Die Nadel dreht sich nicht, darum ist das nötig, bevor sie etwas platzieren kann.
+Lay a flat part on something flat and bring the needle down until it touches it.	Ein flaches Teil auf etwas Flaches legen und die Nadel absenken, bis sie es berührt.
+It is picked up, looked at from below, put back and looked at from above.	Es wird aufgenommen, von unten angesehen, zurückgelegt und von oben angesehen.
+Better than you can see where the tip is.	Genauer, als du sehen kannst, wo die Spitze ist.
+How thick the part is	Wie dick das Teil ist
+Another camera	Andere Kamera
+Do without it	Darauf verzichten
+It is looking	Sie schaut
+The machine moves by itself for a minute or so.	Die Maschine bewegt sich etwa eine Minute lang von selbst.
+Keep your hands away.	Hände weghalten.
+That did not work	Das hat nicht geklappt
+It is ready	Sie ist bereit
+What it saw while it learned was at most 0.01 mm off.	Was sie beim Lernen sah, lag höchstens 0,01 mm daneben.
+If the camera is moved, set it up again.	Wird die Kamera bewegt, neu einrichten.
+What it saw while it learned was at most {1} mm off.	Was sie beim Lernen sah, lag höchstens {1} mm daneben.
+Vacuum	Unterdruck
+Print a dark round dot, 2 to 5 mm wide, on white paper.	Einen dunklen runden Punkt von 2 bis 5 mm Durchmesser auf weißes Papier drucken.
+Cut it out with a wide margin and hang it on the needle, the dot below and a millimetre beside its middle	Mit breitem Rand ausschneiden und an die Nadel hängen, den Punkt nach unten und einen Millimeter neben ihrer Mitte
+Bring it over the camera, until the dot is near the middle and sharp	Über die Kamera bringen, bis der Punkt nahe der Mitte und scharf ist
+How wide is the dot?	Wie breit ist der Punkt?
+How wide the dot is	Wie breit der Punkt ist
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the jig.	Weißes Papier mit einem dunklen runden Punkt von 1 bis 4 mm Durchmesser flach auf die Vorrichtung legen.
+Bring the tip of the {1} onto its middle, until it touches	Die Spitze auf seine Mitte bringen, bis sie ihn berührt: {1}
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the table.	Weißes Papier mit einem dunklen runden Punkt von 1 bis 4 mm Durchmesser flach auf den Tisch legen.
+It was there ✓	Da war sie ✓
+Go up, and bring the camera over the dot, until that is near the middle and sharp	Hochfahren und die Kamera über den Punkt bringen, bis er nahe der Mitte und scharf ist
+Set it up again	Neu einrichten
+Goes on until it is told to end	Läuft weiter, bis man sie beendet
+{1} · {2} s · {3} a second · there was no room for the rest	{1} · {2} s · {3} pro Sekunde · für den Rest war kein Platz
+{1} · {2} s · {3} a second	{1} · {2} s · {3} pro Sekunde
+{1} · {2} · {3} a second · there was no room for the rest	{1} · {2} · {3} pro Sekunde · für den Rest war kein Platz
+{1} · {2} · {3} a second	{1} · {2} · {3} pro Sekunde
+· there was no room for the rest	· für den Rest war kein Platz
+What its sensors measured, for programs on another computer.	Was die Sensoren gemessen haben, für Programme auf einem anderen Computer.
+They are gone when the printer restarts.	Beim Neustart des Druckers sind sie weg.
+None.	Keine.
+ACCELEROMETER_MEASURE begins one and ends it, and TEST_RESONANCES makes one of each test.	ACCELEROMETER_MEASURE beginnt und beendet eine, und TEST_RESONANCES macht zu jeder Messung eine.
+Tables (CSV) as Klipper writes them, for its calibrate_shaper.py and others.	Tabellen (CSV), wie Klipper sie schreibt, für dessen calibrate_shaper.py und andere.
+Tables (CSV) as Klipper writes them: how far the motor had turned, in 65,536ths of a turn.	Tabellen (CSV), wie Klipper sie schreibt: wie weit sich der Motor gedreht hatte, in 65.536steln einer Umdrehung.
+Save every sample	Jeden Messwert speichern
+Save its frequencies	Die Frequenzen speichern
+, for its calibrate_shaper.py and others	, für dessen calibrate_shaper.py und andere
+: how far the motor had turned, in 65,536ths of a turn	: wie weit sich der Motor gedreht hatte, in 65.536steln einer Umdrehung
+· on that printer	· auf jenem Drucker
+· kept by other printers	· bei anderen Druckern gespeichert
+Turn them on under Camera, and every print makes one.	Unter Kamera einschalten, dann macht jeder Druck eines.
+· {1} MB	· {1} MB
+Save the video	Video speichern
+Making a video	Video wird erstellt
+Labels	Etiketten
+For those with a label printer	Für alle mit einem Etikettendrucker
+Print a label	Etikett drucken
+Label as a picture	Etikett als Bild
+For a label printer.	Für einen Etikettendrucker.
+When a roll comes off, you are offered one with its letters, what it is, and bars to scan instead of typing.	Beim Abnehmen einer Rolle wird eines angeboten: mit ihren Buchstaben, was sie ist, und Strichen zum Scannen statt Tippen.
+How large are they, in mm?	Wie groß sind sie, in mm?
+Labels for rolls	Etiketten für Rollen
+No labels	Keine Etiketten
+A label for {1}	Etikett für {1}
+No barcode to be seen.	Kein Strichcode zu sehen.
+Fill the picture with it, in good light and without glare.	Das Bild damit ausfüllen, bei gutem Licht und ohne Spiegelung.
+That picture could not be read: {1}	Dieses Bild war nicht lesbar: {1}
+Scan the barcode or its label	Den Strichcode oder das Etikett scannen
+Reading the barcode…	Strichcode wird gelesen…
+Filament data from the Open Filament Database and OpenPrintTag	Filamentdaten aus der Open Filament Database und OpenPrintTag
+An empty one weighs {1} g.	Eine leere wiegt {1} g.
+{1} × {2} mm of {3}, for a laser	{1} × {2} mm aus {3}, für einen Laser
+{1} × {2} mm, for a laser	{1} × {2} mm, für einen Laser
+This printer has no slicer yet	Dieser Drucker hat noch keinen Slicer
+The slicer makes a model into something to print.	Der Slicer macht aus einem Modell etwas zum Drucken.
+The slicer	Der Slicer
+There is no slicer for mills here yet	Hier gibt es noch keinen Slicer für Fräsen
+It makes models and drawings into something that a mill can cut.	Er macht aus Modellen und Zeichnungen etwas, das eine Fräse schneiden kann.
+The slicer for mills	Der Slicer für Fräsen
+What reads STEP files is not here yet	Was STEP-Dateien liest, ist noch nicht hier
+It makes a STEP file into a model that can be printed or milled.	Es macht aus einer STEP-Datei ein Modell, das gedruckt oder gefräst werden kann.
+What reads STEP files	Was STEP-Dateien liest
+There is no slicer for lasers here yet	Hier gibt es noch keinen Slicer für Laser
+It makes drawings into something that a laser can cut.	Er macht aus Zeichnungen etwas, das ein Laser schneiden kann.
+The slicer for lasers	Der Slicer für Laser
+The lists are not here yet	Die Listen sind noch nicht hier
+They are the printers that a setup can begin with, and the filaments that have a barcode.	Das sind die Drucker, mit denen eine Einrichtung beginnen kann, und die Filamente mit Strichcode.
+What makes circuit boards is not here yet	Was Leiterplatten herstellt, ist noch nicht hier
+It makes the files of a circuit board into something that a mill can cut, and lists of parts into something that a needle can put on.	Es macht aus den Dateien einer Leiterplatte etwas, das eine Fräse schneiden kann, und aus Stücklisten etwas, das eine Nadel bestücken kann.
+The slicer for circuit boards	Der Slicer für Leiterplatten
+with an internet connection	mit Internetverbindung
+Open this app once {1}.	Diese App einmal so öffnen: {1}.
+The printer then keeps everything on its SD card, for all who use it.	Der Drucker behält dann alles auf seiner SD-Karte, für alle, die ihn benutzen.
+Put an SD card, formatted as FAT32, into the printer before you switch it on, and open this app once {1}.	Vor dem Einschalten eine SD-Karte, mit FAT32 formatiert, in den Drucker stecken und diese App einmal so öffnen: {1}.
+The printer then keeps everything on the card, for all who use it.	Der Drucker behält dann alles auf der Karte, für alle, die ihn benutzen.
+Or open this app once {1} on this phone or computer: the browser keeps it too.	Oder diese App einmal auf diesem Handy oder Computer so öffnen: {1}. Der Browser behält es dann auch.
+Without the internet a computer that has this printer's source can put everything on the card: ./flash-it.sh with the printer connected, or ./flash-it.sh --card with the card in the computer.	Ohne Internet kann ein Computer mit dem Quelltext dieses Druckers alles auf die Karte bringen: ./flash-it.sh mit angeschlossenem Drucker oder ./flash-it.sh --card mit der Karte im Computer.
+So that it is there next time	Damit es nächstes Mal da ist
+{1} is coming from another printer	{1} kommt von einem anderen Drucker
+It comes from {1}	Es kommt von {1}
+It comes from the file	Es kommt aus der Datei
+Update to {1}	Auf {1} aktualisieren
+Change to {1}	Zu {1} wechseln
+Update to	Aktualisieren auf
+Change to	Wechseln zu
+This would take the place of {1}, and is not a newer version of it.	Das würde an die Stelle von {1} treten und ist keine neuere Version davon.
+It is not signed by whoever makes this printer's software.	Es ist nicht von denen signiert, die die Software dieses Druckers machen.
+It could send anything to your printers that a file you add could.	Es könnte an die Drucker alles schicken, was auch eine hinzugefügte Datei könnte.
+Use it only if you trust where it is from.	Nur benutzen, wenn du der Quelle vertraust.
+Choose a file	Datei auswählen
+The file is {1}.slicer, in web/slicer/releases of this printer's source: the one with the highest number up to {2}.	Die Datei ist {1}.slicer, in web/slicer/releases im Quelltext dieses Druckers: die mit der höchsten Nummer bis {2}.
+A file can be another slicer too.	Eine Datei kann auch ein anderer Slicer sein.
+They are {1}.	Es sind {1}.
+It is {1}.	Es ist {1}.
+They are	Es sind
+It is	Es ist
+Looking for a newer one…	Sucht nach einer neueren Version…
+There is no newer one.	Es gibt keine neuere.
+This printer has no SD card to keep it on, so each browser that needs it gets it once and keeps it.	Dieser Drucker hat keine SD-Karte dafür, also holt es sich jeder Browser, der es braucht, einmal und behält es.
+This printer keeps it on its SD card, and your browser keeps it too, so that it only comes from the printer when that has another one.	Dieser Drucker behält es auf seiner SD-Karte, und der Browser behält es auch, sodass es nur dann vom Drucker kommt, wenn der ein anderes hat.
+Your browser has it, and gives it to the printer for its SD card when nothing is being made.	Der Browser hat es und gibt es dem Drucker für seine SD-Karte, wenn gerade nichts hergestellt wird.
+Whether there is a newer one could not be found out just now.	Ob es eine neuere gibt, war gerade nicht herauszufinden.
+{1}, where it is published, cannot be reached.	{1}, wo es veröffentlicht wird, ist nicht erreichbar.
+Is this phone or computer on the internet?	Ist dieses Handy oder dieser Computer mit dem Internet verbunden?
+It is not here.	Es ist nicht hier.
+This is not a slicer for a printer	Das ist kein Slicer für einen Drucker
+{1} is for something else	{1} ist für etwas anderes
+Only the owner of this printer can have it use a slicer that is not signed	Nur wem dieser Drucker gehört, darf ihn einen nicht signierten Slicer benutzen lassen
+This slicer needs newer printer software: version {1} of the slicer interface, and this printer has {2}	Dieser Slicer braucht neuere Druckersoftware: Version {1} der Slicer-Schnittstelle, und dieser Drucker hat {2}
+This slicer needs older printer software: version {1} of the slicer interface, and this printer has {2}	Dieser Slicer braucht ältere Druckersoftware: Version {1} der Slicer-Schnittstelle, und dieser Drucker hat {2}
+What {1} has is not signed by whoever makes this printer's software, so it is not used	Was {1} hat, ist nicht von denen signiert, die die Software dieses Druckers machen, und wird darum nicht benutzt
+Some of it is missing	Etwas davon fehlt
+The slicer could not be fetched: {1}	Der Slicer konnte nicht geholt werden: {1}
+Reading the STEP file…	STEP-Datei wird gelesen…
+One assembly at a time: add the other afterwards	Eine Baugruppe nach der anderen: die andere danach hinzufügen
+Mill it	Fräsen
+With the laser	Mit dem Laser
+With the mill	Mit der Fräse
+There is neither a printer nor a mill here	Hier gibt es weder einen Drucker noch eine Fräse
+Slice it first, with the slicer for that printer, and add the sliced file	Zuerst mit dem Slicer für diesen Drucker slicen und die geslicete Datei hinzufügen
+This device takes G-code, not models	Dieses Gerät nimmt G-Code, keine Modelle
+A drawing is for a laser cutter or a mill, and there is none here	Eine Zeichnung ist für einen Laserschneider oder eine Fräse, und hier gibt es keins von beiden
+Assembly	Baugruppe
+The zero is set	Der Nullpunkt ist gesetzt
+Labels are from 10 to 200 mm	Etiketten gehen von 10 bis 200 mm
+CORE One or One+	CORE One oder One+
+CORE One L or L+	CORE One L oder L+
+INDX, 4 tools	INDX, 4 Werkzeuge
+INDX, 8 tools	INDX, 8 Werkzeuge
+Its settings, as in Klipper's printer.cfg	Die Einstellungen, wie in Klippers printer.cfg
+Something in its settings does not make sense: {1} {2} ({3}).	Etwas in den Einstellungen ergibt keinen Sinn: {1} {2} ({3}).
+Something in its settings does not make sense: {1} ({2}).	Etwas in den Einstellungen ergibt keinen Sinn: {1} ({2}).
+Something in its settings does not make sense: ({1}).	Etwas in den Einstellungen ergibt keinen Sinn: ({1}).
+Another one with Klipper	Ein anderer mit Klipper
+It keeps its own firmware.	Er behält seine eigene Firmware.
+This device gives it what to print, and says how that goes.	Dieses Gerät gibt ihm, was er drucken soll, und sagt, wie es läuft.
+It has Moonraker, as with Mainsail or Fluidd	Er hat Moonraker, wie mit Mainsail oder Fluidd
+Which printer is it?	Welcher Drucker ist es?
+How is it connected?	Wie ist er verbunden?
+With a USB cable	Mit einem USB-Kabel
+Safest.	Am sichersten.
+The printer is on no network: only this device reaches it, and it does not reach the internet.	Der Drucker ist in keinem Netzwerk: Nur dieses Gerät erreicht ihn, und er erreicht das Internet nicht.
+There is a printer on this device's cable already.	Am Kabel dieses Geräts hängt schon ein Drucker.
+Another one needs a device of its own.	Ein weiterer braucht ein eigenes Gerät.
+Over your Wi-Fi	Über dein WLAN
+Easiest.	Am einfachsten.
+But whatever else is on your Wi-Fi can reach the printer too.	Aber alles andere in deinem WLAN kann den Drucker dann auch erreichen.
+Plug the cable into this device's USB socket and into the printer's, where a USB stick would go.	Das Kabel in die USB-Buchse dieses Geräts und in die des Druckers stecken, dort, wo ein USB-Stick hinkäme.
+Switch the printer's own Wi-Fi off, on its screen.	Das WLAN des Druckers an seinem Bildschirm ausschalten.
+While that is on, others can reach it past this device.	Solange es an ist, können andere ihn an diesem Gerät vorbei erreichen.
+Have the printer on the same Wi-Fi or network cable as this device, and a USB stick at hand.	Der Drucker muss im selben WLAN oder am selben Netzwerkkabel sein wie dieses Gerät, und ein USB-Stick muss bereitliegen.
+It gets two small files from here.	Er bekommt von hier zwei kleine Dateien.
+It keeps Prusa's firmware, and nothing on it is opened.	Er behält Prusas Firmware, und nichts daran wird geöffnet.
+It is no longer in Prusa Connect while it is here: one or the other.	Solange er hier ist, ist er nicht mehr in Prusa Connect: entweder das eine oder das andere.
+On the printer's screen, open the network settings and switch on <1>LAN Only</1>.	Am Bildschirm des Druckers die Netzwerkeinstellungen öffnen und <1>LAN Only</1> einschalten.
+Switch on <1>Developer Mode</1> there, too.	Dort auch <1>Developer Mode</1> einschalten.
+Without it the printer does not print what others send.	Ohne das druckt der Drucker nicht, was andere schicken.
+Bambu's cloud and its Handy app do not work while these are on.	Bambus Cloud und die App Handy funktionieren nicht, solange das an ist.
+Switch them off again, and all is as before.	Wieder ausschalten, und alles ist wie vorher.
+Have the printer on the same Wi-Fi as this device.	Der Drucker muss im selben WLAN sein wie dieses Gerät.
+Its address is on its screen, in the network settings.	Seine Adresse steht an seinem Bildschirm, in den Netzwerkeinstellungen.
+Your printer	Dein Drucker
+Its address	Seine Adresse
+Have your router always give it the same one, or it is not found after a while.	Den Router ihm immer dieselbe geben lassen, sonst ist er nach einer Weile nicht mehr zu finden.
+Access code	Zugangscode
+Beside LAN Only on its screen	Neben LAN Only an seinem Bildschirm
+Serial number	Seriennummer
+In its settings, under Device.	In seinen Einstellungen, unter Device.
+With it nobody else can pass for this printer.	Damit kann sich kein anderer als dieser Drucker ausgeben.
+Its model, as your slicer calls it	Sein Modell, wie der Slicer es nennt
+In a file from the slicer it is after “printer_model =”	In einer Datei aus dem Slicer steht es nach „printer_model =“
+Width, mm	Breite, mm
+Depth, mm	Tiefe, mm
+Height, mm	Höhe, mm
+API key, if it asks for one	API-Schlüssel, falls er danach fragt
+Its nozzle	Seine Düse
+Making what the printer knows this device by.	Erzeugt, woran der Drucker dieses Gerät erkennt.
+Finding out this device's own address.	Findet die eigene Adresse dieses Geräts heraus.
+Save both of these on the stick, not in a folder and with these names.	Beide auf dem Stick speichern, nicht in einem Ordner und unter diesen Namen.
+Put the stick into the printer.	Den Stick in den Drucker stecken.
+Leave it there: the files to print go on it, too.	Dort lassen: Die Dateien zum Drucken kommen auch darauf.
+On its screen: <1>Settings</1>, <2>Network</2>, <3>Prusa Connect</3>, <4>Load Settings</4>.	An seinem Bildschirm: <1>Settings</1>, <2>Network</2>, <3>Prusa Connect</3>, <4>Load Settings</4>.
+Then switch <1>Connect</1> on there.	Dann dort <1>Connect</1> einschalten.
+Delete both files from the stick when it is found.	Beide Dateien vom Stick löschen, sobald er gefunden ist.
+Whoever has them could pass for this printer.	Wer sie hat, könnte sich als dieser Drucker ausgeben.
+Do not press “Add Printer to Connect”.	Nicht auf „Add Printer to Connect“ drücken.
+Have your router always give this device the same address, {1}: the printer looks for it there.	Den Router diesem Gerät immer dieselbe Adresse geben lassen, {1}: Dort sucht der Drucker es.
+Two files for a USB stick	Zwei Dateien für einen USB-Stick
+Waiting for the printer…	Wartet auf den Drucker…
+Add a file that was sliced for it, and it goes to the printer as soon as that is free.	Eine dafür geslicete Datei hinzufügen, und sie geht an den Drucker, sobald er frei ist.
+{1} is there	{1} ist da
+Now delete prusa_printer_settings.ini and connect.der from the USB stick.	Jetzt prusa_printer_settings.ini und connect.der vom USB-Stick löschen.
+The printer has copied them.	Der Drucker hat sie kopiert.
+That takes a moment.	Das dauert einen Moment.
+It is not there yet	Er ist noch nicht da
+Looking for it…	Wird gesucht…
+This device goes on trying.	Dieses Gerät versucht es weiter.
+The address	Die Adresse
+The serial number	Die Seriennummer
+The access code	Der Zugangscode
+The API key	Der API-Schlüssel
+The size	Die Größe
+This device does not drive printers with a firmware of their own.	Dieses Gerät steuert keine Drucker mit eigener Firmware.
+{1} does not look right: letters, digits, dots and dashes only.	{1} sieht nicht richtig aus: nur Buchstaben, Ziffern, Punkte und Striche.
+is not a number that makes sense	ist keine sinnvolle Zahl
+does not look right: letters, digits, dots and dashes only	sieht nicht richtig aus: nur Buchstaben, Ziffern, Punkte und Striche
+There is no sliced plate in it.	Darin ist keine geslicete Platte.
+In the slicer, slice it first and export the sliced file	Im Slicer zuerst slicen und die geslicete Datei exportieren
+up, or the bed down	nach oben, oder das Bett nach unten
+to the back, or the bed to the front	nach hinten, oder das Bett nach vorne
+The {1} arm	Der Arm {1}
+round against the clock, seen from above	gegen den Uhrzeigersinn, von oben gesehen
+away from the middle	weg von der Mitte
+out, so that it gets longer	nach außen, sodass er länger wird
+to the right	nach rechts
+The bed that turns	Das drehende Bett
+A carriage	Ein Schlitten
+A motor	Ein Motor
+The probe	Die Sonde
+The nozzle's load cell	Die Wägezelle der Düse
+The probe's sensor	Der Sensor der Sonde
+A board of its own	Eine eigene Platine
+The nozzle's fan	Der Lüfter der Düse
+The fan	Der Lüfter
+The filament's switch	Der Filamentschalter
+The BLTouch	Der BLTouch
+Measuring the bed	Das Vermessen des Betts
+The extruder	Der Extruder
+The machine	Die Maschine
+Input shaping	Input Shaping
+Homing Z	Z-Referenzfahrt
+The spindle	Die Spindel
+The laser	Der Laser
+The filament's way	Der Weg des Filaments
+Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.	Z braucht bei einem Drucker einen Schalter oder eine Sonde: Von Hand lässt sich die Höhe der Düse nicht vor jedem Druck genau genug einstellen.
+{1} finds its place in a way that is not supported.	{1} findet seinen Platz auf eine Art, die nicht unterstützt wird.
+Fit a switch, and say where it is with position_endstop.	Einen Schalter anbauen und mit position_endstop angeben, wo er ist.
+It moves in a way that is not supported yet.	Sie bewegt sich auf eine Art, die noch nicht unterstützt wird.
+Printers with a motor for each axis, CoreXY, CoreXZ, the hybrids of those, deltas, belts, and Klipper's rotary_delta, deltesian, polar, winch and generic_cartesian are.	Unterstützt werden Drucker mit einem Motor je Achse, CoreXY, CoreXZ, deren Mischformen, Deltas, Bänder und Klippers rotary_delta, deltesian, polar, winch und generic_cartesian.
+A machine without X, Y and Z has none there.	Bei einer Maschine ohne X, Y und Z steht dort none.
+A macro does not work: {1}	Ein Makro funktioniert nicht: {1}
+What makes the laser's light has to be said: diode or co2.	Was das Licht des Lasers erzeugt, muss angegeben werden: diode oder co2.
+A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin.	Eine CO₂-Röhre bekommt ohne Kühlung innerhalb einer Minute Risse, also muss etwas melden, dass sie gekühlt wird: ein Durchflussschalter an cooling_pin.
+A diode without one says none.	Bei einer Diode ohne einen steht dort none.
+{1} is missing.	{1} fehlt.
+Say none if there is no such switch.	none angeben, wenn es keinen solchen Schalter gibt.
+{1} has to connect to ground while all is well (^!), so that a wire that has come off counts as open.	{1} muss mit Masse verbunden sein, solange alles in Ordnung ist (^!), damit ein abgerissenes Kabel als offen gilt.
+is missing.	fehlt.
+Say none if there is no such switch	none angeben, wenn es keinen solchen Schalter gibt
+has to connect to ground while all is well (^!), so that a wire that has come off counts as open	muss mit Masse verbunden sein, solange alles in Ordnung ist (^!), damit ein abgerissenes Kabel als offen gilt
+A laser that is on while its wire is low would be on while this chip starts.	Ein Laser, der an ist, solange seine Leitung auf Low liegt, wäre an, während dieser Chip startet.
+It needs an inverter in between.	Dazwischen muss ein Inverter.
+There is one USB port here, for one board or for one adapter to the CAN bus.	Hier gibt es einen USB-Anschluss, für eine Platine oder für einen Adapter zum CAN-Bus.
+The others have to be on that bus or on a serial wire.	Die anderen müssen an diesem Bus oder an einer seriellen Leitung hängen.
+The Palette needs the USB port, and one of its own boards has that.	Der Palette braucht den USB-Anschluss, und den hat eine der eigenen Platinen.
+That board has to be on a serial wire or on a CAN bus.	Diese Platine muss an eine serielle Leitung oder an einen CAN-Bus.
+Two of its boards cannot be on one wire, and a wire takes the pins that a motor would have here: wire 1 those of X's, and wire 2 those of Y's.	Zwei der Platinen können nicht an einer Leitung hängen, und eine Leitung belegt die Pins, die hier ein Motor hätte: Leitung 1 die von X, Leitung 2 die von Y.
+So those have to be on its own boards.	Diese müssen also an die eigenen Platinen.
+The CAN bus takes the pins that the filament's motor would have here, so that has to be on one of its own boards.	Der CAN-Bus belegt die Pins, die hier der Motor des Filaments hätte, also muss der an eine der eigenen Platinen.
+It can have eight boards of its own at most.	Es kann höchstens acht eigene Platinen haben.
+The canbus_uuid of a board has twelve digits and letters.	Die canbus_uuid einer Platine hat zwölf Ziffern und Buchstaben.
+Klipper calls it that, too.	Klipper nennt sie auch so.
+{1}: {2} is wired in a way that is not supported.	{1}: {2} ist auf eine Art verdrahtet, die nicht unterstützt wird.
+{1}: {2} has to be on the same board as the rest of it.	{1}: {2} muss an derselben Platine hängen wie der Rest davon.
+{1}: {2} is not a pin of this board that is free for that.	{1}: {2} ist kein Pin dieser Platine, der dafür frei ist.
+There are {1}, but for what a laser, a probe and the filament's switch take, for thermistors {2}, and for lights in a chain gpio{3}.	Es gibt {1}, abzüglich dessen, was ein Laser, eine Sonde und der Filamentschalter belegen, für Thermistoren {2} und für Lichterketten gpio{3}.
+{1}: {2} is taken already.	{1}: {2} ist schon belegt.
+{1} has a temperature sensor that is not supported here.	{1} hat einen Temperatursensor, der hier nicht unterstützt wird.
+A MAX6675, 31855, 31856 or 31865 has to be on a board of the printer's own.	Ein MAX6675, 31855, 31856 oder 31865 muss an eine eigene Platine des Druckers.
+does not go with the rest	passt nicht zum Rest
+is not supported	wird nicht unterstützt
+Which one do you have?	Welche hast du?
+Getting the list of printers…	Die Liste der Drucker wird geholt…
+Custom printer	Eigenbau-Drucker
+A print head	Ein Druckkopf
+A laser	Ein Laser
+A spindle	Eine Spindel
+A needle that picks parts up	Eine Nadel, die Teile aufnimmt
+It has to have something to make things with	Es braucht etwas, womit es Dinge herstellt
+Printer	Drucker
+Its size is Cura's.	Seine Größe stammt aus Cura.
+Nobody has written down the rest.	Den Rest hat niemand aufgeschrieben.
+Its size is Cura's, and how it moves is Marlin's for the {1}.	Seine Größe stammt aus Cura, und wie er sich bewegt, aus Marlin für den {1}.
+They are Klipper's for the {1}.	Sie stammen aus Klipper für den {1}.
+Klipper's settings and Cura's do not agree: {1} and {2}.	Die Einstellungen von Klipper und Cura stimmen nicht überein: {1} und {2}.
+Klipper's settings and others do not agree.	Die Einstellungen von Klipper und andere stimmen nicht überein.
+It is 8 on some of these and 4 on others.	Bei manchen davon ist es 8, bei anderen 4.
+Turn the screw once by hand, and measure how far it goes.	Die Schraube einmal von Hand drehen und messen, wie weit es sich bewegt.
+Its maker says so, often as its build volume: look in the manual, or search for “{1} build volume”.	Der Hersteller nennt es, oft als Bauraum: in der Anleitung nachsehen oder nach „{1} Bauraum“ suchen.
+Do not find out by moving the head.	Nicht durch Bewegen des Kopfes herausfinden.
+Its maker says so, often as its build volume: look in the manual, or search for “its name build volume”.	Der Hersteller nennt es, oft als Bauraum: in der Anleitung nachsehen oder nach seinem Namen und „Bauraum“ suchen.
+Router	Fräse
+Laser	Laser
+Picker	Bestücker
+Another 3D printer	Ein anderer 3D-Drucker
+A CNC router or mill	Eine CNC-Fräse
+A laser cutter	Ein Laserschneider
+A pick and place machine	Ein Bestückungsautomat
+CORE One and One+, also Gen 2	CORE One und One+, auch Gen 2
+CORE One L and L+	CORE One L und L+
+The list of printers is not here	Die Liste der Drucker ist nicht hier
+Without the list	Ohne die Liste
+You are asked more about a printer: its size and how it moves.	Bei einem Drucker wird mehr gefragt: seine Größe und wie er sich bewegt.
+Or paste its Klipper settings.	Oder seine Klipper-Einstellungen einfügen.
+Not in the list	Nicht in der Liste
+No printer has that name.	Kein Drucker heißt so.
+Try a shorter word, or choose another one below.	Ein kürzeres Wort versuchen oder unten einen anderen wählen.
+Which one exactly?	Welcher genau?
+{1} is the name of more than one, and they differ inside.	{1} heißen mehrere, und innen sind sie verschieden.
+Another one, or I am not sure	Ein anderer, oder ich bin nicht sicher
+to the right of	rechts von
+to the left	nach links
+How far {1} {2} the beam is, in mm	Abstand des Strahls ({1}: {2}), in mm
+How far {1} {2} its middle is, in mm	Abstand der Mitte ({1}: {2}), in mm
+The beam	Der Strahl
+Less than 0 if it is {1}.	Kleiner als 0, wenn es so liegt: {1}.
+Make a mark with each of them without moving the machine, and measure from one to the other: what is cut on a print is off by as much as this is.	Mit beiden eine Markierung machen, ohne die Maschine zu bewegen, und von der einen zur anderen messen: Um so viel, wie das falsch ist, liegt ein Schnitt auf einem Druck daneben.
+A motor for each axis	Ein Motor für jede Achse
+CoreXY: two motors move the head together	CoreXY: zwei Motoren bewegen den Kopf gemeinsam
+Three arms (delta)	Drei Arme (Delta)
+How it moves	Wie er sich bewegt
+What it prints on	Worauf er druckt
+A bed	Ein Bett
+A belt without an end	Ein endloses Band
+How the head moves	Wie sich der Kopf bewegt
+Does a motor move the head or the table up and down?	Bewegt ein Motor den Kopf oder den Tisch auf und ab?
+Many lasers are focused by hand.	Viele Laser werden von Hand scharf gestellt.
+Its own boards	Die eigenen Platinen
+What drives its motors?	Was treibt die Motoren an?
+The boards that it has	Die Platinen, die er hat
+Drivers wired to this board	Treiber, die an dieser Platine angeschlossen sind
+Its own boards keep the Klipper that they have, and everything that is wired to them.	Die eigenen Platinen behalten ihr Klipper und alles, was an ihnen angeschlossen ist.
+This one takes the place of the computer that they were connected to.	Diese hier tritt an die Stelle des Computers, mit dem sie verbunden waren.
+How is the mainboard connected?	Wie ist die Hauptplatine verbunden?
+How is its board {1} connected?	Wie ist die Platine {1} verbunden?
+its board {1}	die Platine {1}
+Serial wire 1	Serielle Leitung 1
+Serial wire 2	Serielle Leitung 2
+Wire 1 is GPIO 14, to what the board hears on, and GPIO 15, from what it says on.	Leitung 1 ist GPIO 14, zum Empfang der Platine, und GPIO 15, von ihrem Senden.
+Wire 2 is GPIO 16 and 17.	Leitung 2 ist GPIO 16 und 17.
+For those its Klipper has to be made for that serial port, and as fast as it goes: 1000000 baud.	Dafür muss ihr Klipper für diese serielle Schnittstelle gebaut sein, und so schnell wie möglich: 1000000 Baud.
+How is the CAN bus of its boards connected?	Wie ist der CAN-Bus der Platinen verbunden?
+A transceiver on GPIO 12 and 13	Ein Transceiver an GPIO 12 und 13
+Over USB	Über USB
+Over USB is with an adapter (candleLight, CANable, U2C), or a mainboard whose Klipper was made as a USB to CAN bus bridge.	Über USB geht mit einem Adapter (candleLight, CANable, U2C) oder mit einer Hauptplatine, deren Klipper als Brücke von USB zum CAN-Bus gebaut ist.
+How big it is	Wie groß er ist
+Width of the bed, in mm	Breite des Betts, in mm
+How high the nozzle is over the bed when its switches are pressed, in mm	Wie hoch die Düse über dem Bett ist, wenn die Schalter gedrückt sind, in mm
+Measure it once with the head at the top.	Einmal messen, mit dem Kopf ganz oben.
+It is set exactly later, with a sheet of paper.	Später wird es genau eingestellt, mit einem Blatt Papier.
+The arms	Die Arme
+Length of an arm, from joint to joint, in mm	Länge eines Arms, von Gelenk zu Gelenk, in mm
+Measure from the middle of one joint to the middle of the other, to a tenth of a millimetre if you can.	Von der Mitte des einen Gelenks zur Mitte des anderen messen, wenn möglich auf einen Zehntelmillimeter.
+From the middle to the joints, in mm	Von der Mitte zu den Gelenken, in mm
+With the head in the middle: how much further out an arm's upper joint is than its lower one, seen from above.	Mit dem Kopf in der Mitte: wie viel weiter außen das obere Gelenk eines Arms ist als sein unteres, von oben gesehen.
+A millimetre wrong makes prints hollow or domed.	Ein Millimeter daneben macht Drucke hohl oder gewölbt.
+Width of the belt that it prints on, in mm	Breite des Bands, auf dem er druckt, in mm
+Depth of the bed, in mm	Tiefe des Betts, in mm
+How far X gets, in mm	Wie weit X kommt, in mm
+How far the head goes up its frame, in mm	Wie weit der Kopf an seinem Rahmen hinauffährt, in mm
+How far Y gets, in mm	Wie weit Y kommt, in mm
+How far Z gets, in mm	Wie weit Z kommt, in mm
+Width of what it cuts, in mm	Breite dessen, was er schneidet, in mm
+Depth of what it cuts, in mm	Tiefe dessen, was er schneidet, in mm
+How far it goes up and down, in mm	Wie weit es auf und ab geht, in mm
+How far X goes, in mm	Wie weit X fährt, in mm
+How far Y goes, in mm	Wie weit Y fährt, in mm
+How far Z goes, in mm	Wie weit Z fährt, in mm
+How high it prints, in mm	Wie hoch er druckt, in mm
+How far the belt goes on after a part, in mm	Wie weit das Band nach einem Teil weiterläuft, in mm
+Far enough for the part to fall off: about from the nozzle to the end of the belt.	Weit genug, dass das Teil herunterfällt: etwa von der Düse bis zum Ende des Bands.
+The motors	Die Motoren
+Microsteps{1}	Mikroschritte{1}
+What your motor drivers are set to, by their jumpers or switches.	Worauf die Motortreiber mit ihren Steckbrücken oder Schaltern eingestellt sind.
+Steps in one turn{1}	Schritte pro Umdrehung{1}
+200 (1.8° each)	200 (je 1,8°)
+400 (0.9° each)	400 (je 0,9°)
+It is on the motors' labels.	Es steht auf den Etiketten der Motoren.
+X and Y	X und Y
+Microsteps that its old board made for {1}	Mikroschritte, die die alte Platine gemacht hat: {1}
+Marlin has {1} steps per mm there.	Marlin hat dort {1} Schritte pro mm.
+With this and the steps in one turn, the rest is worked out.	Damit und mit den Schritten pro Umdrehung ergibt sich der Rest.
+Leave it if you are not sure, and measure instead.	Bei Unsicherheit weglassen und stattdessen messen.
+For a belt: how many teeth the motor's wheel has, times how far they are apart.	Bei einem Riemen: wie viele Zähne das Rad des Motors hat, mal ihren Abstand.
+For a screw: how far one turn moves it.	Bei einer Spindel: wie weit eine Umdrehung es bewegt.
+Or work it out from the steps per mm in its old firmware (M503 shows them after M92): steps in one turn × microsteps there ÷ steps per mm.	Oder aus den Schritten pro mm in der alten Firmware ausrechnen (M503 zeigt sie nach M92): Schritte pro Umdrehung × Mikroschritte dort ÷ Schritte pro mm.
+{1} moves in one turn of its motor, in mm	{1}: Weg bei einer Umdrehung des Motors, in mm
+The belt	Das Band
+What goes up and down	Was auf und ab fährt
+Steps in one turn × microsteps ÷ steps per mm of the extruder, as above.	Schritte pro Umdrehung × Mikroschritte ÷ Schritte pro mm des Extruders, wie oben.
+Measure it to be exact: mark the filament, and see how much goes in.	Für Genauigkeit messen: das Filament markieren und sehen, wie viel hineingeht.
+The switches	Die Schalter
+Which of X and Y have a switch at one end?	Welche von X und Y haben an einem Ende einen Schalter?
+Both	Beide
+Only X	Nur X
+Only Y	Nur Y
+Neither	Keine
+Without one, you push the head to its end by hand each time the machine is switched on or was stopped, and say so in the app.	Ohne einen schiebst du den Kopf jedes Mal, wenn die Maschine eingeschaltet oder gestoppt wurde, von Hand an sein Ende und sagst das in der App.
+From then on it knows where it is, as others do.	Von da an weiß sie, wo er ist, wie andere auch.
+Is there a switch at the top of Z?	Gibt es oben an Z einen Schalter?
+Without one, you turn it all the way up by hand each time.	Ohne einen drehst du es jedes Mal von Hand ganz nach oben.
+It is at the {1}.	Er ist hier: {1}.
+Which end you push {1} to	An welches Ende du schiebst: {1}
+Which end {1}'s switch is at	An welchem Ende der Schalter von {1} ist
+The {1}	Seite: {1}
+you have pushed it to its end	du ihn an sein Ende geschoben hast
+its switch is pressed	sein Schalter gedrückt ist
+Where X is when {1}, in mm	Wo X ist, wenn {1}, in mm
+0 at the left, or the width of what it cuts at the right.	0 links, oder rechts die Breite dessen, was er schneidet.
+At the right edge it is the width of the bed.	Am rechten Rand ist es die Breite des Betts.
+Where Y is when {1}, in mm	Wo Y ist, wenn {1}, in mm
+0 at the front, or the depth of what it cuts at the back.	0 vorne, oder hinten die Tiefe dessen, was er schneidet.
+0 if the nozzle just touches the belt then.	0, wenn die Düse das Band dann gerade berührt.
+At the back edge it is the depth of the bed.	Am hinteren Rand ist es die Tiefe des Betts.
+Where the switch of what goes up and down is	Wo der Schalter dessen ist, was auf und ab fährt
+Pressed when it is at 0	Gedrückt, wenn es auf 0 ist
+Pressed at the other end	Gedrückt am anderen Ende
+There is none	Es gibt keinen
+Then you turn it to 0 by hand each time.	Dann drehst du es jedes Mal von Hand auf 0.
+Going up in Z has to take the head and the sheet away from each other.	Aufwärts in Z muss Kopf und Platte voneinander entfernen.
+What feels the bed	Was das Bett spürt
+A switch	Ein Schalter
+A probe	Eine Sonde
+A BLTouch	Ein BLTouch
+With it the bed is measured, and the first layers follow it.	Damit wird das Bett vermessen, und die ersten Schichten folgen ihm.
+Where Z's switch is	Wo der Schalter von Z ist
+Pressed when the nozzle is at the bed	Gedrückt, wenn die Düse am Bett ist
+How far {1} the nozzle the probe is, in mm	Abstand der Sonde ({1} die Düse), in mm
+Less than 0 if it is to the left.	Kleiner als 0, wenn sie links davon ist.
+Less than 0 if it is in front.	Kleiner als 0, wenn sie davor ist.
+M203 (speeds) and M201 (accelerations) in its old firmware, or its maker, say so.	M203 (Geschwindigkeiten) und M201 (Beschleunigungen) in der alten Firmware oder der Hersteller sagen es.
+Speeds	Geschwindigkeiten
+Fastest it may move, in mm/s	Höchste Geschwindigkeit, in mm/s
+Fastest it may speed up, in mm/s²	Höchste Beschleunigung, in mm/s²
+Fastest the belt may move, in mm/s	Höchste Geschwindigkeit des Bands, in mm/s
+Fastest Z may move, in mm/s	Höchste Geschwindigkeit von Z, in mm/s
+Fastest the belt may speed up, in mm/s²	Höchste Beschleunigung des Bands, in mm/s²
+Fastest Z may speed up, in mm/s²	Höchste Beschleunigung von Z, in mm/s²
+What makes its light	Was sein Licht erzeugt
+Laser diodes	Laserdioden
+A CO₂ tube	Eine CO₂-Röhre
+Small modules that shine blue have diodes.	Kleine Module, die blau leuchten, haben Dioden.
+A CO₂ laser is a long glass or metal tube with mirrors, and its light cannot be seen.	Ein CO₂-Laser ist eine lange Röhre aus Glas oder Metall mit Spiegeln, und sein Licht ist unsichtbar.
+How fast its power input may be switched	Wie schnell sein Leistungseingang geschaltet werden darf
+1 kHz	1 kHz
+5 kHz	5 kHz
+10 kHz	10 kHz
+20 kHz	20 kHz
+Its manual, or that of its power supply, says so under PWM or TTL.	Die Anleitung des Lasers oder seines Netzteils nennt es unter PWM oder TTL.
+The input has to be one that is off while it gets nothing.	Der Eingang muss einer sein, der aus ist, solange er nichts bekommt.
+The most power it may ever have, in %	Die höchste Leistung, die er je haben darf, in %
+What its maker allows for long.	Was der Hersteller auf Dauer erlaubt.
+A tube wears out quickly at 100%.	Bei 100 % verschleißt eine Röhre schnell.
+The least power that lights it, in %	Die geringste Leistung, bei der er leuchtet, in %
+A tube stays dark, or flickers, below about a tenth of its power.	Unterhalb von etwa einem Zehntel ihrer Leistung bleibt eine Röhre dunkel oder flackert.
+Find out where that ends with its own panel, or ask its maker.	Mit ihrem eigenen Bedienfeld herausfinden, wo das endet, oder den Hersteller fragen.
+Where there is light at all there is never less. 0 if there is no such limit.	Wo überhaupt Licht ist, ist es nie weniger. 0, wenn es keine solche Grenze gibt.
+What S is full power in your files	Welches S in deinen Dateien volle Leistung ist
+1000 in LightBurn and Grbl, unless you changed it there ($30).	1000 in LightBurn und Grbl, wenn du es dort nicht geändert hast ($30).
+With another number here everything is too strong or too weak.	Mit einer anderen Zahl hier ist alles zu stark oder zu schwach.
+What keeps you safe	Was dich schützt
+Does it have a lid with a switch that this board can see?	Hat er einen Deckel mit einem Schalter, den diese Platine sehen kann?
+Opened, the beam goes off at once and the job waits.	Wird er geöffnet, geht der Strahl sofort aus, und der Auftrag wartet.
+That is for convenience and not enough for your eyes: the switch has to cut the laser's own power as well, whatever this chip does.	Das ist nur Komfort und reicht nicht für deine Augen: Der Schalter muss auch die Stromversorgung des Lasers selbst trennen, was immer dieser Chip tut.
+Several switches, of a lid and a door, go one after the other on the same wire.	Mehrere Schalter, von Deckel und Tür, kommen hintereinander in dieselbe Leitung.
+Without a lid, whoever is in the room needs goggles made for 10,600 nm, which is what a CO₂ laser has.	Ohne Deckel braucht jeder im Raum eine Schutzbrille für 10.600 nm, die Wellenlänge eines CO₂-Lasers.
+Without a lid, whoever is in the room needs goggles made for the wavelength on its label.	Ohne Deckel braucht jeder im Raum eine Schutzbrille für die Wellenlänge, die auf dem Etikett steht.
+Does something say that it is cooled, a flow switch or the chiller?	Meldet etwas, dass er gekühlt wird, ein Durchflussschalter oder der Kühler?
+It has to: a tube without cooling cracks within a minute.	Das muss sein: Eine Röhre ohne Kühlung bekommt innerhalb einer Minute Risse.
+One with only a fan of its own has nothing like that.	Einer, der nur einen eigenen Lüfter hat, hat nichts dergleichen.
+Its middle	Seine Mitte
+Fastest it turns, in turns a minute	Höchste Drehzahl, in Umdrehungen pro Minute
+The needle	Die Nadel
+Does a motor turn it?	Dreht ein Motor sie?
+It is wired to where a printer has its extruder.	Er ist dort angeschlossen, wo ein Drucker seinen Extruder hat.
+Without one, parts have to lie as they are to be on the board.	Ohne einen müssen Teile so liegen, wie sie auf der Platine sein sollen.
+How far it turns in one turn of its motor, in degrees	Wie weit sie sich bei einer Umdrehung ihres Motors dreht, in Grad
+360 if it sits on the motor's own shaft.	360, wenn sie direkt auf der Motorwelle sitzt.
+Can this board switch its vacuum?	Kann diese Platine den Unterdruck schalten?
+No, it is always on	Nein, er ist immer an
+No pin of this board is left for it	Dafür ist kein Pin dieser Platine mehr frei
+A pump or a valve on {1}, through a transistor.	Eine Pumpe oder ein Ventil an {1}, über einen Transistor.
+A pump or a valve that is on while a part hangs on the needle.	Eine Pumpe oder ein Ventil, das an ist, solange ein Teil an der Nadel hängt.
+Without one the paste has to hold a part better than the needle does.	Ohne das muss die Paste ein Teil besser halten als die Nadel.
+Temperature sensor	Temperatursensor
+The part's name, from its manual or maker.	Der Name des Bauteils, aus der Anleitung oder vom Hersteller.
+A wrong one reads wrong temperatures.	Ein falscher misst falsche Temperaturen.
+Hottest {1} may get, in °C	Höchsttemperatur ({1}), in °C
+What its maker allows.	Was der Hersteller erlaubt.
+How it is kept at a temperature	Wie die Temperatur gehalten wird
+With PID numbers	Mit PID-Werten
+Only switched on and off	Nur ein- und ausgeschaltet
+The numbers are in its old firmware: M503 shows them after M301.	Die Werte stehen in der alten Firmware: M503 zeigt sie nach M301.
+Without them, choose on and off: the temperature then goes up and down by a few degrees.	Ohne sie „ein und aus“ wählen: Die Temperatur schwankt dann um ein paar Grad.
+The numbers are in its old firmware: M503 shows them after M304.	Die Werte stehen in der alten Firmware: M503 zeigt sie nach M304.
+Width of the nozzle, in mm	Durchmesser der Düse, in mm
+Filament from the extruder's wheels to the tip of the nozzle, in mm	Filament von den Rädern des Extruders bis zur Spitze der Düse, in mm
+The length of the tube and the hot end.	Die Länge von Schlauch und Hotend.
+It is pushed in and pulled out by that much.	So weit wird es hineingeschoben und herausgezogen.
+The filament	Das Filament
+What feels whether there is any	Was spürt, ob welches da ist
+A wheel it turns	Ein Rad, das es dreht
+With either, a print waits for another roll when the filament runs out.	Mit beidem wartet ein Druck auf eine neue Rolle, wenn das Filament ausgeht.
+A wheel also notices when it hangs on its roll or the nozzle is blocked.	Ein Rad merkt auch, wenn es an der Rolle hängt oder die Düse verstopft ist.
+With nothing, the print waits when the roll is empty by the count.	Ohne etwas wartet der Druck, wenn die Rolle rechnerisch leer ist.
+After how much filament without a turn of the wheel something is wrong, in mm	Nach wie viel Filament ohne Drehung des Rads etwas nicht stimmt, in mm
+Klipper's 7 does for most wheels.	Klippers 7 reicht für die meisten Räder.
+More if prints stop for no reason.	Mehr, wenn Drucke grundlos anhalten.
+Is it heated?	Ist es beheizt?
+The belt's heater	Die Heizung des Bands
+how far each motor moves it	wie weit jeder Motor es bewegt
+where its switches are	wo die Schalter sind
+how its heaters are best driven	wie die Heizungen am besten angesteuert werden
+how much filament goes in	wie viel Filament hineingeht
+how far that is from the nozzle	wie weit das von der Düse entfernt ist
+Choose…	Auswählen…
+What it has	Was er hat
+All settings, or a printer.cfg	Alle Einstellungen oder eine printer.cfg
+If this machine ran Klipper, paste its whole printer.cfg here, and behind it the files that it includes: what matters is taken out of them, macros too.	Lief diese Maschine mit Klipper, hier ihre ganze printer.cfg einfügen und dahinter die Dateien, die sie einbindet: Was wichtig ist, wird daraus übernommen, auch Makros.
+Your machine	Deine Maschine
+One of them works at a time, by what a file is for.	Eines davon arbeitet jeweils, je nachdem, wofür eine Datei ist.
+It has none of these, by its settings: files for it move, switch and heat what there is.	Laut Einstellungen hat sie nichts davon: Dateien für sie bewegen, schalten und heizen, was da ist.
+Choose more than one if they are on the same machine.	Mehrere auswählen, wenn sie an derselben Maschine sind.
+Still needed: {1}	Noch nötig: {1}
+Nobody has written these down for exactly this printer, or it depends on yours.	Für genau diesen Drucker hat das niemand aufgeschrieben, oder es hängt von deinem ab.
+A wrong value can damage it, so nothing is guessed.	Ein falscher Wert kann ihn beschädigen, darum wird nichts geraten.
+Look in its manual, ask its maker, or measure.	In der Anleitung nachsehen, den Hersteller fragen oder messen.
+It is set up with what you say here.	Er wird mit dem eingerichtet, was du hier angibst.
+That is all of it	Das ist alles
+Measured with the printer	Mit dem Drucker gemessen
+Next, the app has the printer make small moves and tells you what to measure: {1}.	Als Nächstes lässt die App den Drucker kleine Bewegungen machen und sagt, was zu messen ist: {1}.
+Say what you know already.	Angeben, was du schon weißt.
+What you leave empty is measured.	Was leer bleibt, wird gemessen.
+Said, and not measured	Angegeben, nicht gemessen
+I know some of it already	Einiges weiß ich schon
+{1} have no switch	{1} haben keinen Schalter
+This printer notices when it hits the end.	Dieser Drucker merkt, wenn er am Ende anstößt.
+That is not supported yet: fit a switch there.	Das wird noch nicht unterstützt: dort einen Schalter anbauen.
+That is not supported yet: fit a switch there, or say below that there is none, and push it to its end by hand each time.	Das wird noch nicht unterstützt: dort einen Schalter anbauen oder unten angeben, dass es keinen gibt, und ihn jedes Mal von Hand an sein Ende schieben.
+{1} has no switch	{1} hat keinen Schalter
+, or say below that there is none, and push it to its end by hand each time	, oder unten angeben, dass es keinen gibt, und ihn jedes Mal von Hand an sein Ende schieben
+What is known	Was bekannt ist
+Change what is different on yours.	Ändern, was bei deinem anders ist.
+its data wire	die Datenleitung
+What else it has	Was er sonst noch hat
+Wire each to this pin of the board, through a transistor or a driver as its own board had.	Jedes an diesen Pin der Platine anschließen, über einen Transistor oder einen Treiber, wie es die eigene Platine hatte.
+Lights in a chain and servos take the pin itself.	Lichterketten und Servos kommen direkt an den Pin.
+A DS18B20 has three wires: ground, 3.3 V and data, with a 4.7 kΩ resistor from data to 3.3 V.	Ein DS18B20 hat drei Leitungen: Masse, 3,3 V und Daten, mit einem 4,7-kΩ-Widerstand zwischen Daten und 3,3 V.
+Several of them go on the same three.	Mehrere davon kommen an dieselben drei.
+<1>Left out:</1> {1}.	<1>Weggelassen:</1> {1}.
+A DS18B20 has a serial_no like 28-0316a2794f1b, as Linux lists it under /sys/bus/w1/devices.	Ein DS18B20 hat eine serial_no wie 28-0316a2794f1b, so wie Linux sie unter /sys/bus/w1/devices auflistet.
+If it is the only one, any does as well.	Ist es der einzige, geht auch any.
+Some of its pins are on a board of the printer's own, and some are not.	Einige seiner Pins sind an einer Platine des Druckers und einige nicht.
+A sensor like that is not supported.	Ein solcher Sensor wird nicht unterstützt.
+Lights like these have to be on a mainboard that stays in the printer.	Solche Lichter müssen an einer Hauptplatine hängen, die im Drucker bleibt.
+This board has {1} pins for such things, {2} of which can take a thermistor, and one more for lights in a chain.	Diese Platine hat {1} Pins für so etwas, {2} davon können einen Thermistor aufnehmen, und einen weiteren für Lichterketten.
+It can tell two servos where to go.	Sie kann zwei Servos sagen, wohin sie sollen.
+A laser, a probe and a switch for the filament take some of them.	Ein Laser, eine Sonde und ein Filamentschalter belegen einige davon.
+They are your own.	Es sind deine eigenen.
+Those are not the settings of a machine: [printer] or its motors are missing.	Das sind nicht die Einstellungen einer Maschine: [printer] oder ihre Motoren fehlen.
+{1}: that has to be a number from {2} to {3}.	{1}: Das muss eine Zahl von {2} bis {3} sein.
+It needs a name.	Ein Name fehlt.
+Still missing: {1}; and {2} more.	Fehlt noch: {1}; und {2} weitere.
+Still missing: {1}.	Fehlt noch: {1}.
+A CO₂ tube has to have something that says that it is cooled, such as a flow switch: without water it cracks within a minute.	Eine CO₂-Röhre braucht etwas, das meldet, dass sie gekühlt wird, etwa einen Durchflussschalter: Ohne Wasser bekommt sie innerhalb einer Minute Risse.
+The least power has to be less than the most.	Die geringste Leistung muss kleiner sein als die höchste.
+The arms have to be longer than it is from the middle to their joints.	Die Arme müssen länger sein als der Weg von der Mitte zu ihren Gelenken.
+{1}'s place is not near either end like that.	Der Platz von {1} ist so an keinem der beiden Enden.
+{1}'s switch is not near either end like that.	Der Schalter von {1} ist so an keinem der beiden Enden.
+Those are {1} bytes of settings, and there is room for {2}.	Das sind {1} Byte an Einstellungen, und Platz ist für {2}.
+Leave out macros that no file calls.	Makros weglassen, die keine Datei aufruft.
+Up or down	Auf oder ab
+Forwards or back	Vor oder zurück
+Left tower	Linker Turm
+Right tower	Rechter Turm
+Back tower	Hinterer Turm
+up the frame	den Rahmen hinauf
+forward, taking away what is on it	vorwärts, sodass es wegbringt, was darauf liegt
+against the clock, seen from above	gegen den Uhrzeigersinn, von oben gesehen
+in, towards the nozzle	hinein, zur Düse
+{1}: switch	{1}: Schalter
+Probe	Sonde
+Lid	Deckel
+Cooling	Kühlung
+Filament switch	Filamentschalter
+Filament wheel	Filamentrad
+Press each switch by hand	Jeden Schalter von Hand drücken
+Move each motor	Jeden Motor bewegen
+Move X, Y and Z	X, Y und Z bewegen
+It goes to its switches by itself, slowly.	Er fährt langsam von selbst an seine Schalter.
+Keep a hand near the switch at the wall.	Eine Hand nahe am Schalter an der Wand halten.
+It can do so once every motor and every switch is right.	Das geht, sobald jeder Motor und jeder Schalter stimmt.
+Let it find its place	Seinen Platz finden lassen
+Push it to its place	An seinen Platz schieben
+Then it finds the rest.	Dann findet er den Rest.
+It can do so once every motor is right.	Das geht, sobald jeder Motor stimmt.
+It knows where it is, and its motors hold it there.	Er weiß, wo er ist, und seine Motoren halten ihn dort.
+Let go, to push it again	Loslassen, um ihn wieder zu schieben
+How high the nozzle is	Wie hoch die Düse ist
+How far it goes past the bed	Wie weit er über das Bett hinausfährt
+How its heaters behave	Wie sich seine Heizungen verhalten
+How filament moves	Wie sich Filament bewegt
+Check the sensor's wire	Das Kabel des Sensors prüfen
+Home again	Erneut Referenz fahren
+Check {1}	{1} prüfen
+One thing left to do.	Noch eine Sache zu tun.
+It works	Es funktioniert
+{1} things left to do.	Noch {1} Dinge zu tun.
+All of it has been tried.	Alles ist ausprobiert.
+Later	Später
+One thing	Eine Sache
+Feels something	Spürt etwas
+Feels nothing	Spürt nichts
+There is filament	Filament ist da
+It turns	Es dreht sich
+It has not turned yet	Es hat sich noch nicht gedreht
+Shut	Zu
+Open	Offen
+It is cooled	Er wird gekühlt
+Pressed	Gedrückt
+Not pressed	Nicht gedrückt
+Wrong way round	Falsch herum
+Open the lid, and shut it.	Den Deckel öffnen und schließen.
+Switch the cooling off for a moment, and on again.	Die Kühlung kurz ausschalten und wieder ein.
+If one of them says the opposite of what is so, wire its switch the other way: it has to be closed while all is well.	Sagt einer davon das Gegenteil von dem, was ist, seinen Schalter andersherum anschließen: Er muss geschlossen sein, solange alles in Ordnung ist.
+Push the nozzle with something of wood, away from the belt, while it is cold.	Die kalte Düse mit etwas aus Holz vom Band wegdrücken.
+Hold what the bed is made of under the probe, or push it.	Das Material des Betts unter die Sonde halten oder sie drücken.
+The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.	Der BLTouch lässt sich nicht von Hand ausprobieren: beobachten, ob sein Stift ausfährt, wenn er seinen Platz sucht.
+Push a piece of filament into its switch, and pull it out again.	Ein Stück Filament in den Schalter schieben und wieder herausziehen.
+Push some filament through its wheel by hand.	Etwas Filament von Hand durch das Rad schieben.
+Put filament in until the wheels hold it.	Filament hineinstecken, bis die Räder es halten.
+Push all three carriages up by hand, to about 5 cm under their switches.	Alle drei Schlitten von Hand hochschieben, bis etwa 5 cm unter ihre Schalter.
+Turn the screw by hand until the nozzle is at least 5 cm above the bed, and at least 5 cm from the top.	Die Schraube von Hand drehen, bis die Düse mindestens 5 cm über dem Bett und mindestens 5 cm von oben entfernt ist.
+Turn the screw by hand until the nozzle is a few centimetres above the bed.	Die Schraube von Hand drehen, bis die Düse ein paar Zentimeter über dem Bett ist.
+It moves a little first, to see which way.	Er bewegt sich erst ein wenig, um zu sehen, in welche Richtung.
+Push it 2 cm away if it stands right at one of its ends.	2 cm wegschieben, falls er direkt an einem seiner Enden steht.
+Push it to its middle by hand.	Von Hand in die Mitte schieben.
+It holds it.	Er hält es.
+Turn a little	Ein wenig drehen
+It is there.	Es ist da.
+It turns…	Er dreht sich…
+Did the filament move, by about 5 mm or more?	Hat sich das Filament bewegt, um etwa 5 mm oder mehr?
+Did the left carriage move, by about 5 mm or more?	Hat sich der linke Schlitten bewegt, um etwa 5 mm oder mehr?
+Did {1} move, by about 5 mm or more?	Hat es sich bewegt, um etwa 5 mm oder mehr: {1}?
+the left carriage	der linke Schlitten
+Less, or not at all	Weniger oder gar nicht
+Only a little	Nur ein wenig
+It does not move	Es bewegt sich nicht
+Towards its switch	Zu seinem Schalter hin
+Away from it	Von ihm weg
+In, towards the nozzle	Hinein, zur Düse
+Out	Heraus
+To the back, or the bed to the front	Nach hinten, oder das Bett nach vorne
+To the right	Nach rechts
+To the front, or the bed to the back	Nach vorne, oder das Bett nach hinten
+To the left	Nach links
+Forward	Vorwärts
+Up, or the bed down	Nach oben, oder das Bett nach unten
+Down, or the bed up	Nach unten, oder das Bett nach oben
+Which way did it go, the last time?	In welche Richtung ging es beim letzten Mal?
+Look where the switch is: it is about to go there.	Hinsehen, wo der Schalter ist: Dorthin fährt er gleich.
+About how far did it go, the last time?	Wie weit ging es beim letzten Mal ungefähr?
+Roughly, in mm	Ungefähr, in mm
+It goes to its switch, slowly.	Er fährt langsam zu seinem Schalter.
+Tap Stop if the nozzle touches the bed before that.	Auf Stopp tippen, wenn die Düse vorher das Bett berührt.
+Tap Stop if it goes the wrong way.	Auf Stopp tippen, wenn es in die falsche Richtung geht.
+Now it goes to its switch, slowly, and stops there.	Jetzt fährt er langsam zu seinem Schalter und hält dort an.
+From there the whole way back is free.	Von dort ist der ganze Rückweg frei.
+Go to its switch	Zum Schalter fahren
+It goes the other way	Er fährt in die andere Richtung
+Mark the filament about 12 cm above where it goes in, and measure how far that is.	Das Filament etwa 12 cm über der Stelle markieren, wo es hineingeht, und messen, wie weit das ist.
+It goes in by about {1} mm.	Es geht etwa {1} mm hinein.
+Measure from something that stays where it is to the left carriage, as exactly as you can.	Von etwas, das an seinem Platz bleibt, zum linken Schlitten messen, so genau wie möglich.
+It goes about {1} mm away from its switch.	Er fährt etwa {1} mm von seinem Schalter weg.
+It goes about {1} mm up, or the bed down.	Er fährt etwa {1} mm nach oben, oder das Bett nach unten.
+It goes about {1} mm {2}.	Er fährt etwa {1} mm: {2}.
+It goes about {1} mm back.	Er fährt etwa {1} mm zurück.
+Measure from something that stays where it is to the head, or the bed if that moves, as exactly as you can.	Von etwas, das an seinem Platz bleibt, zum Kopf messen oder zum Bett, wenn sich das bewegt, so genau wie möglich.
+Measure from something that stays where it is to what moves, as exactly as you can.	Von etwas, das an seinem Platz bleibt, zu dem messen, was sich bewegt, so genau wie möglich.
+the head, or the bed if that moves	der Kopf, oder das Bett, wenn sich das bewegt
+away from its switch	von seinem Schalter weg
+How far it is now, in mm	Wie weit es jetzt ist, in mm
+Move it	Bewegen
+It moves…	Es bewegt sich…
+Measure to the mark again.	Noch einmal zur Markierung messen.
+Measure from the same place again.	Noch einmal von derselben Stelle messen.
+to the mark	zur Markierung
+from the same place	von derselben Stelle
+That is it	Das war’s
+It goes {1} mm in one turn, which is what {2} makes.	Es sind {1} mm pro Umdrehung, und das ergibt {2}.
+That is close to {1} mm, which is what {2} makes.	Das liegt nahe bei {1} mm, und das ergibt {2}.
+Is that what it has?	Hat er das?
+It goes {1} mm in one turn.	Es sind {1} mm pro Umdrehung.
+, which is what {1} makes	, und das ergibt {1}
+Yes, {1} mm	Ja, {1} mm
+No, {1} mm	Nein, {1} mm
+Measure again	Neu messen
+Once the left one is measured	Sobald der linke gemessen ist
+Once X is measured	Sobald X gemessen ist
+Nobody knows how far it goes	Niemand weiß, wie weit es geht
+10 mm	10 mm
+How far it moved, mm	Wie weit es sich bewegt hat, mm
+How far did it move?	Wie weit hat es sich bewegt?
+Did it go {1} {2}?	Ging es {1} {2}?
+Measured	Gemessen
+Should go {1} {2}	Sollte sich bewegen: {1} {2}
+The other way	In die andere Richtung
+Another distance	Eine andere Strecke
+If it goes another distance, its settings say something else than what is there.	Fährt er eine andere Strecke, sagen seine Einstellungen etwas anderes, als was da ist.
+If not, one of the motors that it goes by turns the wrong way round, or goes another distance.	Falls nicht, dreht einer der Motoren, auf die er sich stützt, falsch herum oder bewegt sich eine andere Strecke.
+Change that motor's dir_pin or rotation_distance in its settings.	Bei diesem Motor dir_pin oder rotation_distance in den Einstellungen ändern.
+Have a ruler at hand.	Ein Lineal bereithalten.
+Each that has a switch goes there first, slowly, and is measured on its way back: the whole axis is free then.	Jede Achse mit Schalter fährt zuerst langsam dorthin und wird auf dem Rückweg gemessen: Dann ist die ganze Achse frei.
+Take the filament out.	Das Filament herausnehmen.
+Push the head to about half way up by hand first.	Den Kopf zuerst von Hand etwa auf halbe Höhe schieben.
+Push the head to about half way up by hand first, and take the filament out.	Den Kopf zuerst von Hand etwa auf halbe Höhe schieben und das Filament herausnehmen.
+Push the head to the middle of the frame by hand first.	Den Kopf zuerst von Hand in die Mitte des Rahmens schieben.
+Push the head to the middle of the frame by hand first, and take the filament out.	Den Kopf zuerst von Hand in die Mitte des Rahmens schieben und das Filament herausnehmen.
+Push the head to the middle by hand first.	Den Kopf zuerst von Hand in die Mitte schieben.
+Push the head to the middle by hand first, and take the filament out.	Den Kopf zuerst von Hand in die Mitte schieben und das Filament herausnehmen.
+Push the head to about half way up	Den Kopf etwa auf halbe Höhe schieben
+Push the head to the middle of the frame	Den Kopf in die Mitte des Rahmens schieben
+Push the head to the middle	Den Kopf in die Mitte schieben
+, and take the filament out	, und das Filament herausnehmen
+Lay a sheet of paper on the belt, and bring the nozzle down until the paper just drags.	Ein Blatt Papier auf das Band legen und die Düse absenken, bis das Papier gerade eben schleift.
+It thinks that it is {1} mm away.	Er glaubt, dass sie {1} mm entfernt ist.
+It may be wrong by a lot: look, and go down in small steps	Das kann weit danebenliegen: hinsehen und in kleinen Schritten absenken
+It thinks that it is {1} mm away	Er glaubt, dass sie {1} mm entfernt ist
+It thinks that it is {1} mm up.	Er glaubt, dass sie {1} mm hoch ist.
+It thinks that it is {1} mm up	Er glaubt, dass sie {1} mm hoch ist
+Lay a sheet of paper on the bed, and bring the nozzle down until the paper just drags.	Ein Blatt Papier auf das Bett legen und die Düse absenken, bis das Papier gerade eben schleift.
+Nozzle over the belt	Düse über dem Band
+Set it with a sheet of paper, with the nozzle clean	Mit einem Blatt Papier einstellen, bei sauberer Düse
+First let it find its place	Zuerst seinen Platz finden lassen
+Nozzle over the bed	Düse über dem Bett
+Measured.	Gemessen.
+It rests where you pushed it.	Er steht, wo du ihn hingeschoben hast.
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, left to right.	Von der Spitze der Düse bis zum Rand des Betts messen (<1>{1}</1>), von links nach rechts.
+The nozzle is beside the bed	Die Düse ist neben dem Bett
+It is over the bed	Sie ist über dem Bett
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, front to back.	Von der Spitze der Düse bis zum Rand des Betts messen (<1>{1}</1>), von vorne nach hinten.
+It rests next to its switches.	Er steht neben seinen Schaltern.
+, left to right	, von links nach rechts
+, front to back	, von vorne nach hinten
+How far apart they are, in mm	Wie weit sie auseinander sind, in mm
+Found out.	Herausgefunden.
+The {1} is at <1>{2} °C</1>.	{1}: jetzt <1>{2} °C</1>.
+It is heated and left to cool a few times.	Es wird ein paar Mal geheizt und abkühlen gelassen.
+That takes ten minutes or more.	Das dauert zehn Minuten oder länger.
+Stay near it.	In der Nähe bleiben.
+That takes about five minutes.	Das dauert etwa fünf Minuten.
+ten minutes or more	zehn Minuten oder länger
+about five minutes	etwa fünf Minuten
+The printer heats the {1} a few times and finds out how to keep it at a temperature.	Der Drucker heizt ein paar Mal ({1}) und findet heraus, wie die Temperatur zu halten ist.
+Nothing may touch it.	Nichts darf es berühren.
+Find out	Herausfinden
+Leave it: only on and off	So lassen: nur ein und aus
+Only switched on and off, it goes up and down by a few degrees.	Nur ein- und ausgeschaltet schwankt es um ein paar Grad.
+At how many °C do you mostly {1}?	Bei wie viel °C meistens ({1})?
+The nozzle has to be hot for this.	Dafür muss die Düse heiß sein.
+Have filament at hand.	Filament bereithalten.
+Heat the nozzle	Düse heizen
+At how many °C is it printed?	Bei wie viel °C wird es gedruckt?
+The spool says so	Es steht auf der Spule
+The nozzle warms up again, as the printer was changed.	Die Düse heizt wieder auf, weil der Drucker geändert wurde.
+Do not touch it.	Nicht berühren.
+The nozzle is at <1>{1} °C</1> and goes to {2} °C.	Die Düse hat <1>{1} °C</1> und geht auf {2} °C.
+Stop, and let it cool	Stoppen und abkühlen lassen
+The nozzle is hot.	Die Düse ist heiß.
+Pull the filament back until the wheels only just hold its end.	Das Filament zurückziehen, bis die Räder sein Ende gerade noch halten.
+Then it goes in slowly, until you see it come out of the nozzle.	Dann geht es langsam hinein, bis du es aus der Düse kommen siehst.
+Push it in	Hineinschieben
+It has gone in <1>{1} mm</1>.	Es ist <1>{1} mm</1> hineingegangen.
+Tap as soon as it comes out of the nozzle.	Tippen, sobald es aus der Düse kommt.
+It comes out	Es kommt heraus
+It should have come out long ago.	Es hätte längst herauskommen müssen.
+Is the wheel turning, and is the way free?	Dreht sich das Rad, und ist der Weg frei?
+It stopped before it found its switch.	Er hielt an, bevor er seinen Schalter fand.
+Did it go the right way, and is the switch's plug where it belongs?	Ging es in die richtige Richtung, und sitzt der Stecker des Schalters, wo er hingehört?
+Switch it off, and check that motor's wire and its driver	Ausschalten und das Kabel dieses Motors und seinen Treiber prüfen
+Say about how many millimetres it went	Angeben, wie viele Millimeter es ungefähr waren
+Say how many millimetres it is now	Angeben, wie viele Millimeter es jetzt sind
+It hardly moved.	Es hat sich kaum bewegt.
+Try it again	Noch einmal versuchen
+That does not go with what you saw before, about {1} mm.	Das passt nicht zu dem, was du vorher gesehen hast, etwa {1} mm.
+Measure again, from the same place	Noch einmal messen, von derselben Stelle
+a screw with 8 mm a turn	eine Spindel mit 8 mm pro Umdrehung
+a screw with 4 mm a turn	eine Spindel mit 4 mm pro Umdrehung
+a screw with 2 mm a turn	eine Spindel mit 2 mm pro Umdrehung
+an M8 rod	eine M8-Gewindestange
+an M5 rod	eine M5-Gewindestange
+a belt with 2 mm between its teeth and a wheel with {1}	ein Riemen mit 2 mm Zahnabstand und ein Rad mit {1}
+Search {1} printers	{1} Drucker durchsuchen
+Search printers	Drucker suchen
+Saved.	Gespeichert.
+Check its motors and switches if you changed them	Seine Motoren und Schalter prüfen, falls du sie geändert hast
+X is right and {1} is not, so the plugs of those two motors are the wrong way round.	X stimmt und {1} nicht, also sind die Stecker dieser beiden Motoren vertauscht.
+Switch it off, swap them, and move both again	Ausschalten, tauschen und beide noch einmal bewegen
+How many millimetres are they apart?	Wie viele Millimeter sind sie auseinander?
+Let it find its place first	Zuerst seinen Platz finden lassen
+That has to be from 40 to {1} °C: it goes a little past it, and may get to {2}	Das muss von 40 bis {1} °C sein: Es geht etwas darüber hinaus und darf bis {2}
+That has to be from 170 to {1} °C	Das muss von 170 bis {1} °C sein
+That was too short.	Das war zu kurz.
+Pull it back and try again	Zurückziehen und noch einmal versuchen
+How many millimetres did it move?	Wie viele Millimeter hat es sich bewegt?
+The file is damaged, or is no assembly	Die Datei ist beschädigt oder keine Baugruppe
+has to be {1} numbers	müssen {1} Zahlen sein
+has to be a whole number from 1	muss eine ganze Zahl ab 1 sein
+The material “{1}”	Das Material „{1}“
+needs to say what the stock is, and how thick in mm	muss sagen, was das Rohmaterial ist und wie dick, in mm
+needs to say what the sheet is, and how thick in mm	muss sagen, was die Platte ist und wie dick, in mm
+{1}, {2} mm	{1}, {2} mm
+{1}: size	{1}: size
+asks for something that keeps its shape at {1} °C and lasts outside, and no filament that is known does	verlangt etwas, das bei {1} °C formstabil bleibt und draußen hält, und kein bekanntes Filament tut das
+asks for something that keeps its shape at {1} °C, and no filament that is known does	verlangt etwas, das bei {1} °C formstabil bleibt, und kein bekanntes Filament tut das
+and lasts outside	und draußen hält
+says something that cannot be of how near a colour has to be	sagt etwas Unmögliches darüber, wie nahe eine Farbe sein muss
+keeps its shape at {1} °C	bei {1} °C formstabil bleibt
+has a colour that is none: {1}	hat eine Farbe, die keine ist: {1}
+has a {1} that is not from {2} to {3}	hat dies, was nicht von {2} bis {3} ist: {1}
+assembly.json cannot be read: {1}	assembly.json ist nicht lesbar: {1}
+assembly.json does not say which version of the format it is in	assembly.json sagt nicht, in welcher Version des Formats sie ist
+It is in version {1} of the format, which this app does not know	Sie ist in Version {1} des Formats, die diese App nicht kennt
+needs {1}, which is not in the file	braucht {1}, das nicht in der Datei ist
+has a file of a kind that is not known: {1}	hat eine Datei unbekannter Art: {1}
+The part “{1}”	Das Teil „{1}“
+has too long a name: 40 letters at most, and `name` for more	hat einen zu langen Namen: höchstens 40 Buchstaben, und `name` für mehr
+does not say what it is made of	sagt nicht, woraus es ist
+{1}: what to do with {2}	{1}: was mit {2} zu tun ist
+{1}: count	{1}: count
+{1}: turn	{1}: turn
+There are no parts in it	Es sind keine Teile darin
+“{1}”: count	„{1}“: count
+Step {1}{2}: view	Schritt {1}{2}: view
+Step {1}{2}	Schritt {1}{2}
+adds “{1}”, which is not in the list	fügt „{1}“ hinzu, das nicht in der Liste ist
+{1}: at	{1}: at
+{1}: from	{1}: from
+is used {1} times, and there is one	wird {1} Mal verwendet, und es gibt eines
+is used {1} times, and there are {2}	wird {1} Mal verwendet, und es gibt {2}
+It has no surfaces in it	Es sind keine Flächen darin
+There is no model in it	Es ist kein Modell darin
+There is no assembly in this file	Es ist keine Baugruppe in dieser Datei
+needs “{1}”, which is not in {2}.	braucht „{1}“, das nicht in {2} ist.
+In it: {1}	Darin: {1}
+In it: nothing with a name	Darin: nichts mit einem Namen
+nothing with a name	nichts mit einem Namen
+There is no printer here	Hier gibt es keinen Drucker
+On {1} now.	Jetzt auf {1}.
+{1} may ask for it	{1} fragt vielleicht danach
+On {1} now	Jetzt auf {1}
+No printer here gets hot enough for it	Kein Drucker hier wird heiß genug dafür
+On no printer: one of them will ask you for it	Auf keinem Drucker: Einer von ihnen wird dich danach fragen
+On no printer: {1} will ask you for it	Auf keinem Drucker: {1} wird dich danach fragen
+On no printer: these parts wait until somebody puts it on	Auf keinem Drucker: Diese Teile warten, bis es jemand einlegt
+one of them	Einer von ihnen
+Another filament for this	Ein anderes Filament dafür
+{1}, any colour	{1}, beliebige Farbe
+It {1}	Es {1}
+For {1}	Für {1}
+{1}, any colour{2}	{1}, beliebige Farbe{2}
+What cuts it	Womit es geschnitten wird
+{1} knows how to mill it	{1} weiß, wie es gefräst wird
+{1} knows how to cut it	{1} weiß, wie es geschnitten wird
+You are asked which tools {1} has for it, and how fast they go	Du wirst gefragt, welche Werkzeuge {1} dafür hat und wie schnell sie laufen
+You are asked how strong and how fast {1} cuts it	Du wirst gefragt, wie stark und wie schnell {1} es schneidet
+There is no mill here, so these parts are left out	Hier gibt es keine Fräse, also bleiben diese Teile weg
+There is no laser cutter here, so these parts are left out	Hier gibt es keinen Laserschneider, also bleiben diese Teile weg
+Each one is whole before the next is begun	Jedes ist fertig, bevor das nächste begonnen wird
+By {1}	Mit {1}
+Look at the instructions	Die Anleitung ansehen
+Printed	Gedruckt
+Ask for filament that is not on	Nach Filament fragen, das nicht eingelegt ist
+Printers that can use it ask you to put it on	Drucker, die es verwenden können, bitten dich, es einzulegen
+Several parts on a bed	Mehrere Teile auf einem Bett
+Fewer beds to clear.	Weniger Betten abzuräumen.
+If one goes wrong, all that is on it is made again	Geht eines schief, wird alles darauf neu gemacht
+Each part is a print of its own, so that all printers work at once	Jedes Teil ist ein eigener Druck, sodass alle Drucker gleichzeitig arbeiten
+Only printers that have it on make these parts	Nur Drucker, die es eingelegt haben, machen diese Teile
+Cut and milled	Geschnitten und gefräst
+Cut from sheets	Aus Platten geschnitten
+Not made here	Nicht hier gemacht
+To build it: {1}	Zum Bauen: {1}
+No machine here can make this	Keine Maschine hier kann das machen
+Slicing, and sending it to the machines	Slicen und an die Maschinen schicken
+No machine here can make any of it	Keine Maschine hier kann irgendetwas davon machen
+Press Make again to make the rest.	Noch einmal auf Machen drücken, um den Rest zu machen.
+Putting it in the queue	Kommt in die Warteschlange
+{1} is in the queue	{1} ist in der Warteschlange
+{1} is in the queue.	{1} ist in der Warteschlange.
+There was no room to keep its instructions here: keep the file	Hier war kein Platz für die Anleitung: die Datei behalten
+{1}: it is too large for every machine here.	{1}: Es ist zu groß für jede Maschine hier.
+{1}: it is left out.	{1}: Es bleibt weg.
+{1}: no machine here can make it.	{1}: Keine Maschine hier kann es machen.
+it is too large for every machine here	Es ist zu groß für jede Maschine hier
+it is left out	Es bleibt weg
+no machine here can make it	Keine Maschine hier kann es machen
+the printer $1	der Drucker $1
+Its instructions are not here	Die Anleitung dazu ist nicht hier
+Opening the instructions…	Anleitung wird geöffnet…
+No device that has them can be reached	Kein Gerät, das sie hat, ist erreichbar
+The SD card cannot be read	Die SD-Karte ist nicht lesbar
+not made here	nicht hier gemacht
+{1} of {2} made, {3} on the way	{1} von {2} gemacht, {3} unterwegs
+, {1} on the way	, {1} unterwegs
+no. {1}{2} of {3}	Nr. {1}{2} von {3}
+Find out how the head shakes	Herausfinden, wie der Kopf schwingt
+Find out how uneven the motors of X and Y are	Herausfinden, wie ungleichmäßig die Motoren von X und Y laufen
+It would have gone further than the printer can.	Es wäre weiter gegangen, als der Drucker kann.
+The printer has to find its place first: press Home.	Der Drucker muss zuerst seinen Platz finden: auf Referenzfahrt drücken.
+The nozzle is too cold for that.	Die Düse ist dafür zu kalt.
+That is hotter than the printer may get.	Das ist heißer, als der Drucker werden darf.
+The printer cannot do that now.	Das kann der Drucker gerade nicht.
+The printer cannot read that.	Das kann der Drucker nicht lesen.
+Something in it is wrong.	Etwas darin ist falsch.
+The accelerometer says nothing that anything can be made of.	Der Beschleunigungssensor sagt nichts Brauchbares.
+Look at its plug.	Den Stecker ansehen.
+Run	Ausführen
+Less	Weniger
+That did not work.	Das hat nicht geklappt.
+A line of G-code	Eine Zeile G-Code
+The head is shaken at {1} Hz along {2}.	Der Kopf wird mit {1} Hz entlang {2} gerüttelt.
+That takes some minutes for each axis, and is loud.	Das dauert einige Minuten pro Achse und ist laut.
+Send	Senden
+It finds out how the head shakes.	Er findet heraus, wie der Kopf schwingt.
+Working on it.	Wird bearbeitet.
+It is printing.	Er druckt.
+What you run comes in between two lines of that.	Was du ausführst, kommt zwischen zwei Zeilen davon.
+The print waits, and goes on from where it was.	Der Druck wartet und macht dort weiter, wo er war.
+It stays as you leave it: what you heat stays hot, until nobody has used it for a while.	Es bleibt so, wie du es verlässt: Was du heizt, bleibt heiß, bis es eine Weile niemand benutzt hat.
+The head is shaken at {1} Hz along {2}	Der Kopf wird mit {1} Hz entlang {2} gerüttelt
+It finds out how the head shakes	Er findet heraus, wie der Kopf schwingt
+The printer is busy with something else.	Der Drucker ist mit etwas anderem beschäftigt.
+The drawings cannot be made in this browser	In diesem Browser lassen sich die Zeichnungen nicht erstellen
+Instructions for {1}	Anleitung für {1}
+Next	Weiter
+Made here	Hier gemacht
+You need	Du brauchst
+From the shop	Aus dem Laden
+Not all of it is made yet.	Es ist noch nicht alles gemacht.
+Step {1}{2}: {3}	Schritt {1}{2}: {3}
+Tap it to put it together.	Antippen, um es zusammenzusetzen.
+Drag to turn it.	Ziehen, um es zu drehen.
+This browser cannot draw it.	Dieser Browser kann es nicht zeichnen.
+Normal	Normal
+Strong	Stark
+Solid	Massiv
+Some of the slicer is missing	Etwas vom Slicer fehlt
+The slicer does not know this printer.	Der Slicer kennt diesen Drucker nicht.
+Where	Wo
+All of it	Alles
+Parts	Teile
+Brush	Pinsel
+Tap a part to give it this one	Ein Teil antippen, um ihm dieses zu geben
+How wide the brush is	Wie breit der Pinsel ist
+Clear	Leeren
+Stopped.	Angehalten.
+A belt's layers lie at a slant	Die Schichten eines Bands liegen schräg
+This slicer has no such setting	Dieser Slicer hat keine solche Einstellung
+Your printer or Cura cannot have it like that	So kann es der Drucker oder Cura nicht
+Cura has it for all of a print or not at all	Cura kann das nur für den ganzen Druck oder gar nicht
+Too thick for your nozzle	Zu dick für deine Düse
+Thinner than your printer can	Dünner, als dein Drucker kann
+{1}, in {2}	{1}, in {2}
+From the files: {1} setting used, {2} left out	Aus den Dateien: {1} Einstellung übernommen, {2} weggelassen
+From the files: {1} setting used	Aus den Dateien: {1} Einstellung übernommen
+From the files: {1} settings used, {2} left out	Aus den Dateien: {1} Einstellungen übernommen, {2} weggelassen
+From the files: {1} settings used	Aus den Dateien: {1} Einstellungen übernommen
+From the files: no setting used, {1} left out	Aus den Dateien: keine Einstellung übernommen, {1} weggelassen
+From the files: no setting used	Aus den Dateien: keine Einstellung übernommen
+From the files: no settings used, {1} left out	Aus den Dateien: keine Einstellungen übernommen, {1} weggelassen
+From the files: no settings used	Aus den Dateien: keine Einstellungen übernommen
+From the file: {1} setting used, {2} left out	Aus der Datei: {1} Einstellung übernommen, {2} weggelassen
+From the file: {1} setting used	Aus der Datei: {1} Einstellung übernommen
+From the file: {1} settings used, {2} left out	Aus der Datei: {1} Einstellungen übernommen, {2} weggelassen
+From the file: {1} settings used	Aus der Datei: {1} Einstellungen übernommen
+From the file: no setting used, {1} left out	Aus der Datei: keine Einstellung übernommen, {1} weggelassen
+From the file: no setting used	Aus der Datei: keine Einstellung übernommen
+From the file: no settings used, {1} left out	Aus der Datei: keine Einstellungen übernommen, {1} weggelassen
+From the file: no settings used	Aus der Datei: keine Einstellungen übernommen
+, {1} left out	, {1} weggelassen
+All: {1}	Alle: {1}
+{1}, yours {2}	{1}, deiner {2}
+About the part	Zum Teil
+What counts for everything on the bed is off.	Was für alles auf dem Bett gilt, ist aus.
+About the printer and filament	Zu Drucker und Filament
+Made for “{1}”, so they may not suit yours.	Für „{1}“ gemacht, passt also vielleicht nicht zu deinem.
+They count for whichever printer takes it: {1} or {2}.	Sie gelten für den Drucker, der es übernimmt: {1} oder {2}.
+Made for another printer, so they may not suit yours.	Für einen anderen Drucker gemacht, passt also vielleicht nicht zu deinem.
+Cannot be used here	Hier nicht verwendbar
+Start, end and other G-code	Start-, End- und anderer G-Code
+These are commands for that printer.	Das sind Befehle für jenen Drucker.
+They can move the head anywhere and get around your printer's limits.	Sie können den Kopf überallhin bewegen und die Grenzen deines Druckers umgehen.
+To print with them, add G-code from the other program.	Um damit zu drucken, G-Code aus dem anderen Programm hinzufügen.
+It is too large to be painted.	Es ist zu groß zum Bemalen.
+It has {1} colours: the nearest of {2} are used	Es hat {1} Farben: Die ähnlichsten von {2} werden verwendet
+{1} and {2} more	{1} und {2} weitere
+Eight filaments are the most	Höchstens acht Filamente
+Only models can be put here: STL, OBJ or 3MF	Hier gehen nur Modelle: STL, OBJ oder 3MF
+Not while it is slicing	Nicht während des Slicens
+The slicer could not be fetched.	Der Slicer konnte nicht geholt werden.
+It has no surfaces in it.	Es sind keine Flächen darin.
+{1} is too much for this browser's memory.	{1} ist zu viel für den Speicher dieses Browsers.
+{1} could not be opened.	{1} ließ sich nicht öffnen.
+Painted supports	Gemalte Stützen
+Where it is painted	Wo es bemalt ist
+Painted seams	Gemalte Nähte
+Layers of different height	Schichten verschiedener Höhe
+Pause {1} mm up	Pause bei {1} mm Höhe
+It waits for you	Er wartet auf dich
+and {1} more	und {1} weitere
+{1} is too big for any printer here.	{1} ist zu groß für jeden Drucker hier.
+Turn it, or make it smaller under Size.	Drehen oder unter Größe kleiner machen.
+{1} is too big for {2}.	{1} ist zu groß für {2}.
+any printer here	jeden Drucker hier
+{1} is over the edge of the bed.	{1} ragt über den Rand des Betts.
+Move it further in.	Weiter nach innen schieben.
+{1} with its brim or raft would be over the edge of the bed.	{1} würde mit Brim oder Raft über den Rand des Betts ragen.
+with its brim or raft would be	würde mit Brim oder Raft
+Between two filaments the printer cleans its nozzle on a small tower, and beside this there is no room for it.	Zwischen zwei Filamenten reinigt der Drucker seine Düse an einem kleinen Turm, und daneben ist dafür kein Platz.
+Make it smaller, or print it in one colour.	Kleiner machen oder in einer Farbe drucken.
+Moved a little: a tower that cleans the nozzle goes beside it	Etwas verschoben: Daneben kommt ein Turm, der die Düse reinigt
+has no room for so many filaments	hat keinen Platz für so viele Filamente
+has room for {1} filaments	hat Platz für {1} Filamente
+does not get hot enough for {1}	wird nicht heiß genug für {1}
+does no layers this thin	kann keine so dünnen Schichten
+does no layers this thick	kann keine so dicken Schichten
+The slicer ran out of memory.	Dem Slicer ging der Speicher aus.
+Try fewer or simpler models.	Weniger oder einfachere Modelle versuchen.
+Layer {1}{2} of {3}, {4} mm	Schicht {1}{2} von {3}, {4} mm
+Pause after layer {1}	Pause nach Schicht {1}
+Add a pause	Pause hinzufügen
+Bed {1}{2}, after layer {3}, {4} mm up, {5} in	Bett {1}{2}, nach Schicht {3}, {4} mm hoch, {5} nach Beginn
+after layer {1}, {2} mm up, {3} in	nach Schicht {1}, {2} mm hoch, {3} nach Beginn
+Bed {1}{2},	Bett {1}{2},
+What to do then: put in a magnet	Was dann zu tun ist: einen Magneten einlegen
+What to do {1}	Was zu tun ist {1}
+Pause {1}	Pause {1}
+Do not pause there	Dort keine Pause
+If nobody comes within 10 minutes, the nozzle goes off, and the bed of {1} with it.	Kommt innerhalb von 10 Minuten niemand, geht die Düse aus und das Bett auch ({1}).
+A part can come loose from a cold bed.	Von einem kalten Bett kann sich ein Teil lösen.
+To keep it warm, set “Bed while a print waits” in the printer's menu.	Damit es warm bleibt, im Menü des Druckers „Bett, während ein Druck wartet“ einstellen.
+If nobody comes within 10 minutes, the nozzle goes off, and the bed with it.	Kommt innerhalb von 10 Minuten niemand, geht die Düse aus und das Bett auch.
+A pause above the last layer is left out.	Eine Pause über der letzten Schicht wird weggelassen.
+Slide on the left to another layer.	Links zu einer anderen Schicht schieben.
+Bed {1}{2} of {3}	Bett {1}{2} von {3}
+{1} models on {2} beds	{1} Modelle auf {2} Betten
+on {1} beds	auf {1} Betten
+Colours	Farben
+Several	Mehrere
+Layers	Schichten
+Finest, and slowest	Am feinsten und am langsamsten
+Strength	Festigkeit
+{1}% infill	{1} % Füllung
+Supports	Stützen
+None	Keine
+Where it hangs	Wo es überhängt
+Only where painted	Nur wo gemalt
+The striped sides would be printed on air.	Die gestreiften Seiten würden in die Luft gedruckt.
+Turn it, or add supports.	Drehen oder Stützen hinzufügen.
+First free	Der erste freie
+More settings, {1} changed	Weitere Einstellungen, {1} geändert
+More settings	Weitere Einstellungen
+Tidy up	Aufräumen
+Side by side	Nebeneinander
+The printer stops for each change, and asks for the next	Der Drucker hält bei jedem Wechsel an und fragt nach dem nächsten
+{1} · {2} layer	{1} · {2} Schicht
+{1} · {2} layers	{1} · {2} Schichten
+{1} g of {2}	{1} g von {2}
+On {1} or {2}, whichever is free first	Auf {1} oder {2}, je nachdem, welcher zuerst frei ist
+On {1}	Auf {1}
+You change the filament once: it stops and asks	Du wechselst das Filament einmal: Er hält an und fragt
+You change the filament {1} times: it stops and asks	Du wechselst das Filament {1} Mal: Er hält an und fragt
+Not on {1}: it {2}	Nicht auf {1}: er {2}
+{1} lies on another side than in its file, so the layers and pauses that it has there are left out.	{1} liegt auf einer anderen Seite als in der Datei, also bleiben die Schichten und Pausen von dort weg.
+Getting the slicer	Slicer wird geholt
+It comes from your printer.	Er kommt vom Drucker.
+Your browser keeps it, so next time it is quicker.	Der Browser behält ihn, also geht es nächstes Mal schneller.
+No slicer	Kein Slicer
+Slicing	Slict
+Sending it to the printer	Wird an den Drucker geschickt
+Opening it	Wird geöffnet
+Do these belong together?	Gehören diese zusammen?
+In their files they fit into each other.	In ihren Dateien passen sie ineinander.
+Add a model	Modell hinzufügen
+Slice	Slicen
+Bed {1}{2}	Bett {1}{2}
+None of the printers here says what it is, so there is nothing to slice for.	Keiner der Drucker hier sagt, was er ist, also gibt es nichts, wofür geslict werden kann.
+G-code from a slicer still works.	G-Code aus einem Slicer geht trotzdem.
+Slicing for {1}	Slicen für {1}
+Everything that is sliced for it starts from here: Cura's own settings for any printer with a {1} mm nozzle, and your changes.	Alles, was für ihn geslict wird, geht hiervon aus: Curas eigene Einstellungen für irgendeinen Drucker mit einer Düse von {1} mm und deine Änderungen.
+Everything that is sliced for it starts from here: Cura's own settings for the {1} with a {2} mm nozzle, and your changes.	Alles, was für ihn geslict wird, geht hiervon aus: Curas eigene Einstellungen für den {1} mit einer Düse von {2} mm und deine Änderungen.
+Your changes	Deine Änderungen
+Change a setting	Einstellung ändern
+What is in the queue already stays as it was sliced	Was schon in der Warteschlange ist, bleibt, wie es geslict wurde
+Fetching the slicer…	Slicer wird geholt…
+It is too much for this browser's memory.	Es ist zu viel für den Speicher dieses Browsers.
+It is not said what printer this is	Es steht nicht da, welcher Drucker das ist
+Try fewer parts, or simpler ones.	Weniger oder einfachere Teile versuchen.
+Cura has nothing like it	Cura hat nichts dergleichen
+First layer	Erste Schicht
+Vase: one wall that winds up	Vase: eine Wand, die sich hochwindet
+Walls	Wände
+Layers on top	Schichten oben
+Infill	Füllung
+Infill pattern	Füllmuster
+Infill pattern: {1}	Füllmuster: {1}
+Infill direction	Richtung der Füllung
+Infill in every few layers only	Füllung nur alle paar Schichten
+Layers at the bottom	Schichten unten
+Support shape	Form der Stützen
+Where supports stand	Wo Stützen stehen
+Supports from	Stützen ab
+Gap above supports	Abstand über Stützen
+Roof on supports	Dach auf Stützen
+Holding on to the bed	Haftung am Bett
+Seam	Naht
+Ironing	Bügeln
+Fuzzy skin	Raue Außenhaut
+Order of walls	Reihenfolge der Wände
+Pattern on top	Muster oben
+One thing after the other	Eins nach dem anderen
+Everything on the bed is printed together here	Hier wird alles auf dem Bett gemeinsam gedruckt
+Nozzle, first layer	Düse, erste Schicht
+Fan, at most	Lüfter, höchstens
+Fan from layer	Lüfter ab Schicht
+Flow	Fluss
+Retraction	Rückzug
+Retraction speed	Rückzugsgeschwindigkeit
+Bed, first layer	Bett, erste Schicht
+Speed of outer walls	Geschwindigkeit der Außenwände
+Speed of inner walls	Geschwindigkeit der Innenwände
+Speed of infill	Geschwindigkeit der Füllung
+Speed of the top	Geschwindigkeit oben
+Speed of supports	Geschwindigkeit der Stützen
+Speed of the first layer	Geschwindigkeit der ersten Schicht
+Speed of travel	Geschwindigkeit bei Leerfahrten
+Acceleration	Beschleunigung
+Acceleration of outer walls	Beschleunigung der Außenwände
+Acceleration of inner walls	Beschleunigung der Innenwände
+Acceleration of travel	Beschleunigung bei Leerfahrten
+Width of lines	Linienbreite
+Lift when it travels	Anheben bei Leerfahrten
+Outside wider by	Außen breiter um
+Holes wider by	Löcher breiter um
+First layer wider by	Erste Schicht breiter um
+Worked out from other settings of that printer	Aus anderen Einstellungen jenes Druckers errechnet
+No match is known in Cura	In Cura ist keine Entsprechung bekannt
+The file is damaged.	Die Datei ist beschädigt.
+The paint is damaged.	Die Bemalung ist beschädigt.
+It holds no model.	Sie enthält kein Modell.
+Blocks that supports are wanted in	Blöcke, in denen Stützen gewünscht sind
+Parts that make holes are left out: Cura knows none.	Teile, die Löcher machen, bleiben weg: Cura kennt so etwas nicht.
+Settings for a block in it that lies in several colours	Einstellungen für einen Block darin, der in mehreren Farben liegt
+There is no solid in this file.	In dieser Datei ist kein Körper.
+{1} to {2} mm	{1} bis {2} mm
+What is painted on it	Was darauf gemalt ist
+Not read from files yet	Wird noch nicht aus Dateien gelesen
+What Cura does to a finished file is not done here	Was Cura mit einer fertigen Datei macht, geschieht hier nicht
+The file only names Cura's profile “{1}”, which is different for every printer	Die Datei nennt nur Curas Profil „{1}“, das für jeden Drucker anders ist
+End mill	Schaftfräser
+Ball nose	Kugelfräser
+V-bit, {1}°	V-Stichel, {1}°
+Angle, °	Winkel, °
+Cutting length, mm	Schneidenlänge, mm
+Depth of a pass, mm	Tiefe eines Durchgangs, mm
+Feed, mm/min	Vorschub, mm/min
+Plunge, mm/min	Eintauchen, mm/min
+Turns a minute	Umdrehungen pro Minute
+Lines apart, % of its width	Bahnabstand, % der Breite
+Finishing lines apart, %	Bahnabstand beim Schlichten, %
+Below the stock, mm	Unter das Rohmaterial, mm
+Travels above it, mm	Höhe beim Verfahren darüber, mm
+Bridges: height, mm	Stege: Höhe, mm
+Bridges: width, mm	Stege: Breite, mm
+Bridges: how far apart, mm	Stege: Abstand, mm
+There has to be a tool.	Es muss ein Werkzeug geben.
+{1}: “{2}” is from {3} to {4}.	{1}: „{2}“ geht von {3} bis {4}.
+“{1}” is from {2} to {3}.	„{1}“ geht von {2} bis {3}.
+A V-bit alone only cuts lines: add an end mill.	Ein V-Stichel allein schneidet nur Linien: einen Schaftfräser hinzufügen.
+Add a tool	Werkzeug hinzufügen
+A large end mill clears, a smaller one goes where that does not fit, and a ball nose makes what is curved smooth.	Ein großer Schaftfräser räumt aus, ein kleinerer geht dorthin, wo der nicht passt, und ein Kugelfräser glättet, was gewölbt ist.
+Cutting length is from the tip to where it gets wider or stops cutting.	Die Schneidenlänge geht von der Spitze bis dahin, wo er breiter wird oder nicht mehr schneidet.
+Fewer settings	Weniger Einstellungen
+What kind of tool	Welche Art Werkzeug
+Without this tool	Ohne dieses Werkzeug
+Parts hang on bridges until you cut them off.	Teile hängen an Stegen, bis du sie abschneidest.
+Without them (a height of 0) they come loose, so they have to be stuck down.	Ohne sie (Höhe 0) lösen sich die Teile, müssen also festgeklebt sein.
+How deep and how fast is up to your tool, your stock and how stiff your machine is, so it is left to you.	Wie tief und wie schnell, hängt von Werkzeug, Rohmaterial und Steifigkeit der Maschine ab und bleibt darum dir überlassen.
+Whoever makes the tool has a table to begin with.	Der Hersteller des Werkzeugs hat eine Tabelle für den Anfang.
+It is remembered for the next time.	Es wird für das nächste Mal gemerkt.
+Take a longer one, or a stock that is less thick.	Ein längeres nehmen oder dünneres Rohmaterial.
+{1} would go {2} mm deep, and cuts only {3} mm.	{1} würde {2} mm tief gehen und schneidet nur {3} mm.
+Some of it hangs over: what is below that no tool gets to from above, and it stays.	Etwas davon hängt über: Was darunter ist, erreicht kein Werkzeug von oben, und es bleibt stehen.
+Another side up may be better.	Eine andere Seite nach oben ist vielleicht besser.
+In red is what these tools do not get to, {1} mm² of it: corners that are tighter than the tools are round.	Rot ist, was diese Werkzeuge nicht erreichen, {1} mm² davon: Ecken, die enger sind als die Werkzeuge rund.
+A narrower tool gets further.	Ein schmaleres Werkzeug kommt weiter.
+A mill takes models (STL, OBJ) and drawings (SVG, DXF)	Eine Fräse nimmt Modelle (STL, OBJ) und Zeichnungen (SVG, DXF)
+There is no mill here	Hier gibt es keine Fräse
+Mill {1}	{1} fräsen
+Cut out	Ausschneiden
+Pocket	Tasche
+Line	Linie
+{1} of text is left out: turn text into lines in the program that you draw with.	{1} Text wird weggelassen: Text im Zeichenprogramm in Linien umwandeln.
+{1} of text are left out: turn text into lines in the program that you draw with.	{1} Texte werden weggelassen: Text im Zeichenprogramm in Linien umwandeln.
+{1} in it is left out.	Weggelassen wird darin: {1}.
+{1} in it are left out.	Weggelassen werden darin: {1}.
+{1} in it that this cannot read is left out.	Nicht lesbar und darum weggelassen: {1}.
+{1} in it that this cannot read are left out.	Nicht lesbar und darum weggelassen: {1}.
+The drawing does not say in which unit it is.	Die Zeichnung sagt nicht, in welcher Einheit sie ist.
+Millimetres are assumed: look at its size.	Angenommen werden Millimeter: die Größe ansehen.
+What comes out, seen from above	Was herauskommt, von oben gesehen
+What comes out, seen from above.	Was herauskommt, von oben gesehen.
+{1}, {2} mm, the first of {3}.	{1}, {2} mm, das erste von {3}.
+About {1}	Etwa {1}
+The stock is at least {1} × {2} mm	Das Rohmaterial ist mindestens {1} × {2} mm groß
+Zero is at its front left corner, on top.	Der Nullpunkt ist an der vorderen linken Ecke, oben.
+Clamps have to stay out of what you see, and lower than {1} mm above the stock.	Spanner müssen außerhalb dessen bleiben, was du siehst, und niedriger als {1} mm über dem Rohmaterial.
+{1}, {2} mm.	{1}, {2} mm.
+, the first of {1}	, das erste von {1}
+The drawing	Die Zeichnung
+What is the stock?	Was ist das Rohmaterial?
+Working it out…	Wird berechnet…
+See what comes out	Ansehen, was herauskommt
+{1} × {2} × {3} mm	{1} × {2} × {3} mm
+The model, seen from above	Das Modell, von oben gesehen
+On which mill	Auf welcher Fräse
+Which way up	Welche Seite oben
+It is cut from above, so what counts has to look up.	Geschnitten wird von oben, also muss nach oben zeigen, worauf es ankommt.
+Tip forward	Nach vorne kippen
+Tip sideways	Zur Seite kippen
+Turn round	Drehen
+Layer “{1}”	Ebene „{1}“
+Areas of this colour	Flächen in dieser Farbe
+Lines of this colour	Linien in dieser Farbe
+Areas	Flächen
+Lines	Linien
+What to do with layer {1}	Was mit der Ebene {1} zu tun ist
+What to do with {1}	Was damit zu tun ist: {1}
+How deep, mm	Wie tief, mm
+Stocks	Rohmaterialien
+Another	Anderes
+Birch plywood	Birkensperrholz
+What it is	Was es ist
+Thick, mm	Dicke, mm
+Along X, mm	Entlang X, mm
+Along Y, mm	Entlang Y, mm
+Say how deep that is.	Angeben, wie tief das ist.
+There is nothing left to cut.	Es ist nichts mehr zu schneiden da.
+Say how thick the stock is.	Angeben, wie dick das Rohmaterial ist.
+The stock is less thick than the model is high: {1} mm.	Das Rohmaterial ist dünner, als das Modell hoch ist: {1} mm.
+{1} goes {2} mm up and down.	{1} fährt {2} mm auf und ab.
+Say what the stock is, so that the tools' numbers are found again.	Angeben, was das Rohmaterial ist, damit die Werte der Werkzeuge wiedergefunden werden.
+It needs {1} × {2} mm with room for the tool round it, and there are {3}.	Es braucht {1} × {2} mm mit Platz für das Werkzeug ringsum, und da sind {3}.
+{1}, stock {2}{3}	{1}, Rohmaterial {2}{3}
+The tools' numbers could not be kept for the next time	Die Werte der Werkzeuge konnten nicht für das nächste Mal behalten werden
+It has something to engrave, which takes a laser	Darin ist etwas zu gravieren, und das braucht einen Laser
+It does not say how deep the layer “{1}” is cut	Es sagt nicht, wie tief die Ebene „{1}“ geschnitten wird
+It does not say how deep what is {1} is cut	Es sagt nicht, wie tief dies geschnitten wird: {1}
+the layer “{1}”	die Ebene „{1}“
+what is {1}	{1}
+There is nothing to cut in it	Darin ist nichts zu schneiden
+It is {1} mm high, and the stock only {2} mm thick	Es ist {1} mm hoch und das Rohmaterial nur {2} mm dick
+, stock {1}{2}	, Rohmaterial {1}{2}
+How to mill {1}	Wie {1} gefräst wird
+{1} has not cut this yet.	{1} hat das noch nicht geschnitten.
+It is for {1}, which may be curved: a ball nose makes that smooth.	Es ist für {1}, das gewölbt sein kann: Ein Kugelfräser glättet das.
+Leave these parts out	Diese Teile weglassen
+It is for {1}.	Es ist für {1}.
+, which may be curved: a ball nose makes that smooth	, das gewölbt sein kann: Ein Kugelfräser glättet das
+Begin with the numbers of another stock	Mit den Werten eines anderen Rohmaterials beginnen
+As {1}	Wie {1}
+There is no room for so many tapes on the machine	Auf der Maschine ist kein Platz für so viele Gurte
+Width at the tip, mm	Breite an der Spitze, mm
+Bare round the copper, mm	Frei um das Kupfer, mm
+Lines apart, % of what it cuts	Bahnabstand, % dessen, was er schneidet
+At once, mm	Auf einmal, mm
+Down, mm/min	Abwärts, mm/min
+Length, mm	Länge, mm
+A drill may be off by, mm	Ein Bohrer darf abweichen um, mm
+Width of the two holes, mm	Breite der beiden Löcher, mm
+Into what is below, mm	In die Unterlage, mm
+Height to go across, mm	Höhe zum Queren, mm
+Across, mm/min	Quer, mm/min
+The last bit down, mm/min	Das letzte Stück abwärts, mm/min
+Speeding up, mm/s²	Beschleunigung, mm/s²
+On a part before it takes it, ms	Auf einem Teil vor dem Aufnehmen, ms
+On the board before it leaves, ms	Auf der Platine vor dem Loslassen, ms
+Into the paste, mm	In die Paste, mm
+X, mm	X, mm
+Y, mm	Y, mm
+Z, mm	Z, mm
+How thick a part is, mm	Wie dick ein Teil ist, mm
+Top of the part, Z	Oberseite des Teils, Z
+To the next, mm	Zum nächsten, mm
+Lies turned by, °	Liegt gedreht um, °
+How many are left	Wie viele übrig sind
+On to the nearest hole, mm	Weiter zum nächsten Loch, mm
+Top of it, Z	Seine Oberseite, Z
+Turned by, °	Gedreht um, °
+Edge of the board	Rand der Platine
+Holes	Löcher
+Leave it out	Weglassen
+Circuit board	Leiterplatte
+Board	Platine
+There is nothing of a circuit board in it	Darin ist nichts von einer Leiterplatte
+The file: {1}	Die Datei: {1}
+The file	Die Datei
+Mill the board	Die Platine fräsen
+Put its parts on	Ihre Teile bestücken
+A list of parts is for a machine with a needle, and there is none here	Eine Stückliste ist für eine Maschine mit einer Nadel, und hier gibt es keine
+Circuit boards are cut by a mill, and there is none here	Leiterplatten schneidet eine Fräse, und hier gibt es keine
+There is no copper, no edge and no hole in it	Darin ist kein Kupfer, kein Rand und kein Loch
+The file has two for that: {1}.	Die Datei hat dafür zwei: {1}.
+The file has {1} for that: {2}.	Die Datei hat dafür {1}: {2}.
+The file has no marks for that, so these are two of its holes.	Die Datei hat dafür keine Marken, also sind das zwei ihrer Löcher.
+{1} {2} mm wide	{1} {2} mm breit
+{1} of {2} mm	{1} von {2} mm
+Which copper is cut	Welches Kupfer geschnitten wird
+The stock	Das Rohmaterial
+It cuts the board out, and mills holes.	Er schneidet die Platine aus und fräst Löcher.
+Leave its width empty if there is none.	Breite leer lassen, wenn es keinen gibt.
+How deep and how fast is up to your tools and how stiff your machine is, so it is left to you.	Wie tief und wie schnell, hängt von deinen Werkzeugen und der Steifigkeit der Maschine ab und bleibt darum dir überlassen.
+Whoever makes them has a table to begin with.	Ihr Hersteller hat eine Tabelle für den Anfang.
+Glass fibre dust is bad for the lungs: suck it away or keep it wet.	Glasfaserstaub schadet der Lunge: absaugen oder nass halten.
+All of this is remembered.	All das wird gemerkt.
+What {1} is	Was {1} ist
+The front	Die Vorderseite
+The back	Die Rückseite
+Both sides	Beide Seiten
+You see it from the back, as it lies on the machine: the other way round than in the program that it was drawn with.	Du siehst sie von hinten, so wie sie auf der Maschine liegt: andersherum als in dem Programm, mit dem sie gezeichnet wurde.
+Fewer along {1}	Weniger entlang {1}
+More along {1}	Mehr entlang {1}
+How many along {1}	Wie viele entlang {1}
+What cuts the copper	Was das Kupfer schneidet
+How even is it	Wie eben es ist
+How even is it?	Wie eben ist es?
+Before it cuts, the tool touches the copper in many places, and follows it from then on.	Vor dem Schneiden berührt das Werkzeug das Kupfer an vielen Stellen und folgt ihm von da an.
+For that the touch plate's wire goes on the copper and the other one on the tool, and neither spindle nor stock may be connected to anything else.	Dafür kommt das Kabel der Tastplatte an das Kupfer und das andere an das Werkzeug, und weder Spindel noch Rohmaterial dürfen mit etwas anderem verbunden sein.
+A cut 0.1 mm deep needs copper that is even to a few hundredths.	Ein 0,1 mm tiefer Schnitt braucht Kupfer, das auf wenige Hundertstel eben ist.
+Boards are not, unless they are held down flat.	Platinen sind das nicht, wenn sie nicht flach gehalten werden.
+Even enough	Eben genug
+Touch it first	Zuerst antasten
+Drills	Bohrer
+The board has {1}.	Die Platine hat {1}.
+A hole that none of these is right for is milled, if the end mill below is narrow enough.	Ein Loch, für das keiner davon passt, wird gefräst, wenn der Schaftfräser unten schmal genug ist.
+Add a drill	Bohrer hinzufügen
+Without this one	Ohne diesen
+Turning it over	Das Umdrehen
+Two holes are drilled beside the board.	Neben der Platine werden zwei Löcher gebohrt.
+Once it is turned over the camera looks where they are, and the back is cut where it belongs, however it lies.	Ist sie umgedreht, sieht die Kamera nach, wo sie sind, und die Rückseite wird dort geschnitten, wo sie hingehört, wie auch immer sie liegt.
+One of the drills has to be that wide, and wide enough to be seen: a millimetre is.	Einer der Bohrer muss so breit sein, und breit genug, um gesehen zu werden: Ein Millimeter reicht.
+Two holes beside the board, right through and into what is under it.	Zwei Löcher neben der Platine, ganz hindurch und in die Unterlage hinein.
+One of the drills has to be as wide as your pins.	Einer der Bohrer muss so breit sein wie deine Stifte.
+How it finds the board again	Wie er die Platine wiederfindet
+The camera finds it	Die Kamera findet sie
+On pins	Auf Stiften
+The board hangs on bridges until you break it out.	Die Platine hängt an Stegen, bis du sie herausbrichst.
+With a height of 0 there are none, and it has to be stuck down.	Bei Höhe 0 gibt es keine, und sie muss festgeklebt sein.
+A V-bit cuts wider the deeper it goes.	Ein V-Stichel schneidet breiter, je tiefer er geht.
+The copper of most boards is 0.035 mm thick.	Das Kupfer der meisten Platinen ist 0,035 mm dick.
+It cuts {1} mm wide, so tracks have to be at least that far apart.	Er schneidet {1} mm breit, Leiterbahnen müssen also mindestens so weit auseinander sein.
+“Bare” is how much goes round the copper that stays: 100 takes all of it away.	„Frei“ ist, wie viel um das bleibende Kupfer weggeht: 100 nimmt alles weg.
+An end mill is at least 0.05 mm wide.	Ein Schaftfräser ist mindestens 0,05 mm breit.
+{1} turns {2} times a minute at most.	{1} dreht höchstens {2}-mal pro Minute.
+One of the drills has to be as wide as the two holes.	Einer der Bohrer muss so breit sein wie die beiden Löcher.
+One of the drills has to be as wide as the pins.	Einer der Bohrer muss so breit sein wie die Stifte.
+Take a longer one.	Einen längeren nehmen.
+The {1} would go {2} mm deep, and is {3} mm long.	{1} würde {2} mm tief gehen und ist {3} mm lang.
+It takes {1} × {2} mm, and {3} goes {4} × {5} mm.	Es braucht {1} × {2} mm, und {3} fährt {4} × {5} mm.
+In red: copper that should not be joined still is, in 500 places or more.	Rot: Kupfer, das nicht verbunden sein sollte und es noch ist, an 500 Stellen oder mehr.
+The gaps there are narrower than what the tool cuts.	Die Lücken dort sind schmaler als das, was das Werkzeug schneidet.
+Take a finer one, go less deep, or draw the tracks further apart.	Ein feineres nehmen, weniger tief gehen oder die Leiterbahnen weiter auseinander zeichnen.
+In red: copper that should not be joined still is, in one place.	Rot: Kupfer, das nicht verbunden sein sollte und es noch ist, an einer Stelle.
+In red: copper that should not be joined still is, in {1} places.	Rot: Kupfer, das nicht verbunden sein sollte und es noch ist, an {1} Stellen.
+in 500 places or more	an 500 Stellen oder mehr
+in one place	an einer Stelle
+in {1} places	an {1} Stellen
+Not made: {1}.	Nicht gemacht: {1}.
+No drill is near enough, and the end mill does not fit.	Kein Bohrer kommt nahe genug heran, und der Schaftfräser passt nicht.
+Something that is cut out of the board is narrower than the end mill, and stays.	Etwas, das aus der Platine ausgeschnitten wird, ist schmaler als der Schaftfräser und bleibt stehen.
+None of the files says where the board ends, so it is not cut out.	Keine der Dateien sagt, wo die Platine endet, also wird sie nicht ausgeschnitten.
+Without an end mill it is not cut out.	Ohne Schaftfräser wird sie nicht ausgeschnitten.
+Zero is at its front left corner, on the copper.	Der Nullpunkt ist an der vorderen linken Ecke, auf dem Kupfer.
+Touch every tool off on the copper: a tenth of a millimetre too low cuts twice as wide.	Jedes Werkzeug auf dem Kupfer antasten: Ein Zehntelmillimeter zu tief schneidet doppelt so breit.
+There are {1} boards on it.	Darauf sind {1} Platinen.
+The back as it comes out	Die Rückseite, wie sie herauskommt
+The back, seen from there.	Die Rückseite, von dort gesehen.
+Dark copper stays, light copper is left over, green is laid bare.	Dunkles Kupfer bleibt, helles bleibt übrig, Grün wird freigelegt.
+The front.	Die Vorderseite.
+The front as it comes out	Die Vorderseite, wie sie herauskommt
+back, seen from there	Rückseite, von dort gesehen
+Two sides	Zwei Seiten
+The front goes first.	Die Vorderseite kommt zuerst.
+Then the machine waits: turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	Dann wartet die Maschine: das Rohmaterial wie eine Buchseite von links nach rechts umdrehen und etwa dort befestigen, wo es war, auf 3 mm genau.
+Blow the dust out of the two holes at the middle of the front and back edge: the camera looks for them.	Den Staub aus den beiden Löchern in der Mitte der vorderen und hinteren Kante blasen: Die Kamera sucht danach.
+The zero in X and Y stays.	Der Nullpunkt in X und Y bleibt.
+Touch the tool off again.	Das Werkzeug neu antasten.
+Then the machine waits: put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	Dann wartet die Maschine: Stifte in die beiden Löcher in der Mitte der vorderen und hinteren Kante stecken, das Rohmaterial wie eine Buchseite von links nach rechts umdrehen und daraufdrücken.
+turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	das Rohmaterial wie eine Buchseite von links nach rechts umdrehen und etwa dort befestigen, wo es war, auf 3 mm genau.
+put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	Stifte in die beiden Löcher in der Mitte der vorderen und hinteren Kante stecken, das Rohmaterial wie eine Buchseite von links nach rechts umdrehen und daraufdrücken.
+Where the needle is now	Wo die Nadel jetzt ist
+Show every place first	Zuerst jede Stelle zeigen
+Boards	Platinen
+Everything here is measured from the zero of the jig, that is the plate that boards and tapes are fixed on: the needle on its front left corner, touching it.	Alles hier wird vom Nullpunkt der Vorrichtung aus gemessen, also der Platte, auf der Platinen und Gurte befestigt sind: die Nadel auf ihrer vorderen linken Ecke, sie berührend.
+Another board	Weitere Platine
+Tapes	Gurte
+Pieces of tape with the cover off, or parts laid out in a row.	Gurtstücke mit abgezogener Deckfolie oder in einer Reihe ausgelegte Teile.
+Add a tape	Gurt hinzufügen
+“Lies turned by” is how it lies compared with how the program that the board was drawn with has it at 0°, against the clock.	„Liegt gedreht um“ ist die Lage gegenüber der bei 0° in dem Programm, mit dem die Platine gezeichnet wurde, gegen den Uhrzeigersinn.
+How it goes	Wie es abläuft
+The vacuum goes on above the tape, and off on the board.	Der Unterdruck geht über dem Gurt an und auf der Platine aus.
+It goes to the corner of each board and to each tape, and waits for you	Sie fährt zur Ecke jeder Platine und zu jedem Gurt und wartet auf dich
+Nothing switches the vacuum here, so it is always on: turn it down until the paste holds a part better than the needle does.	Hier schaltet nichts den Unterdruck, er ist also immer an: herunterdrehen, bis die Paste ein Teil besser hält als die Nadel.
+The needle of this machine does not turn, so each part has to lie as it is on the board.	Die Nadel dieser Maschine dreht sich nicht, also muss jedes Teil so liegen, wie es auf der Platine ist.
+The same kind can be in several tapes, each turned another way.	Dieselbe Sorte kann in mehreren Gurten sein, jeder anders gedreht.
+{1}<1/>{2} has legs or no pads, and is left to you.	{1}<1/>{2} hat Beine oder keine Pads und bleibt dir überlassen.
+Front left corner of the board in the file	Vordere linke Ecke der Platine in der Datei
+Seen from the front.	Von vorne gesehen.
+It is where the edge of the board is drawn.	Dort ist der Rand der Platine gezeichnet.
+The list does not say where the board is: look in the program that it was drawn with, or add the file with its edge.	Die Liste sagt nicht, wo die Platine ist: in dem Programm nachsehen, mit dem sie gezeichnet wurde, oder die Datei mit ihrem Rand hinzufügen.
+{1}<1/>{2} has legs or no pads, and are left to you.	{1}<1/>{2} hat Beine oder keine Pads und bleiben dir überlassen.
+{1}<1/>{2} have legs or no pads, and is left to you.	{1}<1/>{2} haben Beine oder keine Pads und bleibt dir überlassen.
+{1}<1/>{2} have legs or no pads, and are left to you.	{1}<1/>{2} haben Beine oder keine Pads und bleiben dir überlassen.
+{1} has legs or no pads, and is left to you.	{1} hat Beine oder keine Pads und bleibt dir überlassen.
+{1} has legs or no pads, and are left to you.	{1} hat Beine oder keine Pads und bleiben dir überlassen.
+{1} have legs or no pads, and is left to you.	{1} haben Beine oder keine Pads und bleibt dir überlassen.
+{1} have legs or no pads, and are left to you.	{1} haben Beine oder keine Pads und bleiben dir überlassen.
+Which side is up	Welche Seite oben ist
+Front up	Vorderseite oben
+Back up	Rückseite oben
+Programs differ in how they count the angle of what is on the back.	Programme zählen den Winkel dessen, was hinten ist, verschieden.
+Look at the first part of each kind before the paste is on.	Das erste Teil jeder Sorte ansehen, bevor die Paste drauf ist.
+Marks	Marken
+It finds two round marks or holes on every board, so that has to lie only about where you say, to within 3 mm.	Sie findet auf jeder Platine zwei runde Marken oder Löcher, also muss die nur etwa dort liegen, wo du es sagst, auf 3 mm genau.
+Leave them empty to have the boards lie exactly there.	Leer lassen, damit die Platinen genau dort liegen.
+From the front left corner of the board, as it lies.	Von der vorderen linken Ecke der Platine aus, so wie sie liegt.
+The file has nothing that the camera could look for.	Die Datei hat nichts, wonach die Kamera suchen könnte.
+Board {1}{2}: its front left corner	Platine {1}{2}: ihre vordere linke Ecke
+Its front left corner	Ihre vordere linke Ecke
+Board {1}{2}: its	Platine {1}{2}: ihre
+Its	Ihre
+Where the next parts are	Wo die nächsten Teile sind
+What is in it	Was darin ist
+The middle of the next part, on top.	Die Mitte des nächsten Teils, oben.
+The ones after that are	Die danach sind
+The same after half a turn	Dasselbe nach einer halben Drehung
+{1} ({2} needed)	{1} ({2} nötig)
+({1} needed)	({1} nötig)
+How wide the tape is	Wie breit der Gurt ist
+How wide the tape is, for the camera to look at its holes	Wie breit der Gurt ist, damit die Kamera nach seinen Löchern sehen kann
+No holes	Keine Löcher
+Where its holes are	Wo seine Löcher sind
+Seen along the way to the next part.	Entlang des Wegs zum nächsten Teil gesehen.
+The hole nearest to the next part is 2 mm further on in a new tape.	Bei einem neuen Gurt ist das Loch, das dem nächsten Teil am nächsten liegt, 2 mm weiter.
+Holes on the {1}	Löcher auf dieser Seite: {1}
+One for each of {1} kinds	Eines für jede von {1} Sorten
+Where bad parts are dropped	Wo schlechte Teile fallen gelassen werden
+The camera looks at every part from below.	Die Kamera sieht jedes Teil von unten an.
+What hangs wrong, or is another size than those before it, is dropped here, from this height.	Was falsch hängt oder eine andere Größe hat als die davor, wird hier fallen gelassen, aus dieser Höhe.
+Without a place it stops and asks you.	Ohne eine Stelle hält sie an und fragt dich.
+Say what is in the tape.	Angeben, was im Gurt ist.
+There has to be a tape, or parts laid out in a row.	Es muss einen Gurt geben oder in einer Reihe ausgelegte Teile.
+The marks	Die Marken
+None of the parts can be put on like this.	So kann keines der Teile aufgesetzt werden.
+{1} does not get that far: it goes {2} × {3} mm, and this takes {4} × {5}.	{1} kommt nicht so weit: Sie fährt {2} × {3} mm, und das hier braucht {4} × {5}.
+Not enough of {1}.	Nicht genug von {1}.
+{1}: {2} missing	{1}: {2} fehlen
+They lie the wrong way round, and the needle does not turn: {1}.	Sie liegen falsch herum, und die Nadel dreht sich nicht: {1}.
+{1} for {2}, which takes a tape that lies turned by {3}°	{1} für {2}, das braucht einen Gurt, der um {3}° gedreht liegt
+° or	° oder
+In no tape, and left to you: {1}.	In keinem Gurt, bleibt dir überlassen: {1}.
+Where parts come from and go to, seen from above	Woher Teile kommen und wohin sie gehen, von oben gesehen
+The jig from above, with its zero at the front left.	Die Vorrichtung von oben, mit dem Nullpunkt vorne links.
+In red is what is not put on.	Rot ist, was nicht aufgesetzt wird.
+{1} in about {2}	{1} in etwa {2}
+The lowest parts go on first	Die niedrigsten Teile kommen zuerst
+Zero is where the needle touches the front left corner of the jig.	Der Nullpunkt ist dort, wo die Nadel die vordere linke Ecke der Vorrichtung berührt.
+Once this is in the queue, the tapes here are counted on by what it takes.	Sobald das in der Warteschlange ist, zählen die Gurte hier um das weiter, was es braucht.
+If you give it up half way, put the place of the next part and the number that is left right again.	Wenn du es auf halbem Weg abbrichst, die Stelle des nächsten Teils und die übrige Anzahl wieder richtigstellen.
+By sight	Nach Sicht
+You can close the app meanwhile.	Du kannst die App inzwischen schließen.
+The camera beside the needle finds {1}.	Die Kamera neben der Nadel findet {1}.
+The camera beside the needle finds nothing here: there are neither marks nor holes.	Die Kamera neben der Nadel findet hier nichts: Es gibt weder Marken noch Löcher.
+every board by its marks	jede Platine an ihren Marken
+the tapes by their holes	die Gurte an ihren Löchern
+nothing here: there are neither marks nor holes	hier nichts: Es gibt weder Marken noch Löcher
+The one that looks up sees every part, which is turned and moved until it hangs right.	Die nach oben schauende sieht jedes Teil, das gedreht und verschoben wird, bis es richtig hängt.
+What to do	Was zu tun ist
+The board as it is drawn	Die Platine, wie sie gezeichnet ist
+On which machine	Auf welcher Maschine
+Copper-clad board, {1} mm, {2} × {3} mm	Kupferkaschierte Platine, {1} mm, {2} × {3} mm
+Parts on {1}	Teile auf {1}
+What you typed is not kept: {1}	Was du eingegeben hast, wird nicht behalten: {1}
+The tapes and boards are kept	Die Gurte und Platinen werden behalten
+It is not a ZIP file, or not all of one	Es ist keine ZIP-Datei oder nicht vollständig
+It is damaged	Es ist beschädigt
+{1} in it is too large	{1} darin ist zu groß
+{1} is packed in a way that cannot be read here	{1} ist auf eine Art gepackt, die hier nicht lesbar ist
+It is of an Eagle from before version 6: open it in a newer one and save it	Es ist aus einem Eagle vor Version 6: in einem neueren öffnen und speichern
+It is not a board of KiCad	Es ist keine Platine aus KiCad
+There is no line in it that says which column is X, Y, the rotation and the name of the part	Darin steht keine Zeile, die sagt, welche Spalte X, Y, die Drehung und der Name des Teils ist
+Cut through	Durchschneiden
+Mark a line	Linie anzeichnen
+Engrave	Gravieren
+Times	Durchgänge
+Lines apart, mm	Linienabstand, mm
+The power is from 1 to 100%	Die Leistung geht von 1 bis 100 %
+The speed is from 0.1 to 1000 mm/s	Die Geschwindigkeit geht von 0,1 bis 1000 mm/s
+“{1}” is from {2} to {3}	„{1}“ geht von {2} bis {3}
+A cut is from 0 to 2 mm wide.	Ein Schnitt ist 0 bis 2 mm breit.
+Power, %	Leistung, %
+Speed, mm/s	Geschwindigkeit, mm/s
+So much goes up in smoke.	So viel geht in Rauch auf.
+With it, what is cut out has the size that was drawn, and what plugs together fits.	Damit hat das Ausgeschnittene die gezeichnete Größe, und was ineinandersteckt, passt.
+Cut a square of 50 mm out with 0 here: what it lacks of 50 mm is how wide the cut is.	Mit 0 hier ein Quadrat von 50 mm ausschneiden: Was ihm zu 50 mm fehlt, ist die Breite des Schnitts.
+How wide a cut is, mm	Wie breit ein Schnitt ist, mm
+Never cut vinyl or PVC: its fumes are poisonous, and eat the machine.	Niemals Vinyl oder PVC schneiden: Die Dämpfe sind giftig und zerfressen die Maschine.
+Light from a blue diode goes through clear plastic, and burns what is behind it.	Das Licht einer blauen Diode geht durch klaren Kunststoff und verbrennt, was dahinter ist.
+Bare metal does not take a CO₂ laser's light, and throws it back.	Blankes Metall nimmt das Licht eines CO₂-Lasers nicht auf und wirft es zurück.
+A laser takes drawings: SVG or DXF	Ein Laser nimmt Zeichnungen: SVG oder DXF
+There is no laser here	Hier gibt es keinen Laser
+Cut {1}	{1} schneiden
+{1} of text is left out: turn text into paths in the program that you draw with.	{1} Text wird weggelassen: Text im Zeichenprogramm in Pfade umwandeln.
+{1} of text are left out: turn text into paths in the program that you draw with.	{1} Texte werden weggelassen: Text im Zeichenprogramm in Pfade umwandeln.
+Millimetres are assumed: look at its width.	Angenommen werden Millimeter: die Breite ansehen.
+What is cut and engraved	Was geschnitten und graviert wird
+What is the sheet?	Was ist die Platte?
+On which laser	Auf welchem Laser
+{1} cuts {2} × {3} mm at most.	{1} schneidet höchstens {2} × {3} mm.
+areas in {1}	Flächen in {1}
+lines in {1}	Linien in {1}
+{1} round it	{1} ringsum
+Sheets	Platten
+Birch plywood, 3 mm	Birkensperrholz, 3 mm
+What it is, and how thick	Was es ist und wie dick
+Say what the sheet is, so that these are found again.	Angeben, was die Platte ist, damit das wiedergefunden wird.
+It has pockets, which a laser does not cut	Es hat Taschen, und die schneidet ein Laser nicht
+{1}, sheet {2}{3}	{1}, Platte {2}{3}
+, sheet {1}{2}	, Platte {1}{2}
+For {1} and {2} more.	Für {1} und {2} weitere.
+Not on {1}	Nicht auf {1}
+Is it like one that it knows?	Ähnelt es einem, das er kennt?
+The DXF is damaged	Die DXF ist beschädigt
+There is only text in it.	Darin ist nur Text.
+Turn text into lines first	Text zuerst in Linien umwandeln
+There is nothing flat in it: only solids, or what this cannot read	Darin ist nichts Flaches: nur Körper oder etwas, das hier nicht lesbar ist
+This DXF is a binary one: save it as text (ASCII)	Diese DXF ist binär: als Text (ASCII) speichern
+This is not a drawing that can be read	Das ist keine lesbare Zeichnung
+There is only text or pictures in it.	Darin sind nur Text oder Bilder.
+Turn text into paths first	Text zuerst in Pfade umwandeln
+Some of the reader is missing	Etwas vom Leser fehlt
+The reader gave up on another file	Der Leser hat bei einer anderen Datei aufgegeben
+The STEP file is damaged, or is none	Die STEP-Datei ist beschädigt oder keine
+There are no solid parts in it, only lines or nothing at all	Darin sind keine Körper, nur Linien oder gar nichts
+The STEP file cannot be read	Die STEP-Datei ist nicht lesbar
+The bed, in three dimensions	Das Bett, dreidimensional
+Leave this	Hier hinaus
+Beds	Betten
+Show all of it	Alles zeigen
+Model	Modell
+Layer shown	Gezeigte Schicht
+How to print it	Wie es gedruckt wird
+Search settings	Einstellungen durchsuchen
+Settings from the file	Einstellungen aus der Datei
+Turn	Drehen
+Size	Größe
+Lay flat	Flach legen
+Copy	Kopieren
+Reset	Zurücksetzen
+A port of UltiMaker Cura, free software under the AGPL 3 and LGPL 3: github.com/D1plo1d/cura-wasm	Eine Portierung von UltiMaker Cura, freie Software unter AGPL 3 und LGPL 3: github.com/D1plo1d/cura-wasm
+From the file	Aus der Datei
+{1} turns/min	{1} U/min
+The beam is on	Der Strahl ist an
+Put the sheet in, set the zero in the app, and shut the lid.	Die Platte einlegen, den Nullpunkt in der App setzen und den Deckel schließen.
+Then stay with it: what it cuts can catch fire.	Dann dabeibleiben: Was er schneidet, kann Feuer fangen.
+Lay in the boards and the tapes, and set the zero in the app, at the corner of the jig.	Die Platinen und Gurte einlegen und den Nullpunkt in der App setzen, an der Ecke der Vorrichtung.
+Clamp the stock, and set the zero in the app, where the file has its own.	Das Rohmaterial einspannen und den Nullpunkt in der App setzen, wo die Datei ihren hat.
+Touch it off in the app, then carry on.	In der App antasten, dann weitermachen.
+The beam went off at once, so a short piece may not be cut.	Der Strahl ging sofort aus, ein kurzes Stück ist also vielleicht nicht geschnitten.
+Shut it to carry on.	Zum Weitermachen schließen.
+{1}.{2} kg	{1},{2} kg
+A board's Klipper does not suit	Das Klipper einer Platine passt nicht
+Flash the board with a current Klipper, and check its pins.	Die Platine mit einem aktuellen Klipper flashen und ihre Pins prüfen.
+nothing evens this motor out	nichts macht diesen Motor gleichmäßiger
+It is not cooled: look at the chiller	Er wird nicht gekühlt: nach dem Kühler sehen
+From this zero it does not fit: set it elsewhere	Von diesem Nullpunkt aus passt es nicht: woanders setzen
+The Klipper on this board cannot do phase stepping	Das Klipper auf dieser Platine kann kein Phase Stepping
+Phase stepping is {1}	Phase Stepping ist {1}
+Nozzle {1}: X {2}, Y {3}, Z {4}	Düse {1}: X {2}, Y {3}, Z {4}
+{1} is {2} mm long	{1} ist {2} mm lang
+{1}: {2} turns a minute	{1}: {2} Umdrehungen pro Minute
+{1} has {2} °C	{1} hat {2} °C
+No phase stepping	Kein Phase Stepping
+The Klipper on this board cannot do that.	Das Klipper auf dieser Platine kann das nicht.
+Phase stepping is on	Phase Stepping ist an
+X and Y hum less while a print runs.	X und Y summen weniger, solange ein Druck läuft.
+Switch it off	Ausschalten
+Measure the motors	Motoren messen
+Phase stepping is off	Phase Stepping ist aus
+With it X and Y hum less while a print runs.	Damit summen X und Y beim Drucken weniger.
+Switch it on	Einschalten
+Nobody has tried it yet	Das hat noch niemand ausprobiert
+Only on a printer that is made up.	Nur an einem erfundenen Drucker.
+Stay beside it.	Dabeibleiben.
+With it on, nobody notices if the head runs into something.	Ist es an, merkt niemand, wenn der Kopf irgendwo anstößt.
+Leave it off	Aus lassen
+That takes an accelerometer on the head, an empty bed, and some 6 minutes.	Das braucht einen Beschleunigungssensor am Kopf, ein leeres Bett und etwa 6 Minuten.
+Begin	Beginnen
+Until the printer starts again, or for good if you keep it.	Bis der Drucker neu startet, oder dauerhaft, wenn du es behältst.
+Keep it	Behalten
+Not for good	Nicht dauerhaft
+The motors are measured	Die Motoren sind gemessen
+It goes by that until the printer starts again, or for good if you keep it.	Das gilt, bis der Drucker neu startet, oder dauerhaft, wenn du es behältst.
+Lamp	Lampe
+Backward	Rückwärts
+It is set	Es ist gesetzt
+Front side	Vorderseite
+Back side	Rückseite
+It cannot be read	Es ist nicht lesbar
+{1} is missing	{1} fehlt
+{1} makes no sense	{1} ergibt keinen Sinn
+A mark is X, Y and how wide	Eine Marke besteht aus X, Y und ihrer Breite
+There is no such board	Diese Platine gibt es nicht
+There is no such tape	Diesen Gurt gibt es nicht
+It takes two holes	Es braucht zwei Löcher
+It is not known	Es ist nicht bekannt
+There is nothing to look at	Es gibt nichts anzusehen
+The marks of board {1} are not as far apart as in the file: {2} mm off.	Die Marken von Platine {1} sind nicht so weit auseinander wie in der Datei: {2} mm daneben.
+Is it the right board, and are those its marks?	Ist es die richtige Platine, und sind das ihre Marken?
+It does not see mark {1} of board {2}.	Sie sieht Marke {1} von Platine {2} nicht.
+Look whether the board lies where it should, and whether the camera is clean.	Nachsehen, ob die Platine liegt, wo sie soll, und ob die Kamera sauber ist.
+It does not see the hole of tape {1} beside part {2}.	Sie sieht das Loch von Gurt {1} neben Teil {2} nicht.
+Look whether the tape lies where it should.	Nachsehen, ob der Gurt liegt, wo er soll.
+The holes are not as far apart as they were drilled: {1} mm off.	Die Löcher sind nicht so weit auseinander, wie sie gebohrt wurden: {1} mm daneben.
+Is there something in one of them?	Ist etwas in einem davon?
+It does not see hole {1}.	Sie sieht Loch {1} nicht.
+Look whether it is free of dust, and whether something light is behind it.	Nachsehen, ob es staubfrei ist und ob etwas Helles dahinter ist.
+that looks up	die nach oben schaut
+that looks down	die nach unten schaut
+The camera {1} makes only H.264, and nothing can be looked for in that.	Die Kamera, {1}, macht nur H.264, und darin lässt sich nichts suchen.
+It takes one that makes JPEGs too.	Es braucht eine, die auch JPEGs macht.
+The camera {1} does not answer.	Die Kamera, {1}, antwortet nicht.
+The camera {1} sees nothing of it.	Die Kamera, {1}, sieht nichts davon.
+The camera that looks down does not get over a mark: that would be at X{1} Y{2} of the machine.	Die Kamera, die nach unten schaut, kommt nicht über eine Marke: Das wäre bei X{1} Y{2} der Maschine.
+Tape {1} is empty, as {2} of its parts could not be used.	Gurt {1} ist leer, da {2} seiner Teile nicht brauchbar waren.
+Fill it up again.	Wieder auffüllen.
+It goes on with part {1}.	Es geht mit Teil {1} weiter.
+{1} parts from tape {2} in a row did not hang on the needle as they should.	{1} Teile aus Gurt {2} hingen nacheinander nicht richtig an der Nadel.
+Look at the tape, the needle and its vacuum.	Den Gurt, die Nadel und ihren Unterdruck ansehen.
+It has lost its place	Sie weiß nicht mehr, wo sie ist
+What hangs on the needle is not as it should be, or nothing does.	Was an der Nadel hängt, ist nicht, wie es sein soll, oder es hängt nichts daran.
+Take it off.	Es abnehmen.
+Then the next one of tape {1} is tried.	Dann wird das nächste aus Gurt {1} versucht.
+It sees no round mark near the middle of the picture.	Sie sieht keine runde Marke nahe der Bildmitte.
+It has to be sharp, all of it to be seen, and darker or lighter than what is round it.	Sie muss scharf sein, ganz zu sehen, und dunkler oder heller als ihre Umgebung.
+What it sees does not go with the needle as it should.	Was sie sieht, bewegt sich nicht so mit der Nadel, wie es sollte.
+Does the mark hang on that, and does the camera look straight up?	Hängt die Marke daran, und schaut die Kamera gerade nach oben?
+What it sees does not move as a mark on the jig should.	Was sie sieht, bewegt sich nicht, wie es eine Marke auf der Vorrichtung sollte.
+Does the camera look straight down?	Schaut die Kamera gerade nach unten?
+The mark is too large for this camera, or the camera is too near.	Die Marke ist zu groß für diese Kamera, oder die Kamera ist zu nah.
+The camera does not look straight at it: things are not as large one way as the other.	Die Kamera schaut nicht gerade darauf: Die Dinge sind in einer Richtung nicht so groß wie in der anderen.
+What it saw was up to {1} mm off.	Was sie sah, lag bis zu {1} mm daneben.
+Is everything fixed, and in focus?	Ist alles fest und scharf gestellt?
+The mark hangs too exactly in the middle to see which way the needle turns.	Die Marke hängt zu genau in der Mitte, um zu sehen, wie herum die Nadel dreht.
+Hang it a millimetre beside that.	Sie einen Millimeter daneben hängen.
+The needle should have turned by 90° against the clock, as seen from above, and turned by {1}°.	Die Nadel hätte sich von oben gesehen um 90° gegen den Uhrzeigersinn drehen sollen und hat sich um {1}° gedreht.
+Look at its motor in the settings.	Ihren Motor in den Einstellungen ansehen.
+Both cameras have to know the machine first.	Beide Kameras müssen zuerst die Maschine kennen.
+It did not see a part on the needle.	Sie sah kein Teil an der Nadel.
+Does the needle touch it, and does its vacuum work?	Berührt die Nadel es, und funktioniert ihr Unterdruck?
+It did not see the part that it has put down.	Sie sah das abgesetzte Teil nicht.
+It lies {1} mm beside where it should.	Es liegt {1} mm neben der richtigen Stelle.
+Did it slip, or stick to the needle?	Ist es verrutscht, oder klebte es an der Nadel?
+See the queue and the printers	Die Warteschlange und die Drucker sehen
+Add things to make	Dinge zum Herstellen hinzufügen
+Change what is in the queue, and its order	Den Inhalt der Warteschlange und ihre Reihenfolge ändern
+Run the printers, and change filament	Die Drucker bedienen und Filament wechseln
+Take work back from other printers	Arbeit von anderen Druckern zurückholen
+Change how printers are set up	Ändern, wie Drucker eingerichtet sind
+A print or another job is done	Ein Druck oder ein anderer Auftrag ist fertig
+A job went wrong	Ein Auftrag ist schiefgegangen
+Make one more	Noch eins herstellen
+The one at {1}	Das bei {1}
+The nozzle has another sensor: it is the {1} hotend	Die Düse hat einen anderen Sensor: Es ist das Hotend {1}
+!! [{1}] {2}: that cannot be	!! [{1}] {2}: Das geht nicht
+There is no room for that among the settings	Dafür ist in den Einstellungen kein Platz
+The machine is busy	Die Maschine ist beschäftigt
+Written down	Aufgeschrieben
+Nothing came from {1}, so there is no recording.	Von {1} kam nichts, also gibt es keine Aufzeichnung.
+Its wires may be loose, or its board needs a newer Klipper	Seine Kabel sind vielleicht lose, oder seine Platine braucht ein neueres Klipper
+It did not begin with it.	Er hat nicht damit angefangen.
+The relay was off meanwhile, and the printer does not say how it came out.	Das Relais war inzwischen aus, und der Drucker sagt nicht, was daraus geworden ist.
+It was given up at the printer.	Es wurde am Drucker abgebrochen.
+Another printer answers there: it has another serial number.	Dort antwortet ein anderer Drucker: Er hat eine andere Seriennummer.
+What answers there does not prove that it is made by Bambu Lab.	Was dort antwortet, weist nicht nach, dass es von Bambu Lab ist.
+The connection to it does not work.	Die Verbindung zu ihm funktioniert nicht.
+No serial number looks like that.	So sieht keine Seriennummer aus.
+Something answers there, and it is no printer.	Dort antwortet etwas, und es ist kein Drucker.
+It does not accept the access code.	Er nimmt den Zugangscode nicht an.
+It has hung up.	Er hat aufgelegt.
+Nothing answers at its address.	Unter seiner Adresse antwortet nichts.
+It does not answer any more.	Er antwortet nicht mehr.
+The connection was lost before it was told to print.	Die Verbindung ging verloren, bevor er den Druckauftrag bekam.
+It does not do as it is told: switch on Developer Mode in its settings.	Er tut nicht, was ihm gesagt wird: In seinen Einstellungen den Developer Mode einschalten.
+It does not do as it is told.	Er tut nicht, was ihm gesagt wird.
+It does not do as it is told: {1}	Er tut nicht, was ihm gesagt wird: {1}
+Pull the filament that is on its holder out of the tube.	Das Filament auf seinem Halter aus dem Schlauch ziehen.
+Push the filament of its holder into the tube, until it stops.	Das Filament seines Halters in den Schlauch schieben, bis es anstößt.
+Look whether filament comes out of the nozzle.	Nachsehen, ob Filament aus der Düse kommt.
+If none does, push it a little further and choose Retry on its screen.	Wenn nicht, es etwas weiter schieben und auf seinem Bildschirm Retry wählen.
+There is no filament left on its holder.	Auf seinem Halter ist kein Filament mehr.
+It shows error {1}-{2}: its screen says more.	Er zeigt Fehler {1}-{2}: Auf seinem Bildschirm steht mehr.
+It wants an API key: say it in its settings.	Er will einen API-Schlüssel: In seinen Einstellungen angeben.
+It answered with error {1}.	Er antwortete mit Fehler {1}.
+Nothing answers on the USB cable.	Am USB-Kabel antwortet nichts.
+Something answers there, and it is not Moonraker.	Dort antwortet etwas, und es ist nicht Moonraker.
+It cannot print now.	Er kann jetzt nicht drucken.
+The connection was lost while the file was sent.	Die Verbindung ging verloren, während die Datei gesendet wurde.
+It answered with something odd.	Er antwortete etwas Seltsames.
+The file did not get there.	Die Datei kam nicht an.
+The printer is not connected any more.	Der Drucker ist nicht mehr verbunden.
+The printer does not know this device yet: that takes a USB stick with two files on it.	Der Drucker kennt dieses Gerät noch nicht: Dazu braucht es einen USB-Stick mit zwei Dateien.
+This device has another address now, {1}.	Dieses Gerät hat jetzt eine andere Adresse, {1}.
+The printer looks for it at {1}, so it needs a new USB stick.	Der Drucker sucht es unter {1}, also braucht er einen neuen USB-Stick.
+The printer has not come yet.	Der Drucker hat sich noch nicht gemeldet.
+A printer came that does not say what it should.	Es meldete sich ein Drucker, der nicht sagt, was er sollte.
+Load the settings from the USB stick on it once more, and do not add it to Connect there.	Die Einstellungen auf ihm noch einmal vom USB-Stick laden, und ihn dort nicht zu Connect hinzufügen.
+The printer cannot write the file.	Der Drucker kann die Datei nicht schreiben.
+Look at its USB stick: is it full?	Seinen USB-Stick ansehen: Ist er voll?
+The printer did not take the file.	Der Drucker hat die Datei nicht angenommen.
+The printer does not do that now.	Der Drucker tut das jetzt nicht.
+The printer says: {1}.	Der Drucker sagt: {1}.
+The printer does not answer to that.	Der Drucker antwortet darauf nicht.
+The printer has no place for the file.	Der Drucker hat keinen Platz für die Datei.
+Put a USB stick into it.	Einen USB-Stick hineinstecken.
+MMU slot	MMU-Fach
+“{1}” makes no sense in it.	„{1}“ ergibt darin keinen Sinn.
+It drills with T{1}, and does not say how wide that is.	Sie bohrt mit T{1} und sagt nicht, wie breit das ist.
+It drills before it says with what.	Sie bohrt, bevor sie sagt, womit.
+A hole is nowhere.	Ein Loch ist nirgendwo.
+There is a number that cannot be.	Eine Zahl darin kann nicht sein.
+There is nothing yet.	Es gibt noch nichts.
+It is neither a Gerber file nor a drill file.	Es ist weder eine Gerber- noch eine Bohrdatei.
+There is no such file.	Diese Datei gibt es nicht.
+It draws before it says with what.	Sie zeichnet, bevor sie sagt, womit.
+It draws a line with something that is neither round nor a rectangle, which no program should.	Sie zeichnet eine Linie mit etwas, das weder rund noch ein Rechteck ist, was kein Programm tun sollte.
+It draws with D{1}, and does not say what that is.	Sie zeichnet mit D{1} und sagt nicht, was das ist.
+It is drawn as a negative, which is not read.	Sie ist als Negativ gezeichnet, und das wird nicht gelesen.
+The end of it is missing.	Ihr Ende fehlt.
+There is more in it than this can work with.	Darin ist mehr, als hier zu bewältigen ist.
+end mill, {1} mm	Schaftfräser, {1} mm
+There is nothing in these files that a mill could cut.	In diesen Dateien ist nichts, was eine Fräse schneiden könnte.
+A board with copper on both sides takes pins to be turned over on, or a camera on the mill.	Eine Platine mit Kupfer auf beiden Seiten braucht Stifte, auf denen sie umgedreht wird, oder eine Kamera an der Fräse.
+drill, {1} mm	Bohrer, {1} mm
+{1} take a drill of {2} mm.	{1} brauchen einen Bohrer von {2} mm.
+The holes that the camera looks for	Die Löcher, nach denen die Kamera sucht
+The pins	Die Stifte
+The lines of the board's edge do not close, so there is no telling what is inside.	Die Linien am Rand der Platine schließen sich nicht, also lässt sich nicht sagen, was innen ist.
+There is nothing here that these tools could do.	Hier ist nichts, was diese Werkzeuge tun könnten.
+A tape has nothing in it.	In einem Gurt ist nichts.
+The needle has to go across higher: what hangs on it would touch the tape with {1}.	Die Nadel muss höher fahren: Was an ihr hängt, würde den Gurt mit {1} berühren.
+The needle has to go across higher: what hangs on it would touch parts that are on a board.	Die Nadel muss höher fahren: Was an ihr hängt, würde Teile auf einer Platine berühren.
+, after turning the stock over	, nach dem Umdrehen des Rohmaterials
+ball nose, {1} mm	Kugelfräser, {1} mm
+Failed calibration - sensor not updating for each step	Kalibrierung fehlgeschlagen - der Sensor ändert sich nicht bei jedem Schritt
+Unable to write to tle5012b chip	Der Chip tle5012b lässt sich nicht beschreiben
+stepper not defined	Kein Stepper angegeben
+MT6826S Run calibration sequence	Kalibrierablauf des MT6826S starten
+Motor will do 18+ rotations - ensure pulley is disconnected	Der Motor dreht sich mehr als 18-mal - die Riemenscheibe muss abgekoppelt sein
+Nobody knows how far a turn of {1} is	Niemand weiß, wie weit eine Umdrehung von {1} ist
+Calibration failed	Kalibrierung fehlgeschlagen
+Calibration success, please poweroff sensor	Kalibrierung gelungen, bitte den Sensor stromlos machen
+Unable to query {1} chip	Der Chip {1} lässt sich nicht abfragen
+Failed calibration - incomplete sensor data	Kalibrierung fehlgeschlagen - unvollständige Sensordaten
+Driver phase not known for {1}	Die Phase des Treibers von {1} ist nicht bekannt
+No Mag: {1}	Kein Magnet: {1}
+Weak Mag: {1}	Schwacher Magnet: {1}
+Under Voltage: {1}	Unterspannung: {1}
+No Calibration	Keine Kalibrierung
+Running Calibration	Kalibrierung läuft
+Calibration Failed	Kalibrierung fehlgeschlagen
+Calibration Successful	Kalibrierung gelungen
+The value '{1}' is not valid for {2}	Der Wert '{1}' ist für {2} nicht gültig
+How fast it swings at which height: SAVE_CONFIG writes that down	Wie schnell sie in welcher Höhe schwingt: SAVE_CONFIG schreibt das auf
+PROBE_SPEED is no speed	PROBE_SPEED ist keine Geschwindigkeit
+Main calibration data not available.	Die Hauptkalibrierdaten sind nicht verfügbar.
+Must complete PROBE_EDDY_CURRENT_CALIBRATE first	Zuerst muss PROBE_EDDY_CURRENT_CALIBRATE abgeschlossen sein
+Must complete valid 'refine' step first	Zuerst muss ein gültiger Schritt 'refine' abgeschlossen sein
+Please provide a valid TAP parameter	Bitte einen gültigen Parameter TAP angeben
+Run tap probe for last tap analysis.	Für die letzte Tap-Auswertung zuerst mit Tap messen.
+Last tap: z={1} f={2} s={3} q={4}	Letzter Tap: z={1} f={2} s={3} q={4}
+Warning!	Achtung!
+Last tap did not succeed.	Der letzte Tap ist nicht gelungen.
+{1}: Z Calibration Temperature set to {2}.	{1}: Z-Kalibriertemperatur auf {2} gesetzt.
+SAVE_CONFIG writes that down	SAVE_CONFIG schreibt das auf
+Must complete valid 'tap' probe first	Zuerst muss eine gültige Messung mit 'tap' abgeschlossen sein
+TAP_THRESHOLD tests should remain below {1}	Tests mit TAP_THRESHOLD sollten unter {1} bleiben
+The probe felt nothing	Die Sonde hat nichts gespürt
+Tap probing reports z={1}	Das Messen mit Tap ergibt z={1}
+Frequency stops decreasing at step {1}	Die Frequenz sinkt ab Schritt {1} nicht mehr
+Frequency too noisy at step {1} -> {2}: diff {3}, MAD_Hz {4} -> {5}	Die Frequenz rauscht zu stark bei Schritt {1} -> {2}: Differenz {3}, MAD_Hz {4} -> {5}
+Failed calibration - No usable data	Kalibrierung fehlgeschlagen - keine brauchbaren Daten
+probe_eddy_current: noise {1}mm, MAD_Hz={2}, total frequency range: {3} Hz	probe_eddy_current: Rauschen {1}mm, MAD_Hz={2}, gesamter Frequenzbereich: {3} Hz
+There is no [temperature_probe] of that name	Es gibt kein [temperature_probe] mit diesem Namen
+Printer must be homed before calibration	Vor der Kalibrierung ist eine Referenzfahrt nötig
+Already in probe drift calibration.	Die Driftkalibrierung der Sonde läuft bereits.
+Use TEMPERATURE_PROBE_COMPLETE or ABORT to exit.	Mit TEMPERATURE_PROBE_COMPLETE oder ABORT beenden.
+{1} is no number	{1} ist keine Zahl
+Invalid STEP and/or TARGET parameters resulted in too few expected samples	Ungültige Parameter STEP und/oder TARGET ergeben zu wenige Messungen
+temperature_probe: collected sample {1}/{2} at temp {3}C, next sample scheduled at temp {4}C	temperature_probe: Messung {1}/{2} bei {3}C genommen, die nächste folgt bei {4}C
+{1}: calibration aborted	{1}: Kalibrierung abgebrochen
+calibration error, unable to fit polynomial	Kalibrierfehler, es passt kein Polynom
+{1}: invalid calibration detected, curves overlap at temp {2}C.	{1}: ungültige Kalibrierung, die Kurven überschneiden sich bei {2}C.
+{1}: generated {2} 2D polynomials.	{1}: {2} 2D-Polynome erzeugt.
+Working on calibration...	Kalibrierung wird berechnet...
+delta_radius: {1}.	delta_radius: {1}.
+shoulder_radius: {1} shoulder_height: {2}.	shoulder_radius: {1} shoulder_height: {2}.
+Delta calibrate is only for delta printers	Die Delta-Kalibrierung ist nur für Delta-Drucker
+MANUAL_HEIGHT is no height	MANUAL_HEIGHT ist keine Höhe
+Adding manual height: {1},{2},{3} is actually z={4}	Höhe von Hand hinzugefügt: {1},{2},{3} ist in Wirklichkeit z={4}
+Unknown calibrate action	Unbekannte Kalibrieraktion
+Not all measurements provided	Es sind nicht alle Messungen angegeben
+Must run basic calibration with DELTA_CALIBRATE first	Zuerst muss die Grundkalibrierung mit DELTA_CALIBRATE laufen
+Parameter '{1}' must have {2} values	Der Parameter '{1}' muss {2} Werte haben
+Unable to parse parameter '{1}'	Der Parameter '{1}' ist nicht lesbar
+it has no gcode	es hat kein gcode
+initial_duration is no time	initial_duration ist keine Zeit
+Printer is ready	Der Drucker ist bereit
+All that there is: docs/machine.md, G-code	Alles, was es gibt: docs/machine.md, G-code
+Invalid STEPPER '{1}' specified	Ungültiger STEPPER '{1}' angegeben
+A valid string that references at least one carriage must be provided for '{1}'	Für '{1}' ist ein gültiger Text nötig, der mindestens einen Schlitten nennt
+SET_STEPPER_CARRIAGES cannot add or remove carriages that the stepper controls	SET_STEPPER_CARRIAGES kann keine Schlitten hinzufügen oder entfernen, die der Stepper bewegt
+Filament width:{1}	Filamentbreite:{1}
+sensor disabled	Sensor ausgeschaltet
+not present	nicht vorhanden
+Filament diameter: {1}	Filamentdurchmesser: {1}
+Filament state: {1}	Filamentzustand: {1}
+Width sensor: {1}	Breitensensor: {1}
+Flow compensation: {1}	Flussausgleich: {1}
+Filament dia (measured mm): {1}	Filamentdurchmesser (gemessen, mm): {1}
+Filament NOT present	Filament NICHT vorhanden
+Filament width measurements cleared!	Messungen der Filamentbreite gelöscht!
+Filament width sensor: ON	Filamentbreitensensor: AN
+Filament width sensor: OFF	Filamentbreitensensor: AUS
+Filament width sensor is already On	Der Filamentbreitensensor ist schon an
+Filament width sensor Turned On	Filamentbreitensensor eingeschaltet
+Filament width sensor is already Off	Der Filamentbreitensensor ist schon aus
+Filament width sensor Turned Off	Filamentbreitensensor ausgeschaltet
+Filament width logging: {1}	Aufzeichnen der Filamentbreite: {1}
+Already in a manual Z probe.	Eine Z-Messung von Hand läuft bereits.
+Use ABORT to abort it.	Mit ABORT abbrechen.
+Already in bed_screws helper; use ABORT to exit	Die Hilfe für die Bettschrauben läuft bereits; mit ABORT beenden
+SPEED is no speed	SPEED ist keine Geschwindigkeit
+Not supported manual method	Diese Methode geht nicht von Hand
+AXIS_TWIST_COMPENSATION requires [probe] to be defined	AXIS_TWIST_COMPENSATION braucht einen Abschnitt [probe]
+SAMPLE_COUNT to probe must be 2 to {1}	SAMPLE_COUNT muss 2 bis {1} sein
+AXIS_TWIST_COMPENSATION requires {1} to be defined	AXIS_TWIST_COMPENSATION braucht {1}
+Starting manual Z probe.	Z-Messung von Hand beginnt.
+Use TESTZ to adjust position.	Mit TESTZ die Höhe anpassen.
+Finish with ACCEPT or ABORT command.	Mit ACCEPT oder ABORT beenden.
+WARNING: No change in position (reached stepper resolution)	ACHTUNG: Keine Änderung der Position (kleinster Schritt des Motors erreicht)
+TESTZ: unable to parse '{1}'	TESTZ: '{1}' ist nicht lesbar
+Manual probe failed!	Messung von Hand fehlgeschlagen!
+Use TESTZ commands to position the	Mit TESTZ die Düse in Position bringen,
+nozzle prior to running ACCEPT.	bevor ACCEPT ausgeführt wird.
+Z position is {1}	Die Z-Position ist {1}
+AXIS_TWIST_COMPENSATION_CALIBRATE: Calibration complete, offsets: {1}, mean z_offset: {2}.	AXIS_TWIST_COMPENSATION_CALIBRATE: Kalibrierung fertig, Versätze: {1}, mittlerer z_offset: {2}.
+[bed_mesh] does not say where it is	[bed_mesh] sagt nicht, wo es ist
+BED_MESH_CALIBRATE: that makes no sense: {1}	BED_MESH_CALIBRATE: Das ergibt keinen Sinn: {1}
+screw at {1},{2}	Schraube bei {1},{2}
+Adjust {1}.	{1} einstellen.
+Then run ACCEPT, ADJUSTED, or ABORT	Dann ACCEPT, ADJUSTED oder ABORT ausführen
+Use ADJUSTED if a significant screw adjustment is made	ADJUSTED verwenden, wenn die Schraube deutlich verstellt wurde
+Bed screws tool completed successfully	Die Bettschrauben sind fertig eingestellt
+variable_{1} is no value: {2}	variable_{1} ist kein Wert: {2}
+a line is too long	eine Zeile ist zu lang
+Precise homing failed: {1}	Genaue Referenzfahrt fehlgeschlagen: {1}
+filament sensor: {1}	Filamentsensor: {1}
+The filament sensor in the print head says nothing	Der Filamentsensor im Druckkopf sagt nichts
+not detected	nicht erkannt
+Filament Sensor {1}: filament {2}	Filamentsensor {1}: Filament {2}
+SET_GCODE_VARIABLE: there is no macro {1}	SET_GCODE_VARIABLE: Es gibt kein Makro {1}
+{1} has no variable '{2}'	{1} hat keine Variable '{2}'
+VARIABLE must not contain upper case	VARIABLE darf keine Großbuchstaben enthalten
+there is no room to save more variables	für weitere Variablen ist kein Platz
+it calls itself	es ruft sich selbst auf
+Malformed command '{1}'	Fehlerhafter Befehl '{1}'
+Error on '{1}': missing {2}	Fehler bei '{1}': {2} fehlt
+[{1}]: Invalid axes_map parameter	[{1}]: Ungültiger Parameter axes_map
+Error on '{1}': unable to parse {2}	Fehler bei '{1}': {2} ist nicht lesbar
+WIPER must be between 0 and {1}	WIPER muss zwischen 0 und {1} liegen
+New value for DIGIPOT = {1}, wiper = {2}	Neuer Wert für DIGIPOT = {1}, Schleifer = {2}
+BLTouch commands: {1}	BLTouch-Befehle: {1}
+BLTouch output modes: 5V, OD	BLTouch-Ausgangsarten: 5V, OD
+Storing BLTouch output mode: {1}	BLTouch-Ausgangsart wird gespeichert: {1}
+MEAS_TIME must be above 0 and at most 60	MEAS_TIME muss über 0 und höchstens 60 sein
+Error on '{1}': missing AXIS	Fehler bei '{1}': AXIS fehlt
+Unsupported axis '{1}'	Achse '{1}' geht nicht
+Invalid format of axis '{1}'	Ungültiges Format der Achse '{1}'
+Unable to parse axis direction '{1}'	Die Richtung der Achse '{1}' ist nicht lesbar
+Name '{1}' is not valid for CHIPS parameter	Der Name '{1}' ist für den Parameter CHIPS nicht gültig
+Invalid POINT parameter, must be 'x,y,z'	Ungültiger Parameter POINT, er muss 'x,y,z' sein
+Unsupported output '{1}', only 'resonances' and 'raw_data' are supported	Die Ausgabe '{1}' geht nicht, nur 'resonances' und 'raw_data'
+SmartEffector sensitivity was reset	Die Empfindlichkeit des SmartEffector wurde zurückgesetzt
+{1} must have minimum of 0.0	{1} muss mindestens 0.0 sein
+control_pin must be set in [smart_effector] for sensitivity programming	Zum Einstellen der Empfindlichkeit muss control_pin in [smart_effector] stehen
+probing accelartion: {1}	Beschleunigung beim Messen: {1}
+probing acceleration control disabled	Die Beschleunigung beim Messen wird nicht gesteuert
+probe recovery time: {1}	Ruhezeit vor dem Messen: {1}
+probe recovery time disabled	Keine Ruhezeit vor dem Messen
+PULLUP must be above 0.0	PULLUP muss über 0.0 sein
+Available ADC objects: {1}	Verfügbare ADC-Objekte: {1}
+ADC object "{1}" has value {2} (timestamp {3})	Das ADC-Objekt "{1}" hat den Wert {2} (Zeitpunkt {3})
+resistance {1} (with {2} pullup)	Widerstand {1} (mit {2} Pull-up)
+Unknown register name '{1}'	Unbekannter Registername '{1}'
+Unable to read tmc '{1}'	Der TMC '{1}' lässt sich nicht lesen
+The board did not do it	Die Platine hat es nicht getan
+'{1}' has not been read yet	'{1}' wurde noch nicht gelesen
+{1}: reg_drive_current: {2}	{1}: reg_drive_current: {2}
+The SAVE_CONFIG command will update the printer config file	Der Befehl SAVE_CONFIG schreibt das in die Einstellungen
+with the above and restart the printer.	des Druckers und startet ihn neu.
+The coil does not answer	Die Spule antwortet nicht
+Accelerometer REG[{1}] = {2}	Beschleunigungssensor REG[{1}] = {2}
+Failed to read or set an accelerometer register	Ein Register des Beschleunigungssensors ließ sich nicht lesen oder setzen
+No accelerometer measurements found	Keine Messungen des Beschleunigungssensors gefunden
+accelerometer values (x, y, z): {1}, {2}, {3}	Werte des Beschleunigungssensors (x, y, z): {1}, {2}, {3}
+Axes noise for {1}-axis accelerometer: {2} (x), {3} (y), {4} (z)	Rauschen der Achsen für den Beschleunigungssensor der Achse {1}: {2} (x), {3} (y), {4} (z)
+Bed Mesh state has been saved to profile [{1}] for the current session.	Das Bettnetz ist für diese Sitzung im Profil [{1}] gespeichert.
+Value for parameter 'PROFILE' must be specified	Für den Parameter 'PROFILE' muss ein Wert angegeben sein
+Invalid syntax '{1}'	Ungültige Schreibweise '{1}'
+Value for parameter '{1}' must be specified	Für den Parameter '{1}' muss ein Wert angegeben sein
+Profile 'default' is reserved, please choose another profile name.	Das Profil 'default' ist reserviert, bitte einen anderen Namen wählen.
+Unable to save to profile [{1}], the bed has not been probed	Speichern im Profil [{1}] geht nicht, das Bett wurde nicht vermessen
+No profile named [{1}] to remove	Es gibt kein Profil [{1}] zum Entfernen
+Profile [{1}] removed from storage for this session.	Das Profil [{1}] ist für diese Sitzung entfernt.
+Bed has not been probed	Das Bett wurde nicht vermessen
+Mesh Leveling Probed Z positions:	Gemessene Z-Positionen des Bettnetzes:
+Search Height: {1}	Suchhöhe: {1}
+Mesh Average: {1}	Mittel des Netzes: {1}
+Mesh Range: min={1} max={2}	Bereich des Netzes: min={1} max={2}
+Interpolation Algorithm: {1}	Interpolation: {1}
+Measured points:	Gemessene Punkte:
+Palette 2 is not connected, connect first	Palette 2 ist nicht verbunden, zuerst verbinden
+[palette2]: {1} cannot be that	[palette2]: {1} kann nicht so sein
+[palette2]: serial is missing	[palette2]: serial fehlt
+Disconnecting from Palette 2	Verbindung zu Palette 2 wird getrennt
+Palette 2: too much or too little filament goes in	Palette 2: Es geht zu viel oder zu wenig Filament hinein
+Palette 2 firmware version is too old, update to at least 9.0.9	Die Firmware der Palette 2 ist zu alt, mindestens 9.0.9 ist nötig
+Palette 2: error{1}	Palette 2: Fehler{1}
+Unable to auto load filament, extruder is below minimum temp	Filament lässt sich nicht automatisch laden, der Extruder ist zu kalt
+Palette 2 serial port is already active, disconnect first	Der serielle Anschluss der Palette 2 ist schon aktiv, zuerst trennen
+No response from Palette 2	Keine Antwort von Palette 2
+Palette 2 waiting on user to complete setup	Palette 2 wartet, bis die Einrichtung fertig ist
+Cannot initialize print, palette 2 is not connected	Der Druck lässt sich nicht vorbereiten, Palette 2 ist nicht verbunden
+Incorrectly formatted splice command	Falsch geschriebener Spleißbefehl
+Cannot auto load when the Palette 2 is not ready	Automatisches Laden geht nicht, solange die Palette 2 nicht bereit ist
+Stats not available for stepper {1}	Für den Stepper {1} gibt es keine Statistik
+No steppers found. (Be sure to home at least once.)	Keine Stepper gefunden. (Mindestens eine Referenzfahrt ist nötig.)
+{1}: trigger_phase={2}/{3} (range {4} to {5})	{1}: trigger_phase={2}/{3} (Bereich {4} bis {5})
+The SAVE_CONFIG command will update the printer config	Der Befehl SAVE_CONFIG schreibt diese Werte in die Einstellungen
+file with these parameters and restart the printer.	des Druckers und startet ihn neu.
+[corexy_home_refine] needs [stepper_x] and [stepper_y]	[corexy_home_refine] braucht [stepper_x] und [stepper_y]
+[corexy_home_refine] needs the same steps of X and Y	[corexy_home_refine] braucht die gleichen Schritte bei X und Y
+Precise homing isn't calibrated.	Die genaue Referenzfahrt ist nicht kalibriert.
+Run COREXY_HOME_CALIBRATE first	Zuerst COREXY_HOME_CALIBRATE ausführen
+nobody knows how its motors stand	niemand weiß, wie seine Motoren stehen
+its motors make other steps	seine Motoren machen andere Schritte
+the head did not get to an end	der Kopf kam an kein Ende
+an end is further than expected	ein Ende ist weiter weg als erwartet
+a motor is held up before it gets to an end	ein Motor wird aufgehalten, bevor er an ein Ende kommt
+no two ways are as long	keine zwei Wege sind gleich lang
+{1}: {2} after {3} steps ({4} mm), {5} after {6} ({7} mm): {8}, {9} rounds	{1}: {2} nach {3} Schritten ({4} mm), {5} nach {6} ({7} mm): {8}, {9} Runden
+it is somewhere else each time	es ist jedes Mal woanders
+two places do not agree	zwei Stellen passen nicht zusammen
+Precise homing is calibrated: {1}, {2} rounds.	Die genaue Referenzfahrt ist kalibriert: {1}, {2} Runden.
+One motor finds the end of {1} {2} mm away and that of {3} {4} mm, and both {5} mm	Ein Motor findet das Ende von {1} in {2} mm Entfernung und das von {3} in {4} mm, und beide in {5} mm
+{1} rough homes ended within {2} mm of where most do.	{1} grobe Referenzfahrten endeten höchstens {2} mm von der Stelle, an der die meisten enden.
+{1} mm would do	{1} mm würden reichen
+SAVE_CONFIG writes it down	SAVE_CONFIG schreibt es auf
+a motor has lost steps	ein Motor hat Schritte verloren
+its places are not as far apart as they should be	seine Stellen sind nicht so weit auseinander, wie sie sein sollten
+Nothing to do: Z Offset is 0	Nichts zu tun: Der Z-Versatz ist 0
+{1}: {2} at {3} Hz leaves {4}% of the ringing, up to {5} mm/s².	{1}: {2} bei {3} Hz lässt {4}% der Schwingung übrig, bis {5} mm/s².
+The motor of {1} shakes {2}% less forwards and {3}% less backwards.	Der Motor von {1} rüttelt vorwärts {2}% und rückwärts {3}% weniger.
+ENABLE is 0 or 1	ENABLE ist 0 oder 1
+What drives the motors of X and Y cannot do that	Was die Motoren von X und Y antreibt, kann das nicht
+Phase stepping is {1}.	Phase Stepping ist {1}.
+Shaken along {1} it rings most at	Entlang {1} gerüttelt schwingt es am stärksten bei
+There is no such sensor	Diesen Sensor gibt es nicht
+STATE is NINS, INS or SAVE	STATE ist NINS, INS oder SAVE
+What the sensor says makes no sense: is it wired?	Was der Sensor sagt, ergibt keinen Sinn: Ist er angeschlossen?
+It says the same with and without filament	Er sagt mit und ohne Filament dasselbe
+There is no hotend {1} in [hotends]	In [hotends] gibt es kein Hotend {1}
+Skew {1}: SAVE_CONFIG writes that down	Schräglage {1}: SAVE_CONFIG schreibt das auf
+No samples returned from sensor!	Der Sensor lieferte keine Messungen!
+Collecting load cell data for 10 seconds...	10 Sekunden lang werden Daten der Wägezelle gesammelt...
+Already Calibrating a Load Cell.	Eine Wägezelle wird bereits kalibriert.
+Use ABORT to quit.	Mit ABORT beenden.
+Starting load cell calibration.	Die Kalibrierung der Wägezelle beginnt.
+1.) Remove all load and run TARE.	1.) Alle Last entfernen und TARE ausführen.
+Complete calibration with the ACCEPT command.	Die Kalibrierung mit ACCEPT abschließen.
+Use the ABORT command to quit.	Mit ABORT beenden.
+{1} is out of range	{1} liegt außerhalb des Bereichs
+Tap the load cell {1} times:	Die Wägezelle {1}-mal antippen:
+You must use TARE first.	Zuerst muss TARE ausgeführt werden.
+GRAMS has to be from 50 to 25000	GRAMS muss von 50 bis 25000 sein
+Calibration process is incomplete, aborting	Die Kalibrierung ist unvollständig und wird abgebrochen
+Load cell calibration settings:	Kalibrierwerte der Wägezelle:
+Load cell calibration aborted	Kalibrierung der Wägezelle abgebrochen
+Test timeout out	Zeit für den Test abgelaufen
+Tap Detected!	Antippen erkannt!
+Test complete, {1} taps detected	Test fertig, {1}-mal Antippen erkannt
+Sensor reported {1} errors while sampling	Der Sensor meldete {1} Fehler beim Messen
+Some samples are saturated (+/-100%)	Einige Messungen sind am Anschlag (+/-100%)
+Load cell tare value: {1}% ({2})	Tarawert der Wägezelle: {1}% ({2})
+WARNING: tare value is more than 2% away from 0!	ACHTUNG: Der Tarawert liegt mehr als 2% von 0 entfernt!
+The load cell's range will be impacted.	Der Messbereich der Wägezelle wird dadurch kleiner.
+Check for external force on the load cell.	Prüfen, ob von außen etwas auf die Wägezelle drückt.
+Now apply a known force to the load cell and enter the force value with: CALIBRATE GRAMS=nnn	Jetzt eine bekannte Kraft auf die Wägezelle geben und ihren Wert eingeben mit: CALIBRATE GRAMS=nnn
+Calibration value: {1}% ({2}), Counts/gram: {3}, Total capacity: +/- {4}Kg	Kalibrierwert: {1}% ({2}), Zähler/Gramm: {3}, gesamter Bereich: +/- {4}Kg
+ERROR: Tare and Calibration readings are the same!	FEHLER: Tara- und Kalibriermessung sind gleich!
+Check wiring and validate sensor with READ_LOAD_CELL command.	Die Verkabelung prüfen und den Sensor mit READ_LOAD_CELL testen.
+ERROR: Tare and Calibration readings are less than 1% different!	FEHLER: Tara- und Kalibriermessung unterscheiden sich um weniger als 1%!
+Use more force when calibrating or a higher sensor gain.	Beim Kalibrieren mehr Kraft oder eine höhere Verstärkung des Sensors verwenden.
+Invalid counts per gram value	Ungültiger Wert für Zähler pro Gramm
+WARNING: Load cell capacity is less than 1kg!	ACHTUNG: Der Bereich der Wägezelle ist kleiner als 1kg!
+Check wiring and consider using a lower sensor gain.	Die Verkabelung prüfen und eine niedrigere Verstärkung des Sensors erwägen.
+WARNING: Load cell capacity is more than 25Kg!	ACHTUNG: Der Bereich der Wägezelle ist größer als 25Kg!
+Check wiring and consider using a higher sensor gain.	Die Verkabelung prüfen und eine höhere Verstärkung des Sensors erwägen.
+Accept calibration with the ACCEPT command.	Die Kalibrierung mit ACCEPT übernehmen.
+Sensor reported no errors	Der Sensor meldete keine Fehler
+Sensor reported errors: {1} errors, {2} overflows	Der Sensor meldete Fehler: {1} Fehler, {2} Überläufe
+999 or more	999 oder mehr
+Samples Collected: {1}	Gesammelte Messungen: {1}
+Measured samples per second: {1}, configured: {2}	Messungen pro Sekunde: {1}, eingestellt: {2}
+Good samples: {1}, Saturated samples: {2}, Unique values: {3}	Gute Messungen: {1}, am Anschlag: {2}, verschiedene Werte: {3}
+Sample range: [{1}% to {2}%]	Messbereich: [{1}% bis {2}%]
+Sample range / sensor capacity: {1}%	Messbereich / Bereich des Sensors: {1}%
+it has no text	es hat keinen Text
+{1} is no value	{1} ist kein Wert
+there is no '{1}'	es gibt kein '{1}'
+INDEX is no light	INDEX ist kein Licht
+Unknown display_template '{1}'	Unbekanntes display_template '{1}'
+Invalid display_template parameter: {1}	Ungültiger Parameter für display_template: {1}
+too many things go by a template	zu viele Dinge richten sich nach einer Vorlage
+Invalid parameter to display_template {1}	Ungültiger Parameter für display_template {1}
+Invalid NAME parameter	Ungültiger Parameter NAME
+{1} measurements started	Messungen gestartet: {1}
+Writing raw {1} data to {2}.csv, under Recordings in the app	Rohdaten von {1} werden in {2}.csv geschrieben, unter Aufzeichnungen in der App
+mm to the right	mm nach rechts
+mm to the back, or the bed to the front	mm nach hinten, oder das Bett nach vorne
+mm up, or the bed down	mm nach oben, oder das Bett nach unten
+front left corner	vordere linke Ecke
+behind	hinten
+in front	vorne
+the needle	die Nadel
+needle	Nadel
+the jig	die Vorrichtung
+drill	Bohrer
+end mill	Schaftfräser
+ball nose	Kugelfräser
+V-bit	V-Stichel
+any	beliebig
+done	fertig
+Mill	Fräse
+Pick and place	Bestücken
+{1} kinds	{1} Sorten
+{1} files	{1} Dateien
+1 piece	1 Stück
+{1} pieces	{1} Stück
+{1} models	{1} Modelle
+1 model	1 Modell
+{1} changed	{1} geändert
+{1} switch	Schalter {1}
+Nozzle {1} °C	Düse {1} °C
+Bed {1} °C	Bett {1} °C
+Nozzle, °C	Düse, °C
+Bed, °C	Bett, °C
+{1} boards	{1} Platinen
+1 board	1 Platine
+{1} tapes	{1} Gurte
+1 tape	1 Gurt
+for {1}	für {1}
+release {1}	Ausgabe {1}
+{1} release {2}	{1} Ausgabe {2}
+Ultra	Ultra
+Super	Super
+Dynamic	Dynamisch
+Standard	Standard
+Low	Niedrig
+Fine	Fein
+Draft	Entwurf
+Extra Fine	Extrafein
+Extra Fast	Extraschnell
+Fast	Schnell
+Extra Coarse	Extragrob
+Coarse	Grob
+Here	Hier
+Not here	Hier nicht
+Erase	Radieren
+All settings	Alle Einstellungen
+All extruders	Alle Extruder
+No setting has that name.	Keine Einstellung heißt so.
+Try a shorter word.	Ein kürzeres Wort versuchen.
+Changed	Geändert
+This has to be a whole number.	Das muss eine ganze Zahl sein.
+This has to be a number.	Das muss eine Zahl sein.
+At least {1}{2}	Mindestens {1}{2}
+At least {1}	Mindestens {1}
+At most {1}{2}	Höchstens {1}{2}
+At most {1}	Höchstens {1}
+Undo the change to {1}	Änderung zurücknehmen: {1}
+Not ported yet, so it changes nothing.	Noch nicht übertragen, es ändert also nichts.
+{1}: what it does	{1}: was es bewirkt
+Change settings inside it	Einstellungen darin ändern
+Change infill inside it	Füllung darin ändern
+Print it as support	Als Stütze drucken
+Keep supports out of it	Stützen davon fernhalten
+Tap the side that should lie on the bed	Auf die Seite tippen, die auf dem Bett liegen soll
+Degrees around {1}	Grad um {1}
+Turn back around {1}	Zurückdrehen um {1}
+Turn around {1}	Drehen um {1}
+As in the file	Wie in der Datei
+Lay a side flat	Eine Seite flach legen
+Width	Breite
+Depth	Tiefe
+Height	Höhe
+Scale in percent	Maßstab in Prozent
+Scale, %	Maßstab, %
+Fill the bed	Das Bett füllen
+Brush size	Pinselgröße
+Where layers may begin and end	Wo Schichten beginnen und enden dürfen
+Where supports go, even with supports off	Wo Stützen hinkommen, auch wenn sie aus sind
+Printed by this extruder	Druckt dieser Extruder
+What to paint	Was gemalt wird
+Use	Verwendung
+Above the bed, mm	Über dem Bett, mm
+Extruder	Extruder
+Its own settings, {1} changed	Eigene Einstellungen, {1} geändert
+Its own settings	Eigene Einstellungen
+Add a block that changes a part	Einen Block hinzufügen, der einen Teil ändert
+How many copies	Wie viele Kopien
+Copied, but {1} do not fit on the bed	Kopiert, aber {1} passen nicht aufs Bett
+Added {1} copies, but {2} do not fit on the bed	{1} Kopien hinzugefügt, aber {2} passen nicht aufs Bett
+Copied	Kopiert
+Added {1} copies	{1} Kopien hinzugefügt
+Add copies	Kopien hinzufügen
+Outer wall	Äußere Wand
+Inner wall	Innere Wand
+Top and bottom	Oben und unten
+Support	Stütze
+Support interface	Stützschnittstelle
+Skirt or brim	Skirt oder Brim
+Wipe tower	Reinigungsturm
+Travel	Leerfahrt
+Travel, retracted	Leerfahrt, zurückgezogen
+This browser cannot show 3D.	Dieser Browser kann kein 3D zeigen.
+front right corner	vordere rechte Ecke
+back left corner	hintere linke Ecke
+back right corner	hintere rechte Ecke
+mm to the left	mm nach links
+mm to the front	mm nach vorne
+mm up	mm nach oben
+mm down	mm nach unten
+mm in, towards the nozzle	mm hinein, zur Düse hin
+mm out	mm heraus
+mm up the frame	mm den Rahmen hinauf
+mm forward, taking away what is on it	mm vorwärts, was darauf liegt, wird mitgenommen
+mm against the clock, seen from above	mm gegen den Uhrzeigersinn, von oben gesehen
+push the tool to the {1} {2} corner	Das Werkzeug in die Ecke {1} {2} schieben
+push the tool all the way to the {1}	Das Werkzeug ganz nach {1} schieben
+push the head to the {1} {2} corner, and turn Z {3}	Den Kopf in die Ecke {1} {2} schieben und Z {3} drehen
+push the head all the way to the {1}, and turn Z {2}	Den Kopf ganz nach {1} schieben und Z {2} drehen
+push the tool to the {1} {2} corner, and turn Z {3}	Das Werkzeug in die Ecke {1} {2} schieben und Z {3} drehen
+push the tool all the way to the {1}, and turn Z {2}	Das Werkzeug ganz nach {1} schieben und Z {2} drehen
+sparkle	Glitzer
+glow	Leuchtend
+marble	Marmor
+wood	Holz
+carbon	Carbon
+Nozzle {1} °C.	Düse {1} °C.
+1 change	1 Änderung
+about {1}	etwa {1}
+how is the mainboard connected?	wie ist die Hauptplatine angeschlossen?
+keep it	warm halten
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Es ist 0, wenn die Düse dann genau am Rand des Betts ist ({1}), und kleiner als 0, wenn sie darüber hinaus ist.
+Lists	Listen

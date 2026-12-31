@@ -5,6 +5,8 @@
 //
 //   node tools/shop-sim/words.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { check, file, picture as shoot, start, step, visit } from "./harness.mjs";
 
 let running, browser, page, app, failed = false;
@@ -16,7 +18,7 @@ const shows = async (what) => {
   for (let n = 0; ; n += 1) { const { words } = await screen("words"), now = words.join(" "); if (now.includes(what)) return now; if (n > 100) throw new Error(`failed: the screen does not say ${what}, but ${now}`); await new Promise((r) => setTimeout(r, 100)); }
 };
 try {
-  running = await start(0, [], "", { SHOP_MACHINES: "ada", SHOP_SPEED: "4" });
+  running = await start(0, [], "", { SHOP_MACHINES: "ada,router", SHOP_SPEED: "4" });
   process.env.LOCALE = "de-DE";
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
 
@@ -81,6 +83,37 @@ try {
   await says("#stations", "Is the bed empty?");
   await shows("Is the bed empty?");
   step("all eight are there, and English again");
+
+  // The slicers are pages of their own, which know nothing of other languages.
+  await app.locator("body").evaluate(() => setTongue("de"));
+  await says("#stations", "Ist es leer? (Bett)");
+  const de = new Map(readFileSync(join(import.meta.dirname, "../../words/de.tsv"), "utf8").split("\n").map((line) => line.split("\t")));
+  const triangles = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, c, e]) => [[a, b, c], [a, c, e]]), stl = Buffer.alloc(84 + 50 * triangles.length);
+  stl.writeUInt32LE(triangles.length, 80);
+  triangles.forEach((t, i) => t.flatMap((n) => [n & 1 ? 20 : 0, n & 2 ? 20 : 0, n & 4 ? 5 : 0]).forEach((v, k) => stl.writeFloatLE(v, 84 + 50 * i + 12 + 4 * k)));
+  for (const [how, frame, all] of [["Print it", "#slicer", ["Slice", "Add a model"]], ["Mill it", "#miller", ["Tip forward"]]]) {
+    await app.locator("#files").setInputFiles([{ name: "Size.stl", mimeType: "model/stl", buffer: stl }]);
+    await app.locator("#sheet").getByRole("button", { name: de.get(how), exact: true }).click();
+    const inside = app.frameLocator(frame);
+    for (const it of all) await inside.getByText(de.get(it), { exact: true }).first().waitFor({ timeout: 60000 });
+    await picture(frame.slice(1));
+    const left = await inside.locator("body").evaluate(() => [...hsTongue.missed]);
+    if (process.env.LEFT) console.log(left);
+    check(!left.some((it) => / .* /.test(it)), `all of it is in German: ${left}`);
+    await app.locator("body").evaluate(() => Object.values(benches).forEach((it) => it?.open && leaveBench(it)));
+  }
+  step("a slicer is in the language of the app");
+
+  // What was chosen in Home Secure's own app goes for this one, too, before anything was said here.
+  await page.evaluate(() => localStorage.setItem("home-secure/tongue", "fr"));
+  await page.reload();
+  await page.click("#unlock");
+  await page.locator(".devices li .open").first().click({ timeout: 20000 });
+  const french = Object.fromEntries(readFileSync(join(import.meta.dirname, "../../words/fr.tsv"), "utf8").split("\n").filter(Boolean).map((line) => line.split("\t")));
+  await says("#add", french["Add something to make"]);
+  await says("#tongue", french["This translation was made by a machine, and nobody has checked it."]);
+  await picture("from-outside");
+  step("it is in the language that was chosen in Home Secure");
 } catch (error) {
   failed = true;
   console.error(error);

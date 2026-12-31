@@ -256,6 +256,7 @@ addEventListener("message", (e) => {
     if (from && known?.state.rev !== rev) { if (known) known.fresh = 0; look(); } else if (!from && rev !== shop.rev) look(); else draw();
   } else if (e.data.name) {
     $("title").textContent = e.data.name;
+    if (typeof e.data.tongue === "string") { outside = e.data.tongue; speak(); }
   }
 });
 
@@ -719,20 +720,23 @@ let offered = null; // The browser's own, if nobody has said yet what they want.
 const tongues = {};
 const note = (key, value) => { try { if (value === undefined) return localStorage.getItem(`printspool.${key}`); if (value === null) localStorage.removeItem(`printspool.${key}`); else localStorage.setItem(`printspool.${key}`, value); } catch { /* It is asked again next time. */ } return null; };
 // What was chosen in this browser: a code, "" for English, or null for what the device has.
-let myTongue = note("tongue"), warned = note("tongue-warned");
+// `outside`: the same for the page that opened this, which remembers it for all apps. This one mostly has nowhere to.
+let myTongue = note("tongue"), outside = null, warned = note("tongue-warned");
+const mine = () => myTongue ?? outside;
 const choose = (code) => { myTongue = code; note("tongue", code); return speak(); };
 const said = (text) => (tongue ? tongue.text(text) : text);
 const named = () => new Set([...shop?.stations.flatMap((s) => [s.name, s.work?.name]) || [], ...shop?.packages.flatMap((p) => [p.name, plain(p.name), ...p.parts.map((part) => part.name)]) || [], ...shop?.gone.map((one) => one.name) || [], adding?.name, plain(adding?.name || ""), ...(adding?.files || []).map((f) => plain(f.name || ""))].filter(Boolean));
 const tongueOf = (code) => (tongues[code] ||= (async () => {
-  const make = await script("words.js", "hsWords"), { words, checked } = JSON.parse(await slicerText(`words-${code}.json`));
-  return { code, checked, all: Object.keys(words).length, ...make({ words, names: named, joins: code === "ja" ? "" : " " }) };
+  const make = await script("words.js", "hsWords"), [english, { words: is, checked }] = (await Promise.all(["en", code].map((it) => slicerText(`words-${it}.json`)))).map((it) => JSON.parse(it));
+  const all = { words: Object.fromEntries(english.map((it, i) => [it, is[i]])), joins: code === "ja" ? "" : " " };
+  return { code, checked, all: is.length, says: all, ...make({ ...all, names: named }) };
 })().catch((e) => { delete tongues[code]; throw e; }));
 async function speak() {
-  const want = myTongue ?? shop?.tongue ?? "", code = TONGUES[want] ? want : "";
+  const want = mine() ?? shop?.tongue ?? "", code = TONGUES[want] ? want : "";
   try {
     if (code !== (tongue?.code ?? "")) {
       const next = code ? await tongueOf(code) : null;
-      if ((myTongue ?? shop?.tongue ?? "") !== want) return;
+      if ((mine() ?? shop?.tongue ?? "") !== want) return;
       tongue = next;
       document.documentElement.lang = code || "en";
       for (const key of Object.keys(last)) delete last[key];
@@ -741,7 +745,7 @@ async function speak() {
       draw();
     }
     const theirs = (navigator.languages || [navigator.language]).map((it) => it.slice(0, 2)).find((it) => it === "en" || TONGUES[it]);
-    if (!tongue && !offered && myTongue === null && theirs && theirs !== "en") { offered = await tongueOf(theirs); draw(); }
+    if (!tongue && !offered && mine() === null && theirs && theirs !== "en") { offered = await tongueOf(theirs); draw(); }
   } catch { /* It stays in English, and is tried again the next time. */ }
 }
 const doubt = (it) => `<p class="small" style="margin:.3rem 0">${it.checked ? "Only a part of it has been checked by people." : "This translation was made by a machine, and nobody has checked it."} Where it matters, as with heat, mains power and what moves, go by the English.</p>`;
@@ -753,8 +757,8 @@ function tongueNotice() {
     return warned === tongue.code ? `<div class="row" id="doubt"><p class="grow small muted">${tongue.checked ? "Only a part of it has been checked by people." : "This translation was made by a machine, and nobody has checked it."}</p>${back}</div>`
       : `<div class="needs" id="doubt" style="margin:0 0 .8rem">${doubt(tongue)}<p class="small muted">What is not translated yet is in English.</p><div class="actions"><button class="main" data-act="tongue-warned">I understand</button>${back}</div></div>`;
   }
-  if (myTongue === "" && TONGUES[shop?.tongue]) return `<div class="row" id="doubt"><div class="grow"></div><button class="side" lang="${shop.tongue}" data-act="tongue" data-code="${shop.tongue}">${TONGUES[shop.tongue]}</button></div>`;
-  if (offered && myTongue === null) return `<div class="card" id="doubt" lang="${offered.code}">${inIt(offered, `<p>This app can be in ${TONGUES[offered.code]}, too.</p>${offered.checked < offered.all ? doubt(offered) : ""}<div class="actions"><button class="main" data-act="tongue" data-code="${offered.code}">Use it</button><button class="side" data-act="tongue" data-code="">No, thanks</button></div>`)}</div>`;
+  if (mine() === "" && TONGUES[shop?.tongue]) return `<div class="row" id="doubt"><div class="grow"></div><button class="side" lang="${shop.tongue}" data-act="tongue" data-code="${shop.tongue}">${TONGUES[shop.tongue]}</button></div>`;
+  if (offered && mine() === null) return `<div class="card" id="doubt" lang="${offered.code}">${inIt(offered, `<p>This app can be in ${TONGUES[offered.code]}, too.</p>${offered.checked < offered.all ? doubt(offered) : ""}<div class="actions"><button class="main" data-act="tongue" data-code="${offered.code}">Use it</button><button class="side" data-act="tongue" data-code="">No, thanks</button></div>`)}</div>`;
   return "";
 }
 /** Why everything is off is there in English, too, for as long as people have not checked the other. */
@@ -814,11 +818,12 @@ function moreMachines() {
 
 // While a finger is on something, nothing is drawn: a button that is replaced
 // under it would not be pressed. What came meanwhile is drawn when it lifts.
-let held = false, waiting = false, press = 0;
-addEventListener("pointerdown", () => { held = true; press += 1; }, true);
+// `down`: it has not lifted yet. An open sheet goes by that, as what a button does may draw it again at once.
+let held = false, down = false, waiting = false, press = 0;
+addEventListener("pointerdown", () => { held = down = true; press += 1; }, true);
 for (const over of ["pointerup", "pointercancel"]) {
   // The press itself comes a moment after the finger has lifted.
-  addEventListener(over, () => { const mine = press; setTimeout(() => { if (press !== mine) return; held = false; if (waiting) draw(); }, 60); }, true);
+  addEventListener(over, () => { const mine = press; down = false; setTimeout(() => { if (press !== mine) return; held = false; if (waiting) draw(); }, 60); }, true);
 }
 
 function draw() {
@@ -1135,7 +1140,7 @@ function open(drawing, back = false) {
   };
   const fresh = !sheet;
   leaveEye();
-  sheet = render; following = false; last.sheet = null; $("sheet").innerHTML = "";
+  sheet = Object.assign(() => { if (down) waiting = true; else render(); }, { now: render }); following = false; last.sheet = null; $("sheet").innerHTML = "";
   document.activeElement?.blur?.();
   render();
   if (!sheet) return;
@@ -1150,6 +1155,12 @@ function close(all = false) {
   leaveEye();
   sheet = null; following = false; $("layer").classList.remove("open");
   setTimeout(() => { if (!sheet) { $("layer").hidden = true; put("sheet", ""); } }, 280);
+}
+/** Opens a sheet with a camera's picture. If it is the one that is open it stays, and with it what somebody is about to press. */
+function openSeeing(of, drawing) {
+  if (!sheet || drawn_.of !== of) return open(Object.assign(drawing, { of }));
+  leaveEye();
+  sheet.now();
 }
 const heading = (title, leave = trail.length ? "Back" : "Done") => `<div class="top"><h3 class="big" style="margin:0">${title}</h3><button class="side" data-act="close">${leave}</button></div>`;
 const stepper = (value, act, more = "") => `<span class="stepper"><button data-act="${act}" data-by="-1" ${more} aria-label="Fewer">−</button><output>${value}</output><button data-act="${act}" data-by="1" ${more} aria-label="More">+</button></span>`;
@@ -1180,7 +1191,7 @@ function things(station, i) {
       case "heater_fan": case "controller_fan": return row(`Fan, goes by itself · ${now > 0 ? share(now) : "off"}`);
       case "temperature_fan": return row(`${degrees(now)}, cooled to ${degrees(to)} · fan ${power > 0 ? `${Math.round(100 * power)}%` : "off"}`, field("°C"));
       case "output_pin": case "pwm_tool": case "pwm_cycle_time": return thing.between ? row("Output", stepper(share(now), "thing-by", act)) : row("Output", `<button class="side" role="switch" aria-checked="${now > 0}" aria-label="${esc(nameOf(thing.is))}" data-act="thing-switch" ${act}>${now > 0 ? "On" : "Off"}</button>`);
-      case "led": case "neopixel": case "dotstar": case "pca9533": case "pca9632": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
+      case "led": case "neopixel": case "dotstar": case "pca9533": case "pca9632": return row("Lamp", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
       case "servo": return row("Servo", field("°"));
       case "heater_generic": return row(`${degrees(now)}${to ? `, set to ${degrees(to)}` : ""}`, field("°C"));
       case "temperature_sensor": case "temperature_probe": return row(degrees(now));
@@ -1331,7 +1342,7 @@ async function lookThrough(i) {
 }
 async function openEye(i) {
   blind = false;
-  open(() => eyeSheet(i));
+  openSeeing(`eye ${i}`, () => eyeSheet(i));
   const mine = $("eye"), { live } = await script("film.js", "hsFilm");
   // It may have been closed again meanwhile.
   if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); }, watched(shop.stations[i], i)?.id);
@@ -1376,7 +1387,7 @@ function sightSheet(i, which) {
 }
 async function openSight(i, which) {
   blind = false; choosing = false; again = false; touched = false;
-  open(() => sightSheet(i, which));
+  openSeeing(`${which} ${i}`, () => sightSheet(i, which));
   const mine = $("eye"), { live } = await script("film.js", "hsFilm");
   if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); }, shop.stations[i][which]?.id);
 }
@@ -2160,11 +2171,21 @@ function chooseSlicer() {
 // takes a moment to unpack.
 
 const FENCE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src data: blob:">`;
+/** For its page, which is in English: what puts it into the language that the app is in (words.js). It needs to know nothing of that. */
+async function inTongue() {
+  if (!tongue) return "";
+  const plainly = (text) => text.replaceAll("</script", "<\\/script"), as = (it) => JSON.stringify(it).replaceAll("<", "\\u003c");
+  return `<script>${plainly(await slicerText("words.js"))}
+{ const names = new Set(${as([...named()])}), add = (it) => { names.add(it); it = it.replace(/\\.[^.]+$/, ""); names.add(it.trim()).add(it.replace(/_+/g, " ").trim()); }, files = (some) => { for (const it of some ?? []) add(it.name); };
+addEventListener("message", ({ source, data }) => { if (source === parent) data?.names?.forEach?.(add); });
+addEventListener("change", (e) => files(e.target.files), true); addEventListener("drop", (e) => files(e.dataTransfer?.files), true);
+document.documentElement.lang = "${tongue.code}"; globalThis.hsTongue = hsWords({ ...${as(tongue.says)}, names: () => new Set(names) }); hsTongue.watch(document); }</script>`;
+}
 const benches = { print: null, cut: null, mill: null, step: null, board: null }; // The frame, which slicer is in it, and what it is open for.
 function newBench(what) {
   benches[what]?.element.remove();
   const { sha, name, interface: needs } = SLICERS[what].is(), element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
-  const mine = benches[what] = { what, sha, name, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
+  const mine = benches[what] = { what, sha, name, tongue: tongue?.code, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
   Object.assign(element, { id: SLICERS[what].id, className: "slicer", title: name, hidden: true });
   element.setAttribute("sandbox", "allow-scripts");
   port.onmessage = ({ data }) => hear(mine, data).catch(() => {});
@@ -2182,7 +2203,7 @@ function newBench(what) {
     await until(() => 4);
     await until(() => 4 + u32(front));
     const end = 4 + u32(front);
-    element.srcdoc = FENCE + await unzipped(front.subarray(4, end));
+    element.srcdoc = FENCE + await inTongue() + await unzipped(front.subarray(4, end));
     const loaded = new Promise((ok) => { element.onload = ok; });
     $("toast").before(element);
     await loaded;
@@ -2211,7 +2232,7 @@ const machines = (by) => shop.stations.map((s) => ({
 // Every slicer has its own way to say how a machine is sliced for, so its name is in front: that was Cura before there were others.
 function profileBy(slicing = "") { const at = slicing.indexOf("\n"); return at < 0 ? ["Cura", slicing] : [slicing.slice(0, at), slicing.slice(at + 1)]; }
 function tellBench() { for (const mine of Object.values(benches)) if (mine?.open) mine.port.postMessage({ machines: machines(mine.name) }); }
-const benchFor = (what) => { const mine = benches[what]; return mine?.sha === SLICERS[what].is().sha && !mine.spoilt ? mine : newBench(what); };
+const benchFor = (what) => { const mine = benches[what]; return mine?.sha === SLICERS[what].is().sha && mine.tongue === tongue?.code && !mine.spoilt ? mine : newBench(what); };
 async function openBench(what, open, more = {}, move = []) {
   close();
   const mine = benchFor(what);
@@ -2222,6 +2243,7 @@ async function openBench(what, open, more = {}, move = []) {
   mine.open = { ...open, heard: false }; mine.sent.clear();
   const run = ++mine.run;
   mine.element.hidden = false;
+  if (tongue) mine.element.contentWindow.postMessage({ names: [...named(), ...(more.models ?? []).map((it) => it.name)] }, "*");
   mine.port.postMessage({ ...open, ...more, machines: machines(mine.name) }, move);
   mine.element.focus();
   // One that shows nothing cannot be left by its own button either.

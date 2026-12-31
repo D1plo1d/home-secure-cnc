@@ -4,7 +4,7 @@
 // with a passkey, and setting the workshop up as a new device.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,7 +28,11 @@ export const check = (condition, what) => { if (!condition) throw new Error(`fai
 export const step = (name) => console.log(`ok  ${name}`);
 if (pictures) mkdirSync(pictures, { recursive: true });
 let shots = 0;
-export const picture = async (page, name) => { if (pictures) { await page.waitForTimeout(400); await page.screenshot({ path: join(pictures, `${String(++shots).padStart(2, "0")}-${name}.png`) }); } };
+/** What is on the page is said, too, where a test has failed: whoever reads the log cannot see the picture. */
+export const picture = async (page, name) => {
+  if (name === "failed") for (const frame of page.frames()) console.log(`--- on the page: ${(await frame.evaluate(() => document.body.innerText).catch(() => "")).replace(/\s*\n\s*/g, " | ").slice(0, 2500)}`);
+  if (pictures) { await page.waitForTimeout(400); await page.screenshot({ path: join(pictures, `${String(++shots).padStart(2, "0")}-${name}.png`) }); }
+};
 
 export const dir = mkdtempSync(join(tmpdir(), "shop-"));
 /** Starts a device. `called` and `env` are for one of several. */
@@ -48,6 +52,19 @@ export async function start(port = 0, more = [], called = "", env = {}) {
 }
 
 /**
+ * Opens the page of a device that was off. In CI Chrome once waited without an end for one that had only just started, and
+ * nobody knows why: then it is loaded once more, as a person would, and the test says that it was.
+ */
+export async function reopen(page, port) {
+  const address = `http://localhost:${port}/?room=http://localhost:${port}`;
+  try { await page.goto(address, { timeout: 15000 }); } catch (error) {
+    if (!/Timeout/.test(error.message)) throw error;
+    console.log("    the page did not come in 15 s, and is loaded once more");
+    await page.goto(address);
+  }
+}
+
+/**
  * Opens Chrome and sets the workshop up. `wrong(text)` hears of errors in the page.
  * `address` is what to open, if not what the simulator says for this computer;
  * `prepare(page)` is called before it is. No test reaches the internet: where the slicers are
@@ -57,10 +74,13 @@ export async function visit(running, wrong, address, prepare) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--no-proxy-server"] });
   const wide = process.env.WIDE ? { width: 1280, height: 800 } : { width: 390, height: 844 };
   const context = await browser.newContext({ viewport: wide, deviceScaleFactor: 1, colorScheme: process.env.SCHEME || "light", locale: process.env.LOCALE || "en-US" });
+  // What the app says in passing, such as that something was refused, is gone by the time that a test finds nothing happened.
+  await context.addInitScript(() => addEventListener("DOMContentLoaded", () => { const it = document.getElementById("toast"); if (it) new MutationObserver(() => console.info(`said: ${it.innerText}`)).observe(it, { childList: true }); }));
   await context.route(PUBLISHED, (r) => r.abort("internetdisconnected"));
+  if (process.env.MISSED) await missed(context);
   const page = await context.newPage();
   page.on("pageerror", (e) => { console.log(`    page exception: ${e.message}`); wrong(e.message); });
-  page.on("console", (m) => { if (m.type() === "error") console.log(`    console: ${m.text()}`); });
+  page.on("console", (m) => { if (m.type() === "error" || m.text().startsWith("said: ")) console.log(`    console: ${m.text()}`); });
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
@@ -76,6 +96,18 @@ export async function visit(running, wrong, address, prepare) {
   return { browser, page, app };
 }
 const PUBLISHED = /^https:\/\/(raw\.githubusercontent\.com|cdn\.jsdelivr\.net)\//;
+/**
+ * With `MISSED=<file>`: whatever is on a page during a test and has no translation is added to that file, and the page is left
+ * as it is. All that these tests see is looked at so, the slicers' pages too, and what the firmware says.
+ */
+async function missed(context) {
+  const root = join(import.meta.dirname, "../.."), read = (name) => readFileSync(join(root, name), "utf8"), known = new Set();
+  const words = Object.fromEntries(read("words/de.tsv").split("\n").filter(Boolean).map((line) => line.split("\t")));
+  await context.exposeBinding("hsMissed", (_, text) => { if (!known.has(text)) appendFileSync(process.env.MISSED, `${text}\n`); known.add(text); });
+  await context.addInitScript(`${read("home-safe/web/words/units.js")}\n${read("home-safe/web/words/words.js")}
+    { const into = hsWords({ words: ${JSON.stringify(words)}, names: () => new Set() }), told = new Set();
+    setInterval(() => { if (document.documentElement?.lang !== "en" && document.documentElement?.lang) return; into.page(document.documentElement.cloneNode(true)); for (const it of into.missed) if (!told.has(it)) { told.add(it); hsMissed(it); } }, 300); }`);
+}
 export const RELEASES = join(import.meta.dirname, "../../web/slicer/releases");
 /**
  * Has the slicers and lists of this repository be where they are published, or, by the name of

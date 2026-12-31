@@ -1118,6 +1118,7 @@ function prepare(host) {
 
   const names = () => {
     const all = [...new Set(everything().map((o) => o.name))];
+    if (!all.length) return "Nothing";
     return `${all[0]}${all.length > 1 ? ` and ${all.length - 1} more` : ""}`;
   };
   async function slice() {

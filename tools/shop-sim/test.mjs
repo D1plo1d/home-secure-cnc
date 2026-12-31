@@ -9,7 +9,7 @@
 // core and its encryption, the app, the queue, the planner and the pulses. What
 // is not: the room, the Wi-Fi, and the machines, which the pulses alone move.
 
-import { check, dir, file, picture as shoot, pictures, start, step, visit } from "./harness.mjs";
+import { reopen, check, dir, file, picture as shoot, pictures, start, step, visit } from "./harness.mjs";
 import { join } from "node:path";
 
 const picture = (name) => shoot(page, name);
@@ -109,9 +109,11 @@ try {
     const done = app.locator("#stations").getByRole("button", { name: "It came out well" }).first();
     await done.waitFor({ timeout: 120000 });
     if (taken === 0) await picture("done");
+    // On a slow computer the same one is there for a while yet, and is not another.
+    const which = +(await done.getAttribute("data-i"));
     await done.click();
+    await app.locator(`#stations [data-act="clear"][data-good="1"][data-i="${which}"]`).waitFor({ state: "detached", timeout: 30000 });
     taken += 1;
-    await page.waitForTimeout(300);
   }
   await app.getByText("All made").waitFor({ timeout: 10000 });
   for (const i of [0, 1]) {
@@ -177,7 +179,7 @@ try {
     await new Promise((r) => running.device.once("exit", r));
     process.env.SHOP_CARD = slot;
     running = await start(port);
-    await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
+    await reopen(page, port);
     await page.click("#unlock");
     await page.click("#device0");
     await card("Router").waitFor({ timeout: 30000 });

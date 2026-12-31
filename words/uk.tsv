@@ -527,7 +527,7 @@ Fan, goes by itself · off	Вентилятор, працює сам · вимк
 Output	Вихід
 On	Увімк.
 Off	Вимк.
-Light	Світло
+Light	Легка
 Colour of {1}	Колір: {1}
 {1}, set to {2}	{1}, задано {2}
 The bed is at {1}	Стіл на {1}
@@ -1148,3 +1148,2446 @@ Then the belt takes away what there is.	Тоді стрічка забере т�
 Translated by a machine	Переклала машина
 Nobody has checked it.	Ніхто цього не перевіряв.
 bed {1} °C	стіл {1} °C
+Workshop	Майстерня
+Free software under the AGPL 3, without warranty.	Вільне програмне забезпечення за AGPL 3, без гарантії.
+the device did not understand	пристрій цього не зрозумів
+What the camera sees now	Що зараз бачить камера
+Needs a faster spindle	Потрібен швидший шпиндель
+Needs newer software than any machine here has	Потрібне новіше програмне забезпечення, ніж має будь-яка машина тут
+It looks through a camera that no machine here has, or that has not learned yet how it sees it	Дивиться камерою, якої не має жодна машина тут або яка ще не навчилася, як її бачить
+the bed is too uneven for what [bed_mesh] says of fade_end or fade_target	стіл надто нерівний для того, що [bed_mesh] каже про fade_end або fade_target
+the probe felt the same place at heights that are too far apart	зонд відчув те саме місце на надто різних висотах
+nothing was found that evens this motor out, so it stays as it was	не знайшлося нічого, що вирівняло б цей двигун, тож він лишається, як був
+The page around this app is too old for that.	Сторінка навколо цього застосунку для цього застара.
+Close it and open it again	Закрийте її та відкрийте знову
+The slicer here is from before assemblies.	Тутешній слайсер — ще з часів до збірок.
+Update it first	Спершу оновіть його
+It is not cooled: look at the chiller or the pump	Немає охолодження: гляньте на чилер або помпу
+The camera shows nothing yet	Камера ще нічого не показує
+First say when the tip is on the dot	Спершу скажіть, коли вістря буде на крапці
+By hand, take the head to where X, Y and Z are all 0, and keep the cables tight.	Рукою відведіть головку туди, де X, Y і Z дорівнюють 0, і тримайте троси натягнутими.
+down to where it is 0	униз туди, де 0
+all the way up	аж догори
+to the {1} {2} corner	у кут {1} {2}
+all the way to the {1}	до упору: {1}
+turn Z {1}	повертайте Z {1}
+By hand, {1}.	Рукою: {1}.
+If the table moves instead, push that: {1} has to end up over its {2}.	Якщо натомість рухається стіл верстата, посуньте його: {1} має зрештою бути над {2}.
+If the table moves instead, push that: {1} has to end up over its {2} edge.	Якщо натомість рухається стіл верстата, посуньте його: {1} має зрештою бути над цим краєм: {2}.
+If the bed moves instead, push that: {1} has to end up over its {2}.	Якщо натомість рухається стіл друку, посуньте його: {1} має зрештою бути над {2}.
+If the bed moves instead, push that: {1} has to end up over its {2} edge.	Якщо натомість рухається стіл друку, посуньте його: {1} має зрештою бути над цим краєм: {2}.
+The left tower	Ліва вежа
+The right tower	Права вежа
+The back tower	Задня вежа
+The first arm	Перше плече
+The second arm	Друге плече
+The third arm	Третє плече
+The left carriage	Ліва каретка
+The right carriage	Права каретка
+The arm	Плече
+The frame	Рама
+The {1} cable	Трос {1}
+The motor {1}	Двигун {1}
+The carriage {1}	Каретка {1}
+The second carriage	Друга каретка
+Print head {1}{2}	Друкувальна головка {1}{2}
+{1}'s motor no.	{1}: двигун №
+The heater {1}	Нагрівач {1}
+Check that nothing is in the way and that the probe feels the bed.	Перевірте, що нічого не заважає і що зонд відчуває стіл.
+Check the cable to it, and if that is a CAN bus, that both of its ends have their resistor.	Перевірте кабель до неї, а якщо це шина CAN — чи на обох її кінцях є резистор.
+{1}: its Klipper does not suit	{1}: її Klipper не підходить
+It has no {1}.	У неї немає {1}.
+If that is a pin, check it in the settings.	Якщо це пін, перевірте його в налаштуваннях.
+If not, flash the board with a current Klipper.	Якщо ні, прошийте плату актуальним Klipper.
+Flash the board with a current Klipper, and check that the pins in the settings are its own.	Прошийте плату актуальним Klipper і перевірте, що піни в налаштуваннях саме її.
+Check that the motors have power, and what the settings say of the drivers.	Перевірте, що двигуни мають живлення, і що налаштування кажуть про драйвери.
+If it is where it belongs, find its phase out anew: ENDSTOP_PHASE_CALIBRATE.	Якщо він там, де має бути, визначте його фазу заново: ENDSTOP_PHASE_CALIBRATE.
+The probe's pin does not move	Штифт зонда не рухається
+Shaking at {1} Hz along {2}	Трусить з частотою {1} Гц уздовж {2}
+Cutting	Ріже
+Lay a sheet of paper on the print, under the nozzle.	Покладіть аркуш паперу на відбиток під сопло.
+Touch it off on the plate, on the stock's top where nothing was cut, then carry on.	Торкніться інструментом пластинки, зверху на заготовці, де нічого не різали, а тоді продовжуйте.
+Move or touch off	Пересунути або торкнутися
+The lid was opened	Кришку відкрили
+The beam went off at once, and the head came to rest a little further on.	Промінь одразу згас, а головка зупинилася трохи далі.
+So a short piece of a line may not be cut.	Тож короткий шматок лінії може бути не прорізаний.
+Shut the lid to carry on.	Щоб продовжити, закрийте кришку.
+The laser is not cooled	Лазер не охолоджується
+Look at the chiller or the pump.	Гляньте на чилер або помпу.
+The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.	Промінь одразу згас, а головка зупинилася трохи далі, тож короткий шматок лінії може бути не прорізаний.
+Is there a sheet on the bed?	Чи є на столі пластина?
+If there is a nozzle in the head and the printer does not know which, say so first: Macros, under ⋯, INDX_HOLDS with its number, counted from 0.	Якщо в головці є сопло, а принтер не знає яке, спершу вкажіть це: Макроси, під ⋯, INDX_HOLDS з його номером, рахуючи від 0.
+Is nothing in its way?	Нічого не заважає?
+Then it begins with what is in the queue for it.	Тоді він почне те, що чекає на нього в черзі.
+It is free	Він вільний
+Is the belt empty?	Чи порожня стрічка?
+May the next thing begin?	Чи може починатися наступне?
+Say so once nothing is in its way.	Скажіть, щойно ніщо не заважатиме.
+It may	Може
+Take it off the {1}{2}, or leave it there for the laser.	Зніміть це ({1}{2}) або лишіть там для лазера.
+, or leave it there for the laser	, або лишіть там для лазера
+Move or set the zero	Пересунути або встановити нуль
+Its strongest line has {1}% power.	Його найсильніша лінія має {1}% потужності.
+For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it.	Те, що надруковано тут, лишіть на місці: файл ріже в тому самому місці столу, де це має відбиток.
+For a sheet, lay it in: <1>{1}</1>.	Аркуш покладіть: <1>{1}</1>.
+Then take the head to where the file has its zero, its front left, and set it.	Потім відведіть головку туди, де файл має свій нуль, спереду ліворуч, і встановіть його.
+The edge it shows without the beam.	Контур показує без променя.
+{1}{2} The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	{1}{2} Друкувальна головка ще гаряча: спершу вона охолоне збоку, щоб не капати на аркуш.
+<1>Stay with it while it cuts.</1>	<1>Будьте поруч, поки він ріже.</1>
+What it cuts can catch fire, and an app cannot put that out.	Те, що він ріже, може зайнятися, а застосунок цього не загасить.
+Then take the head to where the file has its zero, and set it.	Потім відведіть головку туди, де файл має свій нуль, і встановіть його.
+For a sheet, lay it in, take the head to where the file has its zero, its front left, and set it.	Аркуш покладіть, відведіть головку туди, де файл має свій нуль, спереду ліворуч, і встановіть його.
+For a sheet, lay it in, take the head to where the file has its zero, and set it.	Аркуш покладіть, відведіть головку туди, де файл має свій нуль, і встановіть його.
+Lay the sheet in: <1>{1}</1>.	Покладіть аркуш: <1>{1}</1>.
+Lay the sheet in, take the head to where the file has its zero, its front left, and set it.	Покладіть аркуш, відведіть головку туди, де файл має свій нуль, спереду ліворуч, і встановіть його.
+Lay the sheet in, take the head to where the file has its zero, and set it.	Покладіть аркуш, відведіть головку туди, де файл має свій нуль, і встановіть його.
+For a sheet, lay it in	Аркуш покладіть
+Lay the sheet in	Покладіть аркуш
+Then	Потім
+, its front left	, спереду ліворуч
+Goggles on, everybody in the room: made for 10,600 nm.	Захисні окуляри всім у приміщенні: призначені для 10 600 нм.
+Goggles on, everybody in the room: made for the wavelength on the laser.	Захисні окуляри всім у приміщенні: призначені для довжини хвилі, вказаної на лазері.
+Then shut the lid.	Потім закрийте кришку.
+10,600 nm	10 600 нм
+the wavelength on the laser	довжини хвилі, вказаної на лазері
+The print head is still hot: it cools at the side first, so that it does not drip on the sheet.	Друкувальна головка ще гаряча: спершу вона охолоне збоку, щоб не капати на аркуш.
+Start cutting	Почати різання
+Show the edge	Показати контур
+Lay in what it says: {1}.{2}The zero is where the needle touches the front left corner of the jig.	Покладіть те, що вказано: {1}.{2}Нуль там, де голка торкається переднього лівого кута пристосування.
+the boards and the tapes	плати й стрічки
+Clamp the stock: <1>{1}</1>, and put in the <2>{2}</2>.	Затисніть заготовку: <1>{1}</1>, і вставте: <2>{2}</2>.
+The file has its zero at the front left corner of the stock, on top: set it there.	Файл має нуль у передньому лівому куті заготовки, зверху: встановіть його там.
+Later it asks for the {1}.	Згодом він попросить: {1}.
+Clamp the stock: <1>{1}</1>, and set the zero where the file has its own.	Затисніть заготовку: <1>{1}</1>, і встановіть нуль там, де його має файл.
+Clamp the stock, and put in the <1>{1}</1>.	Затисніть заготовку і вставте: <1>{1}</1>.
+Clamp the stock, and set the zero where the file has its own.	Затисніть заготовку і встановіть нуль там, де його має файл.
+, and put in the <1>{1}</1>.	, і вставте: <1>{1}</1>.
+, and set the zero where the file has its own.	, і встановіть нуль там, де його має файл.
+, and the	, і
+({1}) has {2}	({1}) має {2}
+, in <1>{1}</1>	, у <1>{1}</1>
+Check the {1}'s thermistor wiring	Перевірте проводку термістора: {1}
+Camera	Камера
+looking for {1}: the board that answers is {2}, and the settings have another canbus_uuid	шукає {1}: відповідає плата {2}, а в налаштуваннях інший canbus_uuid
+: the board that answers is {1}, and the settings have another canbus_uuid	: відповідає плата {1}, а в налаштуваннях інший canbus_uuid
+Change them by hand, {1}	Міняти рукою, {1}
+Use the holder: up to {1} by hand	Використати тримач: до {1} рукою
+Use the holder: {1} by hand	Використати тримач: {1} рукою
+Written for a laser whose full power is at least S{1}, which is more than here.	Написано для лазера, повна потужність якого щонайменше S{1}, а це більше, ніж тут.
+It would burn too much	Він палив би надто сильно
+{1} of {2}, making {3}, {4} given to other printers	{1} з {2}, робить {3}, {4} передано іншим принтерам
+{1} of {2}, making {3}	{1} з {2}, робить {3}
+{1} of {2}, {3} given to other printers	{1} з {2}, {3} передано іншим принтерам
+, making {1}	, робить {1}
+{1} has {2} software, and this printer cannot talk to it.	{1} має програмне забезпечення {2}, і цей принтер не може з ним говорити.
+{1} is answering…	{1} відповідає…
+{1} cannot be reached.	{1} недоступний.
+has {1} software, and this printer cannot talk to it.	має програмне забезпечення {1}, і цей принтер не може з ним говорити.
+is answering…	відповідає…
+cannot be reached.	недоступний.
+Add a drawing (SVG or DXF) for the laser.	Додайте креслення (SVG або DXF) для лазера.
+Add G-code from your slicer or CAM, one file or a whole assembly.	Додайте G-code зі слайсера або CAM, один файл чи цілу збірку.
+Add a drawing (SVG or DXF) for the mill.	Додайте креслення (SVG або DXF) для фрезера.
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code	Додати модель (STL, OBJ, 3MF або STEP), збірку чи G-code
+Add G-code	Додати G-code
+<1><2>All printers</2><3>{1}</3></1>{2}<4>{3}</4>	<1><2>Усі принтери</2><3>{1}</3></1>{2}<4>{3}</4>
+<1><2>All printers</2><3>{1}</3></1>{2}<4>Asking them…</4>	<1><2>Усі принтери</2><3>{1}</3></1>{2}<4>Запитуємо їх…</4>
+<1><2>All printers</2><3/></1>{1}<4>{2}</4>	<1><2>Усі принтери</2><3/></1>{1}<4>{2}</4>
+<1><2>All printers</2><3/></1>{1}<4>Asking them…</4>	<1><2>Усі принтери</2><3/></1>{1}<4>Запитуємо їх…</4>
+1 printer does	1 принтер — так
+{1} printers do	Принтерів, які так: {1}
+They	Вони
+Made in {1}, which is not the slicer here now	Зроблено в {1}, а це не той слайсер, що тут зараз
+Cura's own, with {1}	Власні Cura, з {1}
+nothing for X, Y and Z	нічого для X, Y і Z
+{1} × {2} mm, over a belt	{1} × {2} мм, над стрічкою
+Servo	Серво
+, set to {1}	, встановлено на {1}
+The probe is off by {1}	Зонд зміщений на {1}
+The nozzle goes {1} lower	Сопло опуститься на {1}
+The nozzle goes {1} higher	Сопло підніметься на {1}
+That is what it found out about how high it is over its probe.	Це те, що він з’ясував про висоту сопла над зондом.
+The motor of {1} is evened out	Двигун {1} вирівняно
+It shakes {1}% less forwards and {2}% less backwards.	Він тремтить на {1}% менше вперед і на {2}% менше назад.
+That counts while phase stepping is on.	Це діє, поки увімкнено phase stepping.
+SAVE_CONFIG writes it into its settings.	SAVE_CONFIG записує це в налаштування.
+{1}: {2} at {3} Hz	{1}: {2} на {3} Гц
+That leaves {1}% of the ringing, up to {2} mm/s².	Лишається {1}% коливань, до {2} мм/с².
+It goes by that until it is switched off.	Він керується цим, доки його не вимкнуть.
+{1} for 100 mm to the right, {2} for 100 mm to the back	{1} на 100 мм праворуч, {2} на 100 мм назад
+The nozzle follows it until the machine is switched off.	Сопло враховує це, доки машину не вимкнуть.
+To keep that, write it into its settings:	Щоб це збереглося, запишіть у налаштування:
+x_adjust: {1}, y_adjust: {2}, z_adjust: {3}	x_adjust: {1}, y_adjust: {2}, z_adjust: {3}
+How far its axes are from square	Наскільки його осі відхиляються від прямого кута
+{1}: {2} clockwise	{1}: {2} за годинниковою стрілкою
+{1}: {2} anticlockwise	{1}: {2} проти годинникової стрілки
+no print head	немає друкувальної головки
+CNC machine	Верстат ЧПК
+pick and place	розкладання деталей
+· {1} mm nozzle	· сопло {1} мм
+Each print stays on the belt until you have seen it, and the next one waits for you.	Кожен відбиток лишається на стрічці, доки ви його не побачите, а наступний чекає на вас.
+Each print goes off the end of the belt, and the next one starts.	Кожен відбиток падає з кінця стрічки, і починається наступний.
+Belt	Стрічка
+Goes on by {1} mm after each part	Проїжджає {1} мм після кожної деталі
+Zero here	Нуль тут
+For what it cuts.	Для того, що він ріже.
+It is set already so that a file cuts at the same place of the bed as a print has it	Він уже встановлений так, що файл ріже в тому самому місці столу, де це має відбиток
+Where the file has its own zero	Там, де файл має власний нуль
+Thickness of the plate, mm	Товщина пластинки, мм
+Touch off	Торкнутися
+Lay the plate on the stock, under the tool	Покладіть пластинку на заготовку під інструмент
+Have a Home Secure camera look at it	Нехай дивиться камера Home Secure
+Time lapses	Таймлапси
+Slicer for the laser	Слайсер для лазера
+Slicer for the mill	Слайсер для фрезера
+Circuit boards	Друковані плати
+STEP files	Файли STEP
+Recordings	Записи
+What its sensors measured, for another computer	Що виміряли його датчики, для іншого комп’ютера
+Name, size and motors.	Назва, розмір і двигуни.
+A print head, a laser or a spindle can be added	Можна додати друкувальну головку, лазер або шпиндель
+Name, size, nozzle, motors and heaters.	Назва, розмір, сопло, двигуни й нагрівачі.
+Tapes and boards	Стрічки й плати
+Where the needle finds them	Де голка їх знаходить
+Time lapse of every print	Таймлапс кожного друку
+A picture as each layer begins, kept on the SD card	Знімок на початку кожного шару, збережений на SD-картці
+cannot be reached by the printer.	недоступна для принтера.
+Is it on?	Чи вона увімкнена?
+is switched off, in its own app.	вимкнена, у власному застосунку.
+sees nothing.	нічого не бачить.
+Its own app says why.	Її власний застосунок каже чому.
+Camera that looks up at the {1}	Камера, що дивиться вгору: {1}
+Camera beside the needle	Камера поруч із голкою
+Camera beside the spindle	Камера поруч зі шпинделем
+Puts every part straight before it goes on	Вирівнює кожну деталь перед тим, як її покласти
+Finds boards and tapes, wherever they lie	Знаходить плати й стрічки, хоч би де вони лежали
+Finds a board again that was turned over	Знову знаходить плату, яку перевернули
+{1} · nothing to be seen	{1} · нічого не видно
+{1} · ready	{1} · готова
+{1} · not set up yet	{1} · ще не налаштована
+nothing to be seen	нічого не видно
+not set up yet	ще не налаштована
+The webcam plugged into it	Підключена до неї вебкамера
+On its USB port	На її порту USB
+A Home Secure camera	Камера Home Secure
+A device of its own, wherever it is fixed	Окремий пристрій, хоч би де його закріпили
+None is plugged in	Жодної не підключено
+It stands on the jig and looks up.	Вона стоїть на пристосуванні й дивиться вгору.
+Every part is held over it once: it is turned and moved until it hangs right, and what is not a good part is dropped.	Кожну деталь один раз тримають над нею: її повертають і зсувають, доки вона не висітиме рівно, а негодящу деталь скидають.
+It takes a webcam that is plugged in here, or a Home Secure camera, that can be sharp from a few centimetres.	Потрібна вебкамера, підключена сюди, або камера Home Secure, що дає різке зображення з кількох сантиметрів.
+The looking is done by the machine or the camera itself: nobody has to have this app open.	Дивиться сама машина або камера: нікому не треба тримати цей застосунок відкритим.
+The looking is done by the mill or the camera itself: nobody has to have this app open.	Дивиться сам фрезер або камера: нікому не треба тримати цей застосунок відкритим.
+It is fixed beside the needle and looks down.	Вона закріплена поруч із голкою й дивиться вниз.
+It finds two marks on every board and the holes in the tapes, so none of them has to lie exactly.	На кожній платі вона знаходить дві мітки, а в стрічках — отвори, тож нічому не треба лежати точно.
+It is fixed beside the spindle and looks down.	Вона закріплена поруч зі шпинделем і дивиться вниз.
+A board with copper on both sides needs no pins: once it is turned over, the camera finds two of its holes, and the back is cut where it belongs.	Платі з міддю з обох боків не потрібні штифти: коли її перевернуто, камера знаходить два її отвори, і зворотний бік ріжеться там, де треба.
+Which one is it?	Котра це?
+It learns anew what it sees.	Вона заново вчиться тому, що бачить.
+Keep {1}	Лишити {1}
+The webcam {1}	Вебкамера {1}
+The webcam	Вебкамера
+{1}, mm	{1}, мм
+Check one camera against the other	Звірити одну камеру з іншою
+The needle does not turn, so this is needed before it can place anything.	Голка не обертається, тож це потрібно, перш ніж вона зможе щось покласти.
+Lay a flat part on something flat and bring the needle down until it touches it.	Покладіть пласку деталь на щось пласке й опускайте голку, доки вона її не торкнеться.
+It is picked up, looked at from below, put back and looked at from above.	Її піднімають, оглядають знизу, кладуть назад і оглядають зверху.
+Better than you can see where the tip is.	Точніше, ніж ви можете побачити, де вістря.
+How thick the part is	Яка завтовшки деталь
+Another camera	Інша камера
+Do without it	Обійтися без неї
+It is looking	Вона дивиться
+The machine moves by itself for a minute or so.	Машина рухається сама приблизно хвилину.
+Keep your hands away.	Тримайте руки подалі.
+That did not work	Не вийшло
+It is ready	Вона готова
+What it saw while it learned was at most 0.01 mm off.	Те, що вона бачила, навчаючись, було зміщене щонайбільше на 0,01 мм.
+If the camera is moved, set it up again.	Якщо камеру зрушать, налаштуйте її знову.
+What it saw while it learned was at most {1} mm off.	Те, що вона бачила, навчаючись, було зміщене щонайбільше на {1} мм.
+Vacuum	Вакуум
+Print a dark round dot, 2 to 5 mm wide, on white paper.	Надрукуйте на білому папері темну круглу крапку завширшки 2–5 мм.
+Cut it out with a wide margin and hang it on the needle, the dot below and a millimetre beside its middle	Виріжте її з широким полем і повісьте на голку, крапкою вниз і за міліметр від її середини
+Bring it over the camera, until the dot is near the middle and sharp	Підведіть її над камеру, доки крапка не буде близько до середини й різкою
+How wide is the dot?	Яка завширшки крапка?
+How wide the dot is	Яка завширшки крапка
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the jig.	Покладіть рівно на пристосування білий папір із темною круглою крапкою завширшки 1–4 мм.
+Bring the tip of the {1} onto its middle, until it touches	Підведіть вістря до її середини, доки не торкнеться: {1}
+Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the table.	Покладіть рівно на стіл білий папір із темною круглою крапкою завширшки 1–4 мм.
+It was there ✓	Було там ✓
+Go up, and bring the camera over the dot, until that is near the middle and sharp	Підніміться й підведіть камеру над крапку, доки та не буде близько до середини й різкою
+Set it up again	Налаштувати знову
+Goes on until it is told to end	Триває, доки не скажуть закінчити
+{1} · {2} s · {3} a second · there was no room for the rest	{1} · {2} с · {3} за секунду · для решти не було місця
+{1} · {2} s · {3} a second	{1} · {2} с · {3} за секунду
+{1} · {2} · {3} a second · there was no room for the rest	{1} · {2} · {3} за секунду · для решти не було місця
+{1} · {2} · {3} a second	{1} · {2} · {3} за секунду
+· there was no room for the rest	· для решти не було місця
+What its sensors measured, for programs on another computer.	Що виміряли його датчики, для програм на іншому комп’ютері.
+They are gone when the printer restarts.	Після перезапуску принтера вони зникають.
+None.	Немає.
+ACCELEROMETER_MEASURE begins one and ends it, and TEST_RESONANCES makes one of each test.	ACCELEROMETER_MEASURE починає один і завершує його, а TEST_RESONANCES робить по одному з кожної проби.
+Tables (CSV) as Klipper writes them, for its calibrate_shaper.py and others.	Таблиці (CSV), як їх пише Klipper, для його calibrate_shaper.py та інших.
+Tables (CSV) as Klipper writes them: how far the motor had turned, in 65,536ths of a turn.	Таблиці (CSV), як їх пише Klipper: на скільки повернувся двигун, у 1/65 536 оберту.
+Save every sample	Зберегти кожен замір
+Save its frequencies	Зберегти його частоти
+, for its calibrate_shaper.py and others	, для його calibrate_shaper.py та інших
+: how far the motor had turned, in 65,536ths of a turn	: на скільки повернувся двигун, у 1/65 536 оберту
+· on that printer	· на тому принтері
+· kept by other printers	· зберігаються на інших принтерах
+Turn them on under Camera, and every print makes one.	Увімкніть їх у розділі «Камера», і кожен друк робитиме один.
+· {1} MB	· {1} МБ
+Save the video	Зберегти відео
+Making a video	Створюється відео
+Labels	Наліпки
+For those with a label printer	Для тих, хто має принтер наліпок
+Print a label	Надрукувати наліпку
+Label as a picture	Наліпка як зображення
+For a label printer.	Для принтера наліпок.
+When a roll comes off, you are offered one with its letters, what it is, and bars to scan instead of typing.	Коли знімаєте котушку, вам пропонують наліпку з її літерами, назвою та смужками, щоб сканувати, а не вводити.
+How large are they, in mm?	Якого вони розміру, у мм?
+Labels for rolls	Наліпки для котушок
+No labels	Без наліпок
+A label for {1}	Наліпка для {1}
+No barcode to be seen.	Штрихкоду не видно.
+Fill the picture with it, in good light and without glare.	Заповніть ним кадр, за доброго світла й без відблисків.
+That picture could not be read: {1}	Не вдалося прочитати це зображення: {1}
+Scan the barcode or its label	Скануйте штрихкод або її наліпку
+Reading the barcode…	Читаємо штрихкод…
+Filament data from the Open Filament Database and OpenPrintTag	Дані про філаменти з Open Filament Database та OpenPrintTag
+An empty one weighs {1} g.	Порожня важить {1} г.
+{1} × {2} mm of {3}, for a laser	{1} × {2} мм, {3}, для лазера
+{1} × {2} mm, for a laser	{1} × {2} мм, для лазера
+This printer has no slicer yet	Цей принтер ще не має слайсера
+The slicer makes a model into something to print.	Слайсер робить з моделі те, що можна друкувати.
+The slicer	Слайсер
+There is no slicer for mills here yet	Тут ще немає слайсера для фрезерів
+It makes models and drawings into something that a mill can cut.	Він робить з моделей і креслень те, що може різати фрезер.
+The slicer for mills	Слайсер для фрезерів
+What reads STEP files is not here yet	Того, що читає файли STEP, тут ще немає
+It makes a STEP file into a model that can be printed or milled.	Воно робить з файлу STEP модель, яку можна друкувати або фрезерувати.
+What reads STEP files	Те, що читає файли STEP
+There is no slicer for lasers here yet	Тут ще немає слайсера для лазерів
+It makes drawings into something that a laser can cut.	Він робить з креслень те, що може різати лазер.
+The slicer for lasers	Слайсер для лазерів
+The lists are not here yet	Списків тут ще немає
+They are the printers that a setup can begin with, and the filaments that have a barcode.	Це принтери, з яких може починатися налаштування, та філаменти, що мають штрихкод.
+What makes circuit boards is not here yet	Того, що робить друковані плати, тут ще немає
+It makes the files of a circuit board into something that a mill can cut, and lists of parts into something that a needle can put on.	Воно робить з файлів друкованої плати те, що може різати фрезер, а зі списків деталей — те, що може розкладати голка.
+The slicer for circuit boards	Слайсер для друкованих плат
+with an internet connection	з підключенням до інтернету
+Open this app once {1}.	Відкрийте цей застосунок один раз {1}.
+The printer then keeps everything on its SD card, for all who use it.	Тоді принтер зберігає все на своїй SD-картці для всіх, хто ним користується.
+Put an SD card, formatted as FAT32, into the printer before you switch it on, and open this app once {1}.	Перш ніж увімкнути принтер, вставте в нього SD-картку, відформатовану як FAT32, і відкрийте цей застосунок один раз {1}.
+The printer then keeps everything on the card, for all who use it.	Тоді принтер зберігає все на картці для всіх, хто ним користується.
+Or open this app once {1} on this phone or computer: the browser keeps it too.	Або відкрийте цей застосунок один раз {1} на цьому телефоні чи комп’ютері: браузер теж це збереже.
+Without the internet a computer that has this printer's source can put everything on the card: ./flash-it.sh with the printer connected, or ./flash-it.sh --card with the card in the computer.	Без інтернету все на картку може покласти комп’ютер, що має вихідний код цього принтера: ./flash-it.sh з підключеним принтером або ./flash-it.sh --card з карткою в комп’ютері.
+So that it is there next time	Щоб наступного разу це вже було тут
+{1} is coming from another printer	{1} надходить з іншого принтера
+It comes from {1}	Надходить звідси: {1}
+It comes from the file	Надходить із файлу
+Update to {1}	Оновити до {1}
+Change to {1}	Перейти на {1}
+Update to	Оновити до
+Change to	Перейти на
+This would take the place of {1}, and is not a newer version of it.	Це замінило б {1} і не є його новішою версією.
+It is not signed by whoever makes this printer's software.	Це не підписано тими, хто робить програмне забезпечення цього принтера.
+It could send anything to your printers that a file you add could.	Воно могло б надіслати вашим принтерам усе те, що міг би доданий вами файл.
+Use it only if you trust where it is from.	Користуйтеся цим, лише якщо довіряєте джерелу.
+Choose a file	Вибрати файл
+The file is {1}.slicer, in web/slicer/releases of this printer's source: the one with the highest number up to {2}.	Файл — {1}.slicer, у web/slicer/releases вихідного коду цього принтера: той, що має найбільший номер до {2}.
+A file can be another slicer too.	Файл може бути й іншим слайсером.
+They are {1}.	Це {1}.
+It is {1}.	Це {1}.
+They are	Це
+It is	Це
+Looking for a newer one…	Шукаємо новіше…
+There is no newer one.	Новішого немає.
+This printer has no SD card to keep it on, so each browser that needs it gets it once and keeps it.	Цей принтер не має SD-картки, щоб це зберігати, тож кожен браузер, якому це потрібно, отримує його один раз і зберігає.
+This printer keeps it on its SD card, and your browser keeps it too, so that it only comes from the printer when that has another one.	Цей принтер зберігає це на своїй SD-картці, і ваш браузер теж, тож воно надходить із принтера, лише коли в того є інше.
+Your browser has it, and gives it to the printer for its SD card when nothing is being made.	Воно є у вашому браузері, і він передасть його принтеру на SD-картку, коли нічого не виготовлятиметься.
+Whether there is a newer one could not be found out just now.	Зараз не вдалося дізнатися, чи є новіше.
+{1}, where it is published, cannot be reached.	{1}, де це публікують, недоступне.
+Is this phone or computer on the internet?	Чи має цей телефон або комп’ютер доступ до інтернету?
+It is not here.	Його тут немає.
+This is not a slicer for a printer	Це не слайсер для принтера
+{1} is for something else	{1} призначений для іншого
+Only the owner of this printer can have it use a slicer that is not signed	Лише власник цього принтера може дозволити йому використовувати непідписаний слайсер
+This slicer needs newer printer software: version {1} of the slicer interface, and this printer has {2}	Цьому слайсеру потрібне новіше програмне забезпечення принтера: версія {1} інтерфейсу слайсерів, а цей принтер має {2}
+This slicer needs older printer software: version {1} of the slicer interface, and this printer has {2}	Цьому слайсеру потрібне старіше програмне забезпечення принтера: версія {1} інтерфейсу слайсерів, а цей принтер має {2}
+What {1} has is not signed by whoever makes this printer's software, so it is not used	Те, що має {1}, не підписане тими, хто робить програмне забезпечення цього принтера, тож воно не використовується
+Some of it is missing	Частини бракує
+The slicer could not be fetched: {1}	Не вдалося отримати слайсер: {1}
+Reading the STEP file…	Читаємо файл STEP…
+One assembly at a time: add the other afterwards	По одній збірці за раз: другу додайте потім
+Mill it	Фрезерувати
+With the laser	Лазером
+With the mill	Фрезером
+There is neither a printer nor a mill here	Тут немає ні принтера, ні фрезера
+Slice it first, with the slicer for that printer, and add the sliced file	Спершу наріжте його слайсером для того принтера й додайте нарізаний файл
+This device takes G-code, not models	Цей пристрій приймає G-code, а не моделі
+A drawing is for a laser cutter or a mill, and there is none here	Креслення — для лазерного різака чи фрезера, а їх тут немає
+Assembly	Збірка
+The zero is set	Нуль встановлено
+Labels are from 10 to 200 mm	Наліпки бувають від 10 до 200 мм
+CORE One or One+	CORE One або One+
+CORE One L or L+	CORE One L або L+
+INDX, 4 tools	INDX, 4 інструменти
+INDX, 8 tools	INDX, 8 інструментів
+Its settings, as in Klipper's printer.cfg	Його налаштування, як у printer.cfg Klipper
+Something in its settings does not make sense: {1} {2} ({3}).	Щось у його налаштуваннях не має сенсу: {1} {2} ({3}).
+Something in its settings does not make sense: {1} ({2}).	Щось у його налаштуваннях не має сенсу: {1} ({2}).
+Something in its settings does not make sense: ({1}).	Щось у його налаштуваннях не має сенсу: ({1}).
+Another one with Klipper	Інший з Klipper
+It keeps its own firmware.	Він зберігає власну прошивку.
+This device gives it what to print, and says how that goes.	Цей пристрій дає йому, що друкувати, і каже, як іде справа.
+It has Moonraker, as with Mainsail or Fluidd	Він має Moonraker, як із Mainsail або Fluidd
+Which printer is it?	Який це принтер?
+How is it connected?	Як він підключений?
+With a USB cable	Кабелем USB
+Safest.	Найбезпечніше.
+The printer is on no network: only this device reaches it, and it does not reach the internet.	Принтер не входить до жодної мережі: до нього дістається лише цей пристрій, а він не дістається до інтернету.
+There is a printer on this device's cable already.	На кабелі цього пристрою вже є принтер.
+Another one needs a device of its own.	Ще одному потрібен власний пристрій.
+Over your Wi-Fi	Через ваш Wi-Fi
+Easiest.	Найпростіше.
+But whatever else is on your Wi-Fi can reach the printer too.	Але до принтера зможе дістатися й усе інше у вашому Wi-Fi.
+Plug the cable into this device's USB socket and into the printer's, where a USB stick would go.	Вставте кабель у гніздо USB цього пристрою і в гніздо принтера, куди вставляють USB-накопичувач.
+Switch the printer's own Wi-Fi off, on its screen.	Вимкніть власний Wi-Fi принтера на його екрані.
+While that is on, others can reach it past this device.	Поки він увімкнений, інші можуть дістатися до принтера повз цей пристрій.
+Have the printer on the same Wi-Fi or network cable as this device, and a USB stick at hand.	Принтер має бути в тій самій мережі Wi-Fi чи на тому самому мережевому кабелі, що й цей пристрій, а під рукою має бути USB-накопичувач.
+It gets two small files from here.	Звідси він отримує два невеликі файли.
+It keeps Prusa's firmware, and nothing on it is opened.	Він зберігає прошивку Prusa, і в ньому нічого не відкривають.
+It is no longer in Prusa Connect while it is here: one or the other.	Поки він тут, його немає в Prusa Connect: або те, або те.
+On the printer's screen, open the network settings and switch on <1>LAN Only</1>.	На екрані принтера відкрийте налаштування мережі та увімкніть <1>LAN Only</1>.
+Switch on <1>Developer Mode</1> there, too.	Там само увімкніть <1>Developer Mode</1>.
+Without it the printer does not print what others send.	Без цього принтер не друкує те, що надсилають інші.
+Bambu's cloud and its Handy app do not work while these are on.	Хмара Bambu та її застосунок Handy не працюють, поки це увімкнено.
+Switch them off again, and all is as before.	Вимкніть це знову, і все буде як раніше.
+Have the printer on the same Wi-Fi as this device.	Принтер має бути в тій самій мережі Wi-Fi, що й цей пристрій.
+Its address is on its screen, in the network settings.	Його адреса — на його екрані, у налаштуваннях мережі.
+Your printer	Ваш принтер
+Its address	Його адреса
+Have your router always give it the same one, or it is not found after a while.	Зробіть так, щоб роутер завжди давав йому ту саму, інакше згодом його не знайти.
+Access code	Код доступу
+Beside LAN Only on its screen	Поруч із LAN Only на його екрані
+Serial number	Серійний номер
+In its settings, under Device.	У його налаштуваннях, у розділі Device.
+With it nobody else can pass for this printer.	Завдяки йому ніхто інший не може видати себе за цей принтер.
+Its model, as your slicer calls it	Його модель, як її називає ваш слайсер
+In a file from the slicer it is after “printer_model =”	У файлі зі слайсера вона після «printer_model =»
+Width, mm	Ширина, мм
+Depth, mm	Глибина, мм
+Height, mm	Висота, мм
+API key, if it asks for one	Ключ API, якщо він його просить
+Its nozzle	Його сопло
+Making what the printer knows this device by.	Створюємо те, за чим принтер впізнає цей пристрій.
+Finding out this device's own address.	Визначаємо власну адресу цього пристрою.
+Save both of these on the stick, not in a folder and with these names.	Збережіть обидва на накопичувачі, не в теці й під цими назвами.
+Put the stick into the printer.	Вставте накопичувач у принтер.
+Leave it there: the files to print go on it, too.	Лишіть його там: файли для друку теж ідуть на нього.
+On its screen: <1>Settings</1>, <2>Network</2>, <3>Prusa Connect</3>, <4>Load Settings</4>.	На його екрані: <1>Settings</1>, <2>Network</2>, <3>Prusa Connect</3>, <4>Load Settings</4>.
+Then switch <1>Connect</1> on there.	Потім увімкніть там <1>Connect</1>.
+Delete both files from the stick when it is found.	Коли його буде знайдено, видаліть обидва файли з накопичувача.
+Whoever has them could pass for this printer.	Той, у кого вони є, міг би видати себе за цей принтер.
+Do not press “Add Printer to Connect”.	Не натискайте «Add Printer to Connect».
+Have your router always give this device the same address, {1}: the printer looks for it there.	Зробіть так, щоб роутер завжди давав цьому пристрою ту саму адресу, {1}: принтер шукає його там.
+Two files for a USB stick	Два файли для USB-накопичувача
+Waiting for the printer…	Чекаємо на принтер…
+Add a file that was sliced for it, and it goes to the printer as soon as that is free.	Додайте файл, нарізаний для нього, і він піде на принтер, щойно той звільниться.
+{1} is there	{1} на місці
+Now delete prusa_printer_settings.ini and connect.der from the USB stick.	Тепер видаліть prusa_printer_settings.ini і connect.der з USB-накопичувача.
+The printer has copied them.	Принтер їх скопіював.
+That takes a moment.	Це займе хвильку.
+It is not there yet	Його ще немає
+Looking for it…	Шукаємо…
+This device goes on trying.	Цей пристрій продовжує спроби.
+The address	Адреса
+The serial number	Серійний номер
+The access code	Код доступу
+The API key	Ключ API
+The size	Розмір
+This device does not drive printers with a firmware of their own.	Цей пристрій не керує принтерами з власною прошивкою.
+{1} does not look right: letters, digits, dots and dashes only.	{1} має неправильний вигляд: лише літери, цифри, крапки й дефіси.
+is not a number that makes sense	не є осмисленим числом
+does not look right: letters, digits, dots and dashes only	має неправильний вигляд: лише літери, цифри, крапки й дефіси
+There is no sliced plate in it.	У ньому немає нарізаної пластини.
+In the slicer, slice it first and export the sliced file	Спершу наріжте його в слайсері й експортуйте нарізаний файл
+up, or the bed down	угору, або стіл униз
+to the back, or the bed to the front	назад, або стіл уперед
+The {1} arm	Плече {1}
+round against the clock, seen from above	проти годинникової стрілки, якщо дивитися згори
+away from the middle	від середини
+out, so that it gets longer	назовні, щоб воно подовжилося
+to the right	праворуч
+The bed that turns	Стіл, що обертається
+A carriage	Каретка
+A motor	Двигун
+The probe	Зонд
+The nozzle's load cell	Тензодатчик сопла
+The probe's sensor	Датчик зонда
+A board of its own	Власна плата
+The nozzle's fan	Вентилятор сопла
+The fan	Вентилятор
+The filament's switch	Вимикач філаменту
+The BLTouch	BLTouch
+Measuring the bed	Вимірювання столу
+The extruder	Екструдер
+The machine	Машина
+Input shaping	Input shaping
+Homing Z	Пошук нуля осі Z
+The spindle	Шпиндель
+The laser	Лазер
+The filament's way	Шлях філаменту
+Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.	У принтері Z потребує вимикача або зонда: висоту сопла неможливо достатньо точно встановити рукою перед кожним друком.
+{1} finds its place in a way that is not supported.	{1} знаходить своє місце у спосіб, який не підтримується.
+Fit a switch, and say where it is with position_endstop.	Встановіть вимикач і вкажіть, де він, за допомогою position_endstop.
+It moves in a way that is not supported yet.	Вона рухається у спосіб, який ще не підтримується.
+Printers with a motor for each axis, CoreXY, CoreXZ, the hybrids of those, deltas, belts, and Klipper's rotary_delta, deltesian, polar, winch and generic_cartesian are.	Підтримуються принтери з двигуном на кожну вісь, CoreXY, CoreXZ, їхні гібриди, дельти, стрічкові, а також rotary_delta, deltesian, polar, winch і generic_cartesian з Klipper.
+A machine without X, Y and Z has none there.	Машина без X, Y і Z має там none.
+A macro does not work: {1}	Макрос не працює: {1}
+What makes the laser's light has to be said: diode or co2.	Треба вказати, що дає світло лазера: diode або co2.
+A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin.	CO₂-трубка без охолодження тріскає за хвилину, тож щось має повідомляти, що вона охолоджується: датчик потоку на cooling_pin.
+A diode without one says none.	Для діода без нього вказують none.
+{1} is missing.	Бракує {1}.
+Say none if there is no such switch.	Вкажіть none, якщо такого вимикача немає.
+{1} has to connect to ground while all is well (^!), so that a wire that has come off counts as open.	{1} має бути з’єднаний із землею, поки все гаразд (^!), щоб від’єднаний дріт вважався розімкненим.
+is missing.	— цього бракує.
+Say none if there is no such switch	Вкажіть none, якщо такого вимикача немає
+has to connect to ground while all is well (^!), so that a wire that has come off counts as open	має бути з’єднаний із землею, поки все гаразд (^!), щоб від’єднаний дріт вважався розімкненим
+A laser that is on while its wire is low would be on while this chip starts.	Лазер, що світить, коли на його дроті низький рівень, світив би, поки запускається цей чип.
+It needs an inverter in between.	Між ними потрібен інвертор.
+There is one USB port here, for one board or for one adapter to the CAN bus.	Тут один порт USB: для однієї плати або для одного адаптера до шини CAN.
+The others have to be on that bus or on a serial wire.	Інші мають бути на цій шині або на послідовному дроті.
+The Palette needs the USB port, and one of its own boards has that.	Palette потребує порту USB, а його займає одна з власних плат принтера.
+That board has to be on a serial wire or on a CAN bus.	Ця плата має бути на послідовному дроті або на шині CAN.
+Two of its boards cannot be on one wire, and a wire takes the pins that a motor would have here: wire 1 those of X's, and wire 2 those of Y's.	Дві його плати не можуть бути на одному дроті, а дріт займає піни, які тут мав би двигун: дріт 1 — піни X, а дріт 2 — піни Y.
+So those have to be on its own boards.	Тож ці двигуни мають бути на його власних платах.
+The CAN bus takes the pins that the filament's motor would have here, so that has to be on one of its own boards.	Шина CAN займає піни, які тут мав би двигун філаменту, тож він має бути на одній із власних плат.
+It can have eight boards of its own at most.	Він може мати щонайбільше вісім власних плат.
+The canbus_uuid of a board has twelve digits and letters.	canbus_uuid плати має дванадцять цифр і літер.
+Klipper calls it that, too.	Klipper теж його так називає.
+{1}: {2} is wired in a way that is not supported.	{1}: {2} під’єднано у спосіб, який не підтримується.
+{1}: {2} has to be on the same board as the rest of it.	{1}: {2} має бути на тій самій платі, що й решта.
+{1}: {2} is not a pin of this board that is free for that.	{1}: {2} не є піном цієї плати, вільним для цього.
+There are {1}, but for what a laser, a probe and the filament's switch take, for thermistors {2}, and for lights in a chain gpio{3}.	Є {1}, крім того, що займають лазер, зонд і вимикач філаменту, для термісторів {2}, а для світлодіодних ланцюжків gpio{3}.
+{1}: {2} is taken already.	{1}: {2} вже зайнятий.
+{1} has a temperature sensor that is not supported here.	{1} має датчик температури, який тут не підтримується.
+A MAX6675, 31855, 31856 or 31865 has to be on a board of the printer's own.	MAX6675, 31855, 31856 або 31865 має бути на власній платі принтера.
+does not go with the rest	не узгоджується з рештою
+is not supported	не підтримується
+Which one do you have?	Яка у вас?
+Getting the list of printers…	Отримуємо список принтерів…
+Custom printer	Власний принтер
+A print head	Друкувальна головка
+A laser	Лазер
+A spindle	Шпиндель
+A needle that picks parts up	Голка, що підбирає деталі
+It has to have something to make things with	Машина мусить мати чим щось виготовляти
+Printer	Принтер
+Its size is Cura's.	Його розмір — із Cura.
+Nobody has written down the rest.	Решту ніхто не записав.
+Its size is Cura's, and how it moves is Marlin's for the {1}.	Його розмір — із Cura, а рухи — з Marlin для {1}.
+They are Klipper's for the {1}.	Вони з Klipper для {1}.
+Klipper's settings and Cura's do not agree: {1} and {2}.	Налаштування Klipper і Cura не збігаються: {1} та {2}.
+Klipper's settings and others do not agree.	Налаштування Klipper та інші не збігаються.
+It is 8 on some of these and 4 on others.	На деяких із них це 8, а на інших 4.
+Turn the screw once by hand, and measure how far it goes.	Поверніть гвинт один раз рукою й виміряйте, на скільки він пересуває.
+Its maker says so, often as its build volume: look in the manual, or search for “{1} build volume”.	Це вказує виробник, часто як робочий об’єм: гляньте в інструкції або пошукайте «{1} робочий об’єм».
+Do not find out by moving the head.	Не з’ясовуйте цього, рухаючи головку.
+Its maker says so, often as its build volume: look in the manual, or search for “its name build volume”.	Це вказує виробник, часто як робочий об’єм: гляньте в інструкції або пошукайте «робочий об’єм» разом із його назвою.
+Router	Фрезер
+Laser	Лазер
+Picker	Розкладач
+Another 3D printer	Інший 3D-принтер
+A CNC router or mill	Фрезер з ЧПК
+A laser cutter	Лазерний різак
+A pick and place machine	Машина для розкладання деталей
+CORE One and One+, also Gen 2	CORE One та One+, також Gen 2
+CORE One L and L+	CORE One L та L+
+The list of printers is not here	Списку принтерів тут немає
+Without the list	Без списку
+You are asked more about a printer: its size and how it moves.	Про принтер питаємо більше: його розмір і як він рухається.
+Or paste its Klipper settings.	Або вставте його налаштування Klipper.
+Not in the list	Немає у списку
+No printer has that name.	Жоден принтер так не називається.
+Try a shorter word, or choose another one below.	Спробуйте коротше слово або виберіть інший нижче.
+Which one exactly?	Який саме?
+{1} is the name of more than one, and they differ inside.	{1} — назва кількох, і всередині вони різні.
+Another one, or I am not sure	Інший, або я не певен
+to the right of	праворуч від
+to the left	ліворуч
+How far {1} {2} the beam is, in mm	Відстань до променя ({1}: {2}), у мм
+How far {1} {2} its middle is, in mm	Відстань до його середини ({1}: {2}), у мм
+The beam	Промінь
+Less than 0 if it is {1}.	Менше 0, якщо він розташований так: {1}.
+Make a mark with each of them without moving the machine, and measure from one to the other: what is cut on a print is off by as much as this is.	Зробіть позначку кожним із них, не рухаючи машину, і виміряйте від однієї до іншої: на скільки це неточно, на стільки зміститься розріз на відбитку.
+A motor for each axis	Двигун на кожну вісь
+CoreXY: two motors move the head together	CoreXY: два двигуни рухають головку разом
+Three arms (delta)	Три плеча (дельта)
+How it moves	Як він рухається
+What it prints on	На чому він друкує
+A bed	Стіл
+A belt without an end	Нескінченна стрічка
+How the head moves	Як рухається головка
+Does a motor move the head or the table up and down?	Чи рухає двигун головку або стіл угору та вниз?
+Many lasers are focused by hand.	Багато лазерів фокусують рукою.
+Its own boards	Його власні плати
+What drives its motors?	Що керує його двигунами?
+The boards that it has	Плати, які він має
+Drivers wired to this board	Драйвери, під’єднані до цієї плати
+Its own boards keep the Klipper that they have, and everything that is wired to them.	Його власні плати зберігають свій Klipper і все, що до них під’єднано.
+This one takes the place of the computer that they were connected to.	Ця займає місце комп’ютера, до якого вони були під’єднані.
+How is the mainboard connected?	Як під’єднана материнська плата?
+How is its board {1} connected?	Як під’єднана його плата {1}?
+its board {1}	його плата {1}
+Serial wire 1	Послідовний дріт 1
+Serial wire 2	Послідовний дріт 2
+Wire 1 is GPIO 14, to what the board hears on, and GPIO 15, from what it says on.	Дріт 1 — це GPIO 14, до того, чим плата слухає, і GPIO 15, від того, чим вона говорить.
+Wire 2 is GPIO 16 and 17.	Дріт 2 — це GPIO 16 і 17.
+For those its Klipper has to be made for that serial port, and as fast as it goes: 1000000 baud.	Для них її Klipper має бути зібраний для цього послідовного порту і якнайшвидший: 1000000 бод.
+How is the CAN bus of its boards connected?	Як під’єднана шина CAN його плат?
+A transceiver on GPIO 12 and 13	Трансивер на GPIO 12 і 13
+Over USB	Через USB
+Over USB is with an adapter (candleLight, CANable, U2C), or a mainboard whose Klipper was made as a USB to CAN bus bridge.	Через USB — це з адаптером (candleLight, CANable, U2C) або з материнською платою, Klipper якої зібрано як міст із USB на шину CAN.
+How big it is	Який він завбільшки
+Width of the bed, in mm	Ширина столу, у мм
+How high the nozzle is over the bed when its switches are pressed, in mm	На якій висоті сопло над столом, коли його вимикачі натиснуті, у мм
+Measure it once with the head at the top.	Виміряйте це один раз, коли головка вгорі.
+It is set exactly later, with a sheet of paper.	Точно це встановлюють пізніше, аркушем паперу.
+The arms	Плечі
+Length of an arm, from joint to joint, in mm	Довжина плеча, від шарніра до шарніра, у мм
+Measure from the middle of one joint to the middle of the other, to a tenth of a millimetre if you can.	Міряйте від середини одного шарніра до середини іншого, за змоги до десятої частки міліметра.
+From the middle to the joints, in mm	Від середини до шарнірів, у мм
+With the head in the middle: how much further out an arm's upper joint is than its lower one, seen from above.	Коли головка посередині: на скільки далі назовні верхній шарнір плеча, ніж нижній, якщо дивитися згори.
+A millimetre wrong makes prints hollow or domed.	Через похибку в міліметр відбитки виходять увігнутими або опуклими.
+Width of the belt that it prints on, in mm	Ширина стрічки, на якій він друкує, у мм
+Depth of the bed, in mm	Глибина столу, у мм
+How far X gets, in mm	Куди сягає X, у мм
+How far the head goes up its frame, in mm	Як високо головка піднімається рамою, у мм
+How far Y gets, in mm	Куди сягає Y, у мм
+How far Z gets, in mm	Куди сягає Z, у мм
+Width of what it cuts, in mm	Ширина того, що він ріже, у мм
+Depth of what it cuts, in mm	Глибина того, що він ріже, у мм
+How far it goes up and down, in mm	На скільки він рухається вгору та вниз, у мм
+How far X goes, in mm	На скільки рухається X, у мм
+How far Y goes, in mm	На скільки рухається Y, у мм
+How far Z goes, in mm	На скільки рухається Z, у мм
+How high it prints, in mm	До якої висоти він друкує, у мм
+How far the belt goes on after a part, in mm	На скільки стрічка проїжджає після деталі, у мм
+Far enough for the part to fall off: about from the nozzle to the end of the belt.	Достатньо, щоб деталь упала: приблизно від сопла до кінця стрічки.
+The motors	Двигуни
+Microsteps{1}	Мікрокроки{1}
+What your motor drivers are set to, by their jumpers or switches.	На що налаштовані драйвери двигунів своїми перемичками чи перемикачами.
+Steps in one turn{1}	Кроків на оберт{1}
+200 (1.8° each)	200 (по 1,8°)
+400 (0.9° each)	400 (по 0,9°)
+It is on the motors' labels.	Це вказано на етикетках двигунів.
+X and Y	X і Y
+Microsteps that its old board made for {1}	Мікрокроки, які робила його стара плата: {1}
+Marlin has {1} steps per mm there.	Marlin має там {1} кроків на мм.
+With this and the steps in one turn, the rest is worked out.	З цього та кроків на оберт обчислюється решта.
+Leave it if you are not sure, and measure instead.	Якщо не певні, лишіть це й натомість виміряйте.
+For a belt: how many teeth the motor's wheel has, times how far they are apart.	Для ременя: скільки зубців має колесо двигуна, помножити на відстань між ними.
+For a screw: how far one turn moves it.	Для гвинта: на скільки його пересуває один оберт.
+Or work it out from the steps per mm in its old firmware (M503 shows them after M92): steps in one turn × microsteps there ÷ steps per mm.	Або обчисліть це з кроків на мм у його старій прошивці (M503 показує їх після M92): кроків на оберт × тамтешні мікрокроки ÷ кроків на мм.
+{1} moves in one turn of its motor, in mm	{1}: переміщення за один оберт двигуна, у мм
+The belt	Стрічка
+What goes up and down	Те, що рухається вгору та вниз
+Steps in one turn × microsteps ÷ steps per mm of the extruder, as above.	Кроків на оберт × мікрокроки ÷ кроків екструдера на мм, як вище.
+Measure it to be exact: mark the filament, and see how much goes in.	Для точності виміряйте: позначте філамент і гляньте, скільки його заходить.
+The switches	Вимикачі
+Which of X and Y have a switch at one end?	Які з осей X та Y мають вимикач на одному кінці?
+Both	Обидві
+Only X	Лише X
+Only Y	Лише Y
+Neither	Жодна
+Without one, you push the head to its end by hand each time the machine is switched on or was stopped, and say so in the app.	Без нього ви щоразу, коли машину вмикають або зупинили, рукою відсуваєте головку до її кінця й кажете про це в застосунку.
+From then on it knows where it is, as others do.	Відтоді він знає, де він, як і інші.
+Is there a switch at the top of Z?	Чи є вимикач угорі осі Z?
+Without one, you turn it all the way up by hand each time.	Без нього ви щоразу рукою викручуєте її аж догори.
+It is at the {1}.	Він тут: {1}.
+Which end you push {1} to	До якого кінця ви відсуваєте {1}
+Which end {1}'s switch is at	На якому кінці вимикач осі {1}
+The {1}	Бік: {1}
+you have pushed it to its end	ви відсунули її до кінця
+its switch is pressed	її вимикач натиснуто
+Where X is when {1}, in mm	Де X, коли {1}, у мм
+0 at the left, or the width of what it cuts at the right.	0 ліворуч, або праворуч ширина того, що він ріже.
+At the right edge it is the width of the bed.	На правому краю це ширина столу.
+Where Y is when {1}, in mm	Де Y, коли {1}, у мм
+0 at the front, or the depth of what it cuts at the back.	0 спереду, або ззаду глибина того, що він ріже.
+0 if the nozzle just touches the belt then.	0, якщо сопло тоді ледь торкається стрічки.
+At the back edge it is the depth of the bed.	На задньому краю це глибина столу.
+Where the switch of what goes up and down is	Де вимикач того, що рухається вгору та вниз
+Pressed when it is at 0	Натиснутий, коли воно на 0
+Pressed at the other end	Натиснутий на іншому кінці
+There is none	Його немає
+Then you turn it to 0 by hand each time.	Тоді ви щоразу рукою викручуєте її на 0.
+Going up in Z has to take the head and the sheet away from each other.	Рух угору по Z має віддаляти головку та аркуш одне від одного.
+What feels the bed	Що відчуває стіл
+A switch	Вимикач
+A probe	Зонд
+A BLTouch	BLTouch
+With it the bed is measured, and the first layers follow it.	Ним вимірюють стіл, і перші шари повторюють його форму.
+Where Z's switch is	Де вимикач осі Z
+Pressed when the nozzle is at the bed	Натиснутий, коли сопло біля столу
+How far {1} the nozzle the probe is, in mm	Відстань до зонда ({1} сопло), у мм
+Less than 0 if it is to the left.	Менше 0, якщо він ліворуч.
+Less than 0 if it is in front.	Менше 0, якщо він спереду.
+M203 (speeds) and M201 (accelerations) in its old firmware, or its maker, say so.	Це вказують M203 (швидкості) і M201 (прискорення) у його старій прошивці або виробник.
+Speeds	Швидкості
+Fastest it may move, in mm/s	Найбільша швидкість, у мм/с
+Fastest it may speed up, in mm/s²	Найбільше прискорення, у мм/с²
+Fastest the belt may move, in mm/s	Найбільша швидкість стрічки, у мм/с
+Fastest Z may move, in mm/s	Найбільша швидкість Z, у мм/с
+Fastest the belt may speed up, in mm/s²	Найбільше прискорення стрічки, у мм/с²
+Fastest Z may speed up, in mm/s²	Найбільше прискорення Z, у мм/с²
+What makes its light	Що дає його світло
+Laser diodes	Лазерні діоди
+A CO₂ tube	CO₂-трубка
+Small modules that shine blue have diodes.	Малі модулі, що світять синім, мають діоди.
+A CO₂ laser is a long glass or metal tube with mirrors, and its light cannot be seen.	CO₂-лазер — це довга скляна або металева трубка з дзеркалами, і його світла не видно.
+How fast its power input may be switched	Як швидко можна перемикати його вхід потужності
+1 kHz	1 кГц
+5 kHz	5 кГц
+10 kHz	10 кГц
+20 kHz	20 кГц
+Its manual, or that of its power supply, says so under PWM or TTL.	Це вказано в його інструкції або в інструкції його блока живлення під PWM чи TTL.
+The input has to be one that is off while it gets nothing.	Вхід має бути таким, що вимкнений, поки нічого не отримує.
+The most power it may ever have, in %	Найбільша потужність, яку він узагалі може мати, у %
+What its maker allows for long.	Що виробник дозволяє тривалий час.
+A tube wears out quickly at 100%.	За 100% трубка швидко зношується.
+The least power that lights it, in %	Найменша потужність, за якої він світить, у %
+A tube stays dark, or flickers, below about a tenth of its power.	Нижче приблизно десятої частки потужності трубка лишається темною або мерехтить.
+Find out where that ends with its own panel, or ask its maker.	З’ясуйте її власною панеллю, де це закінчується, або спитайте виробника.
+Where there is light at all there is never less. 0 if there is no such limit.	Де світло взагалі є, його ніколи не буває менше. 0, якщо такої межі немає.
+What S is full power in your files	Яке S — це повна потужність у ваших файлах
+1000 in LightBurn and Grbl, unless you changed it there ($30).	1000 у LightBurn і Grbl, якщо ви там цього не змінювали ($30).
+With another number here everything is too strong or too weak.	З іншим числом тут усе буде надто сильним або надто слабким.
+What keeps you safe	Що вас захищає
+Does it have a lid with a switch that this board can see?	Чи має він кришку з вимикачем, який бачить ця плата?
+Opened, the beam goes off at once and the job waits.	Якщо її відкрити, промінь одразу гасне, а завдання чекає.
+That is for convenience and not enough for your eyes: the switch has to cut the laser's own power as well, whatever this chip does.	Це лише для зручності й цього замало для ваших очей: вимикач має вимикати й живлення самого лазера, хоч би що робив цей чип.
+Several switches, of a lid and a door, go one after the other on the same wire.	Кілька вимикачів, кришки й дверцят, з’єднують один за одним на тому самому дроті.
+Without a lid, whoever is in the room needs goggles made for 10,600 nm, which is what a CO₂ laser has.	Без кришки кожному в приміщенні потрібні окуляри для 10 600 нм — саме таку довжину хвилі має CO₂-лазер.
+Without a lid, whoever is in the room needs goggles made for the wavelength on its label.	Без кришки кожному в приміщенні потрібні окуляри для довжини хвилі, вказаної на його етикетці.
+Does something say that it is cooled, a flow switch or the chiller?	Чи щось повідомляє, що він охолоджується: датчик потоку або чилер?
+It has to: a tube without cooling cracks within a minute.	Мусить: трубка без охолодження тріскає за хвилину.
+One with only a fan of its own has nothing like that.	Той, що має лише власний вентилятор, нічого такого не має.
+Its middle	Його середина
+Fastest it turns, in turns a minute	Найбільша швидкість обертання, обертів за хвилину
+The needle	Голка
+Does a motor turn it?	Чи обертає її двигун?
+It is wired to where a printer has its extruder.	Він під’єднаний туди, де принтер має екструдер.
+Without one, parts have to lie as they are to be on the board.	Без нього деталі мають лежати так, як вони мають бути на платі.
+How far it turns in one turn of its motor, in degrees	На скільки вона повертається за один оберт двигуна, у градусах
+360 if it sits on the motor's own shaft.	360, якщо вона сидить на самому валу двигуна.
+Can this board switch its vacuum?	Чи може ця плата перемикати вакуум?
+No, it is always on	Ні, він завжди увімкнений
+No pin of this board is left for it	Для цього не лишилося жодного піна цієї плати
+A pump or a valve on {1}, through a transistor.	Помпа або клапан на {1}, через транзистор.
+A pump or a valve that is on while a part hangs on the needle.	Помпа або клапан, увімкнений, поки деталь висить на голці.
+Without one the paste has to hold a part better than the needle does.	Без цього паста має тримати деталь краще, ніж голка.
+Temperature sensor	Датчик температури
+The part's name, from its manual or maker.	Назва компонента з інструкції або від виробника.
+A wrong one reads wrong temperatures.	Неправильний читає неправильні температури.
+Hottest {1} may get, in °C	Найвища температура ({1}), у °C
+What its maker allows.	Що дозволяє виробник.
+How it is kept at a temperature	Як підтримується температура
+With PID numbers	Числами PID
+Only switched on and off	Лише вмиканням і вимиканням
+The numbers are in its old firmware: M503 shows them after M301.	Числа є в його старій прошивці: M503 показує їх після M301.
+Without them, choose on and off: the temperature then goes up and down by a few degrees.	Без них виберіть вмикання й вимикання: температура тоді коливається на кілька градусів.
+The numbers are in its old firmware: M503 shows them after M304.	Числа є в його старій прошивці: M503 показує їх після M304.
+Width of the nozzle, in mm	Діаметр сопла, у мм
+Filament from the extruder's wheels to the tip of the nozzle, in mm	Філамент від коліщат екструдера до кінчика сопла, у мм
+The length of the tube and the hot end.	Довжина трубки й хотенда.
+It is pushed in and pulled out by that much.	На стільки його заштовхують і витягують.
+The filament	Філамент
+What feels whether there is any	Що відчуває, чи він є
+A wheel it turns	Коліщатко, яке він обертає
+With either, a print waits for another roll when the filament runs out.	З будь-яким із них друк чекає на іншу котушку, коли філамент закінчується.
+A wheel also notices when it hangs on its roll or the nozzle is blocked.	Коліщатко помічає й те, що він застряг на котушці або сопло забите.
+With nothing, the print waits when the roll is empty by the count.	Без нічого друк чекає, коли котушка порожня за підрахунком.
+After how much filament without a turn of the wheel something is wrong, in mm	Після скількох мм філаменту без оберту коліщатка щось не так, у мм
+Klipper's 7 does for most wheels.	Значення 7 з Klipper підходить більшості коліщат.
+More if prints stop for no reason.	Більше, якщо друк зупиняється без причини.
+Is it heated?	Чи підігрівається вона?
+The belt's heater	Нагрівач стрічки
+how far each motor moves it	на скільки його пересуває кожен двигун
+where its switches are	де його вимикачі
+how its heaters are best driven	як найкраще керувати його нагрівачами
+how much filament goes in	скільки філаменту заходить
+how far that is from the nozzle	як далеко це від сопла
+Choose…	Виберіть…
+What it has	Що він має
+All settings, or a printer.cfg	Усі налаштування або printer.cfg
+If this machine ran Klipper, paste its whole printer.cfg here, and behind it the files that it includes: what matters is taken out of them, macros too.	Якщо на цій машині працював Klipper, вставте сюди весь її printer.cfg, а за ним файли, які він підключає: з них буде взято важливе, зокрема макроси.
+Your machine	Ваша машина
+One of them works at a time, by what a file is for.	Одночасно працює щось одне, залежно від призначення файлу.
+It has none of these, by its settings: files for it move, switch and heat what there is.	За налаштуваннями вона не має нічого з цього: файли для неї рухають, перемикають і нагрівають те, що є.
+Choose more than one if they are on the same machine.	Виберіть кілька, якщо вони на одній машині.
+Still needed: {1}	Ще потрібно: {1}
+Nobody has written these down for exactly this printer, or it depends on yours.	Саме для цього принтера цього ніхто не записав, або це залежить від вашого.
+A wrong value can damage it, so nothing is guessed.	Неправильне значення може його пошкодити, тож нічого не вгадується.
+Look in its manual, ask its maker, or measure.	Гляньте в інструкції, спитайте виробника або виміряйте.
+It is set up with what you say here.	Його налаштовують за тим, що ви тут скажете.
+That is all of it	Це все
+Measured with the printer	Виміряно принтером
+Next, the app has the printer make small moves and tells you what to measure: {1}.	Далі застосунок попросить принтер зробити невеликі рухи й скаже вам, що виміряти: {1}.
+Say what you know already.	Скажіть, що вже знаєте.
+What you leave empty is measured.	Що лишите порожнім, те виміряємо.
+Said, and not measured	Вказано, а не виміряно
+I know some of it already	Дещо я вже знаю
+{1} have no switch	{1} не мають вимикача
+This printer notices when it hits the end.	Цей принтер помічає, коли впирається в кінець.
+That is not supported yet: fit a switch there.	Це ще не підтримується: встановіть там вимикач.
+That is not supported yet: fit a switch there, or say below that there is none, and push it to its end by hand each time.	Це ще не підтримується: встановіть там вимикач або вкажіть нижче, що його немає, і щоразу рукою відсувайте до кінця.
+{1} has no switch	{1} не має вимикача
+, or say below that there is none, and push it to its end by hand each time	, або вкажіть нижче, що його немає, і щоразу рукою відсувайте до кінця
+What is known	Що відомо
+Change what is different on yours.	Змініть те, що у вашому інакше.
+its data wire	його дріт даних
+What else it has	Що ще він має
+Wire each to this pin of the board, through a transistor or a driver as its own board had.	Під’єднайте кожне до цього піна плати через транзистор або драйвер, як це мала його власна плата.
+Lights in a chain and servos take the pin itself.	Світлодіодні ланцюжки й сервоприводи під’єднують просто до піна.
+A DS18B20 has three wires: ground, 3.3 V and data, with a 4.7 kΩ resistor from data to 3.3 V.	DS18B20 має три дроти: земля, 3,3 В і дані, з резистором 4,7 кОм між даними та 3,3 В.
+Several of them go on the same three.	Кілька таких під’єднують до тих самих трьох.
+<1>Left out:</1> {1}.	<1>Пропущено:</1> {1}.
+A DS18B20 has a serial_no like 28-0316a2794f1b, as Linux lists it under /sys/bus/w1/devices.	DS18B20 має serial_no на зразок 28-0316a2794f1b, як його показує Linux у /sys/bus/w1/devices.
+If it is the only one, any does as well.	Якщо він єдиний, підійде й any.
+Some of its pins are on a board of the printer's own, and some are not.	Деякі його піни на власній платі принтера, а деякі ні.
+A sensor like that is not supported.	Такий датчик не підтримується.
+Lights like these have to be on a mainboard that stays in the printer.	Такі світлодіоди мають бути на материнській платі, що лишається в принтері.
+This board has {1} pins for such things, {2} of which can take a thermistor, and one more for lights in a chain.	Ця плата має для таких речей {1} пінів, {2} з яких приймають термістор, і ще один для світлодіодних ланцюжків.
+It can tell two servos where to go.	Вона може казати двом сервоприводам, куди йти.
+A laser, a probe and a switch for the filament take some of them.	Лазер, зонд і вимикач філаменту займають деякі з них.
+They are your own.	Вони ваші власні.
+Those are not the settings of a machine: [printer] or its motors are missing.	Це не налаштування машини: бракує [printer] або її двигунів.
+{1}: that has to be a number from {2} to {3}.	{1}: це має бути число від {2} до {3}.
+It needs a name.	Потрібна назва.
+Still missing: {1}; and {2} more.	Ще бракує: {1}; і ще {2}.
+Still missing: {1}.	Ще бракує: {1}.
+A CO₂ tube has to have something that says that it is cooled, such as a flow switch: without water it cracks within a minute.	CO₂-трубка мусить мати щось, що повідомляє про охолодження, наприклад датчик потоку: без води вона тріскає за хвилину.
+The least power has to be less than the most.	Найменша потужність має бути меншою за найбільшу.
+The arms have to be longer than it is from the middle to their joints.	Плечі мають бути довшими, ніж відстань від середини до їхніх шарнірів.
+{1}'s place is not near either end like that.	Так місце осі {1} не поблизу жодного з кінців.
+{1}'s switch is not near either end like that.	Так вимикач осі {1} не поблизу жодного з кінців.
+Those are {1} bytes of settings, and there is room for {2}.	Це {1} байтів налаштувань, а місця є на {2}.
+Leave out macros that no file calls.	Приберіть макроси, яких не викликає жоден файл.
+Up or down	Угору чи вниз
+Forwards or back	Уперед чи назад
+Left tower	Ліва вежа
+Right tower	Права вежа
+Back tower	Задня вежа
+up the frame	угору рамою
+forward, taking away what is on it	уперед, забираючи те, що на ній лежить
+against the clock, seen from above	проти годинникової стрілки, якщо дивитися згори
+in, towards the nozzle	усередину, до сопла
+{1}: switch	{1}: вимикач
+Probe	Зонд
+Lid	Кришка
+Cooling	Охолодження
+Filament switch	Вимикач філаменту
+Filament wheel	Коліщатко філаменту
+Press each switch by hand	Натисніть кожен вимикач рукою
+Move each motor	Порухайте кожним двигуном
+Move X, Y and Z	Порухайте X, Y і Z
+It goes to its switches by itself, slowly.	Він сам повільно їде до своїх вимикачів.
+Keep a hand near the switch at the wall.	Тримайте руку біля вимикача на стіні.
+It can do so once every motor and every switch is right.	Він зможе це зробити, коли кожен двигун і кожен вимикач працюватимуть правильно.
+Let it find its place	Хай знайде своє місце
+Push it to its place	Відсуньте його на місце
+Then it finds the rest.	Решту він знайде сам.
+It can do so once every motor is right.	Він зможе це зробити, коли кожен двигун працюватиме правильно.
+It knows where it is, and its motors hold it there.	Він знає, де він, і його двигуни тримають його там.
+Let go, to push it again	Відпустити, щоб відсунути знову
+How high the nozzle is	На якій висоті сопло
+How far it goes past the bed	Як далеко він заходить за стіл
+How its heaters behave	Як поводяться його нагрівачі
+How filament moves	Як рухається філамент
+Check the sensor's wire	Перевірте дріт датчика
+Home again	Знайти нуль знову
+Check {1}	Перевірте {1}
+One thing left to do.	Лишилося зробити одне.
+It works	Він працює
+{1} things left to do.	Лишилося зробити: {1}.
+All of it has been tried.	Усе перевірено.
+Later	Пізніше
+One thing	Одне
+Feels something	Щось відчуває
+Feels nothing	Нічого не відчуває
+There is filament	Філамент є
+It turns	Обертається
+It has not turned yet	Ще не оберталося
+Shut	Закрита
+Open	Відкрита
+It is cooled	Охолоджується
+Pressed	Натиснутий
+Not pressed	Не натиснутий
+Wrong way round	Навпаки
+Open the lid, and shut it.	Відкрийте кришку й закрийте її.
+Switch the cooling off for a moment, and on again.	Вимкніть охолодження на мить і ввімкніть знову.
+If one of them says the opposite of what is so, wire its switch the other way: it has to be closed while all is well.	Якщо котрийсь каже протилежне до того, що є, під’єднайте його вимикач навпаки: він має бути замкнений, поки все гаразд.
+Push the nozzle with something of wood, away from the belt, while it is cold.	Натисніть на холодне сопло чимось дерев’яним, убік від стрічки.
+Hold what the bed is made of under the probe, or push it.	Потримайте під зондом матеріал, з якого зроблено стіл, або натисніть на зонд.
+The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.	BLTouch не можна перевірити рукою: стежте, як його штифт висувається, коли він шукає своє місце.
+Push a piece of filament into its switch, and pull it out again.	Засуньте шматок філаменту в його вимикач і витягніть назад.
+Push some filament through its wheel by hand.	Протягніть рукою трохи філаменту через його коліщатко.
+Put filament in until the wheels hold it.	Засовуйте філамент, доки його не втримають коліщата.
+Push all three carriages up by hand, to about 5 cm under their switches.	Підніміть рукою всі три каретки, приблизно на 5 см нижче від їхніх вимикачів.
+Turn the screw by hand until the nozzle is at least 5 cm above the bed, and at least 5 cm from the top.	Крутіть гвинт рукою, доки сопло не буде щонайменше за 5 см над столом і щонайменше за 5 см від верху.
+Turn the screw by hand until the nozzle is a few centimetres above the bed.	Крутіть гвинт рукою, доки сопло не буде за кілька сантиметрів над столом.
+It moves a little first, to see which way.	Спершу він трохи рухається, щоб побачити, у який бік.
+Push it 2 cm away if it stands right at one of its ends.	Відсуньте його на 2 см, якщо він стоїть упритул до одного з кінців.
+Push it to its middle by hand.	Відсуньте його рукою на середину.
+It holds it.	Він тримає його.
+Turn a little	Трохи повернути
+It is there.	Воно на місці.
+It turns…	Обертається…
+Did the filament move, by about 5 mm or more?	Чи зрушив філамент, приблизно на 5 мм або більше?
+Did the left carriage move, by about 5 mm or more?	Чи зрушила ліва каретка, приблизно на 5 мм або більше?
+Did {1} move, by about 5 mm or more?	Чи зрушило це, приблизно на 5 мм або більше: {1}?
+the left carriage	ліва каретка
+Less, or not at all	Менше або зовсім ні
+Only a little	Лише трохи
+It does not move	Не рухається
+Towards its switch	До свого вимикача
+Away from it	Від нього
+In, towards the nozzle	Усередину, до сопла
+Out	Назовні
+To the back, or the bed to the front	Назад, або стіл уперед
+To the right	Праворуч
+To the front, or the bed to the back	Уперед, або стіл назад
+To the left	Ліворуч
+Forward	Уперед
+Up, or the bed down	Угору, або стіл униз
+Down, or the bed up	Униз, або стіл угору
+Which way did it go, the last time?	У який бік він їхав востаннє?
+Look where the switch is: it is about to go there.	Гляньте, де вимикач: зараз він поїде туди.
+About how far did it go, the last time?	На скільки приблизно він проїхав востаннє?
+Roughly, in mm	Приблизно, у мм
+It goes to its switch, slowly.	Він повільно їде до свого вимикача.
+Tap Stop if the nozzle touches the bed before that.	Торкніться «Стоп», якщо сопло раніше торкнеться столу.
+Tap Stop if it goes the wrong way.	Торкніться «Стоп», якщо він їде не в той бік.
+Now it goes to its switch, slowly, and stops there.	Тепер він повільно їде до свого вимикача й зупиняється там.
+From there the whole way back is free.	Звідти весь шлях назад вільний.
+Go to its switch	Їхати до вимикача
+It goes the other way	Він їде в інший бік
+Mark the filament about 12 cm above where it goes in, and measure how far that is.	Позначте філамент приблизно за 12 см над місцем, де він заходить, і виміряйте цю відстань.
+It goes in by about {1} mm.	Він заходить приблизно на {1} мм.
+Measure from something that stays where it is to the left carriage, as exactly as you can.	Міряйте від чогось нерухомого до лівої каретки якомога точніше.
+It goes about {1} mm away from its switch.	Він від’їжджає приблизно на {1} мм від свого вимикача.
+It goes about {1} mm up, or the bed down.	Він їде приблизно на {1} мм угору, або стіл униз.
+It goes about {1} mm {2}.	Він їде приблизно на {1} мм: {2}.
+It goes about {1} mm back.	Він повертається приблизно на {1} мм.
+Measure from something that stays where it is to the head, or the bed if that moves, as exactly as you can.	Міряйте від чогось нерухомого до головки, або до столу, якщо рухається він, якомога точніше.
+Measure from something that stays where it is to what moves, as exactly as you can.	Міряйте від чогось нерухомого до того, що рухається, якомога точніше.
+the head, or the bed if that moves	головка, або стіл, якщо рухається він
+away from its switch	від свого вимикача
+How far it is now, in mm	Яка відстань тепер, у мм
+Move it	Зрушити
+It moves…	Рухається…
+Measure to the mark again.	Знову виміряйте до позначки.
+Measure from the same place again.	Знову виміряйте з того самого місця.
+to the mark	до позначки
+from the same place	з того самого місця
+That is it	Це все
+It goes {1} mm in one turn, which is what {2} makes.	Виходить {1} мм за оберт, а це відповідає: {2}.
+That is close to {1} mm, which is what {2} makes.	Це близько до {1} мм, а це відповідає: {2}.
+Is that what it has?	Чи саме це він має?
+It goes {1} mm in one turn.	Виходить {1} мм за оберт.
+, which is what {1} makes	, а це відповідає: {1}
+Yes, {1} mm	Так, {1} мм
+No, {1} mm	Ні, {1} мм
+Measure again	Виміряти знову
+Once the left one is measured	Коли буде виміряно ліву
+Once X is measured	Коли буде виміряно X
+Nobody knows how far it goes	Ніхто не знає, на скільки він рухається
+10 mm	10 мм
+How far it moved, mm	На скільки він зрушив, мм
+How far did it move?	На скільки він зрушив?
+Did it go {1} {2}?	Чи поїхав він {1} {2}?
+Measured	Виміряно
+Should go {1} {2}	Має їхати {1} {2}
+The other way	В інший бік
+Another distance	Інша відстань
+If it goes another distance, its settings say something else than what is there.	Якщо він проїжджає іншу відстань, його налаштування кажуть щось інше, ніж є насправді.
+If not, one of the motors that it goes by turns the wrong way round, or goes another distance.	Якщо ні, один із двигунів, за якими він орієнтується, обертається навпаки або проїжджає іншу відстань.
+Change that motor's dir_pin or rotation_distance in its settings.	Змініть у налаштуваннях dir_pin або rotation_distance цього двигуна.
+Have a ruler at hand.	Майте під рукою лінійку.
+Each that has a switch goes there first, slowly, and is measured on its way back: the whole axis is free then.	Кожна вісь, що має вимикач, спершу повільно їде до нього, а вимірюють її на зворотному шляху: тоді вся вісь вільна.
+Take the filament out.	Вийміть філамент.
+Push the head to about half way up by hand first.	Спершу відсуньте головку рукою приблизно на половину висоти.
+Push the head to about half way up by hand first, and take the filament out.	Спершу відсуньте головку рукою приблизно на половину висоти й вийміть філамент.
+Push the head to the middle of the frame by hand first.	Спершу відсуньте головку рукою на середину рами.
+Push the head to the middle of the frame by hand first, and take the filament out.	Спершу відсуньте головку рукою на середину рами й вийміть філамент.
+Push the head to the middle by hand first.	Спершу відсуньте головку рукою на середину.
+Push the head to the middle by hand first, and take the filament out.	Спершу відсуньте головку рукою на середину й вийміть філамент.
+Push the head to about half way up	Відсуньте головку приблизно на половину висоти
+Push the head to the middle of the frame	Відсуньте головку на середину рами
+Push the head to the middle	Відсуньте головку на середину
+, and take the filament out	, і вийміть філамент
+Lay a sheet of paper on the belt, and bring the nozzle down until the paper just drags.	Покладіть аркуш паперу на стрічку й опускайте сопло, доки папір не почне ледь чіплятися.
+It thinks that it is {1} mm away.	Він думає, що до нього {1} мм.
+It may be wrong by a lot: look, and go down in small steps	Він може дуже помилятися: дивіться й опускайте малими кроками
+It thinks that it is {1} mm away	Він думає, що до нього {1} мм
+It thinks that it is {1} mm up.	Він думає, що воно на висоті {1} мм.
+It thinks that it is {1} mm up	Він думає, що воно на висоті {1} мм
+Lay a sheet of paper on the bed, and bring the nozzle down until the paper just drags.	Покладіть аркуш паперу на стіл і опускайте сопло, доки папір не почне ледь чіплятися.
+Nozzle over the belt	Сопло над стрічкою
+Set it with a sheet of paper, with the nozzle clean	Встановіть його аркушем паперу, коли сопло чисте
+First let it find its place	Спершу хай знайде своє місце
+Nozzle over the bed	Сопло над столом
+Measured.	Виміряно.
+It rests where you pushed it.	Він стоїть там, куди ви його відсунули.
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, left to right.	Міряйте від кінчика сопла до краю столу (<1>{1}</1>), зліва направо.
+The nozzle is beside the bed	Сопло поруч зі столом
+It is over the bed	Воно над столом
+Measure from the tip of the nozzle to the <1>{1}</1> edge of the bed, front to back.	Міряйте від кінчика сопла до краю столу (<1>{1}</1>), спереду назад.
+It rests next to its switches.	Він стоїть поруч зі своїми вимикачами.
+, left to right	, зліва направо
+, front to back	, спереду назад
+How far apart they are, in mm	Яка між ними відстань, у мм
+Found out.	З’ясовано.
+The {1} is at <1>{2} °C</1>.	{1}: зараз <1>{2} °C</1>.
+It is heated and left to cool a few times.	Його кілька разів нагрівають і дають охолонути.
+That takes ten minutes or more.	Це триває десять хвилин або довше.
+Stay near it.	Будьте поблизу.
+That takes about five minutes.	Це триває приблизно п’ять хвилин.
+ten minutes or more	десять хвилин або довше
+about five minutes	приблизно п’ять хвилин
+The printer heats the {1} a few times and finds out how to keep it at a temperature.	Принтер кілька разів нагріває ({1}) і з’ясовує, як тримати температуру.
+Nothing may touch it.	Ніщо не має цього торкатися.
+Find out	З’ясувати
+Leave it: only on and off	Лишити так: лише ввімкнено й вимкнено
+Only switched on and off, it goes up and down by a few degrees.	Якщо лише вмикати й вимикати, температура коливається на кілька градусів.
+At how many °C do you mostly {1}?	За скількох °C зазвичай ({1})?
+The nozzle has to be hot for this.	Для цього сопло має бути гарячим.
+Have filament at hand.	Майте під рукою філамент.
+Heat the nozzle	Нагріти сопло
+At how many °C is it printed?	За скількох °C ним друкують?
+The spool says so	Це вказано на котушці
+The nozzle warms up again, as the printer was changed.	Сопло знову нагрівається, бо принтер змінили.
+Do not touch it.	Не торкайтеся його.
+The nozzle is at <1>{1} °C</1> and goes to {2} °C.	Сопло має <1>{1} °C</1> і йде до {2} °C.
+Stop, and let it cool	Зупинити й дати охолонути
+The nozzle is hot.	Сопло гаряче.
+Pull the filament back until the wheels only just hold its end.	Витягуйте філамент, доки коліщата ледь триматимуть його кінець.
+Then it goes in slowly, until you see it come out of the nozzle.	Тоді він повільно заходить, доки ви не побачите, що він виходить із сопла.
+Push it in	Заштовхати
+It has gone in <1>{1} mm</1>.	Він зайшов на <1>{1} мм</1>.
+Tap as soon as it comes out of the nozzle.	Торкніться, щойно він вийде із сопла.
+It comes out	Він виходить
+It should have come out long ago.	Він мав би вийти вже давно.
+Is the wheel turning, and is the way free?	Чи обертається коліщатко і чи вільний шлях?
+It stopped before it found its switch.	Він зупинився, перш ніж знайшов свій вимикач.
+Did it go the right way, and is the switch's plug where it belongs?	Чи їхав він у правильний бік і чи штекер вимикача на своєму місці?
+Switch it off, and check that motor's wire and its driver	Вимкніть його й перевірте дріт цього двигуна та його драйвер
+Say about how many millimetres it went	Скажіть, на скільки приблизно міліметрів він проїхав
+Say how many millimetres it is now	Скажіть, скільки міліметрів тепер
+It hardly moved.	Він майже не зрушив.
+Try it again	Спробуйте ще раз
+That does not go with what you saw before, about {1} mm.	Це не узгоджується з тим, що ви бачили раніше, приблизно {1} мм.
+Measure again, from the same place	Виміряйте знову, з того самого місця
+a screw with 8 mm a turn	гвинт із ходом 8 мм за оберт
+a screw with 4 mm a turn	гвинт із ходом 4 мм за оберт
+a screw with 2 mm a turn	гвинт із ходом 2 мм за оберт
+an M8 rod	різьбова шпилька M8
+an M5 rod	різьбова шпилька M5
+a belt with 2 mm between its teeth and a wheel with {1}	ремінь із 2 мм між зубцями й колесо на {1}
+Search {1} printers	Шукати серед принтерів ({1})
+Search printers	Шукати принтери
+Saved.	Збережено.
+Check its motors and switches if you changed them	Перевірте його двигуни й вимикачі, якщо ви їх змінили
+X is right and {1} is not, so the plugs of those two motors are the wrong way round.	X правильна, а {1} — ні, тож штекери цих двох двигунів переплутано.
+Switch it off, swap them, and move both again	Вимкніть його, поміняйте їх місцями й знову зрушіть обидва
+How many millimetres are they apart?	На скільки міліметрів вони одна від одної?
+Let it find its place first	Спершу хай знайде своє місце
+That has to be from 40 to {1} °C: it goes a little past it, and may get to {2}	Це має бути від 40 до {1} °C: температура трохи перевищує задану й може дійти до {2}
+That has to be from 170 to {1} °C	Це має бути від 170 до {1} °C
+That was too short.	Цього замало.
+Pull it back and try again	Витягніть його назад і спробуйте ще раз
+How many millimetres did it move?	На скільки міліметрів він зрушив?
+The file is damaged, or is no assembly	Файл пошкоджений або це не збірка
+has to be {1} numbers	має бути {1} чисел
+has to be a whole number from 1	має бути цілим числом від 1
+The material “{1}”	Матеріал «{1}»
+needs to say what the stock is, and how thick in mm	має вказувати, що це за заготовка і яка вона завтовшки в мм
+needs to say what the sheet is, and how thick in mm	має вказувати, що це за аркуш і який він завтовшки в мм
+{1}, {2} mm	{1}, {2} мм
+{1}: size	{1}: size
+asks for something that keeps its shape at {1} °C and lasts outside, and no filament that is known does	потребує того, що тримає форму за {1} °C і витримує надворі, а жоден відомий філамент цього не може
+asks for something that keeps its shape at {1} °C, and no filament that is known does	потребує того, що тримає форму за {1} °C, а жоден відомий філамент цього не може
+and lasts outside	і витримує надворі
+says something that cannot be of how near a colour has to be	каже щось неможливе про те, наскільки близьким має бути колір
+keeps its shape at {1} °C	тримає форму за {1} °C
+has a colour that is none: {1}	має колір, який не є кольором: {1}
+has a {1} that is not from {2} to {3}	має це, а воно не від {2} до {3}: {1}
+assembly.json cannot be read: {1}	Не вдається прочитати assembly.json: {1}
+assembly.json does not say which version of the format it is in	assembly.json не каже, у якій він версії формату
+It is in version {1} of the format, which this app does not know	Він у версії {1} формату, якої цей застосунок не знає
+needs {1}, which is not in the file	потребує {1}, якого немає у файлі
+has a file of a kind that is not known: {1}	має файл невідомого виду: {1}
+The part “{1}”	Деталь «{1}»
+has too long a name: 40 letters at most, and `name` for more	має задовгу назву: щонайбільше 40 літер, а `name` для довшої
+does not say what it is made of	не каже, з чого вона
+{1}: what to do with {2}	{1}: що робити з {2}
+{1}: count	{1}: count
+{1}: turn	{1}: turn
+There are no parts in it	У ньому немає деталей
+“{1}”: count	«{1}»: count
+Step {1}{2}: view	Крок {1}{2}: view
+Step {1}{2}	Крок {1}{2}
+adds “{1}”, which is not in the list	додає «{1}», якого немає у списку
+{1}: at	{1}: at
+{1}: from	{1}: from
+is used {1} times, and there is one	використано {1} разів, а є одна
+is used {1} times, and there are {2}	використано {1} разів, а є {2}
+It has no surfaces in it	У ньому немає поверхонь
+There is no model in it	У ньому немає моделі
+There is no assembly in this file	У цьому файлі немає збірки
+needs “{1}”, which is not in {2}.	потребує «{1}», якого немає в {2}.
+In it: {1}	У ньому є: {1}
+In it: nothing with a name	У ньому є: нічого, що мало б назву
+nothing with a name	нічого, що мало б назву
+There is no printer here	Тут немає принтера
+On {1} now.	Зараз на {1}.
+{1} may ask for it	{1} може його попросити
+On {1} now	Зараз на {1}
+No printer here gets hot enough for it	Жоден принтер тут не нагрівається для цього достатньо
+On no printer: one of them will ask you for it	На жодному принтері: один із них попросить його у вас
+On no printer: {1} will ask you for it	На жодному принтері: {1} попросить його у вас
+On no printer: these parts wait until somebody puts it on	На жодному принтері: ці деталі чекають, доки хтось його встановить
+one of them	один із них
+Another filament for this	Інший філамент для цього
+{1}, any colour	{1}, будь-який колір
+It {1}	{1}
+For {1}	Для {1}
+{1}, any colour{2}	{1}, будь-який колір{2}
+What cuts it	Чим це ріжуть
+{1} knows how to mill it	{1} знає, як це фрезерувати
+{1} knows how to cut it	{1} знає, як це різати
+You are asked which tools {1} has for it, and how fast they go	Вас спитають, які інструменти має для цього {1} і як швидко вони працюють
+You are asked how strong and how fast {1} cuts it	Вас спитають, як сильно і як швидко це ріже {1}
+There is no mill here, so these parts are left out	Тут немає фрезера, тож ці деталі пропускають
+There is no laser cutter here, so these parts are left out	Тут немає лазерного різака, тож ці деталі пропускають
+Each one is whole before the next is begun	Кожна готова, перш ніж починають наступну
+By {1}	Чим: {1}
+Look at the instructions	Переглянути інструкцію
+Printed	Надруковано
+Ask for filament that is not on	Просити філамент, якого не встановлено
+Printers that can use it ask you to put it on	Принтери, що можуть його використати, попросять вас його встановити
+Several parts on a bed	Кілька деталей на одному столі
+Fewer beds to clear.	Менше столів прибирати.
+If one goes wrong, all that is on it is made again	Якщо одна зіпсується, усе, що на ньому, роблять знову
+Each part is a print of its own, so that all printers work at once	Кожна деталь — окремий друк, тож усі принтери працюють водночас
+Only printers that have it on make these parts	Ці деталі роблять лише принтери, на яких він встановлений
+Cut and milled	Вирізане й відфрезероване
+Cut from sheets	Вирізане з аркушів
+Not made here	Тут не роблять
+To build it: {1}	Щоб зібрати: {1}
+No machine here can make this	Жодна машина тут не може цього зробити
+Slicing, and sending it to the machines	Нарізаємо й надсилаємо на машини
+No machine here can make any of it	Жодна машина тут не може зробити нічого з цього
+Press Make again to make the rest.	Натисніть «Зробити» ще раз, щоб зробити решту.
+Putting it in the queue	Ставимо в чергу
+{1} is in the queue	{1} у черзі
+{1} is in the queue.	{1} у черзі.
+There was no room to keep its instructions here: keep the file	Тут не було місця для інструкції: збережіть файл
+{1}: it is too large for every machine here.	{1}: це завелике для кожної машини тут.
+{1}: it is left out.	{1}: це пропускають.
+{1}: no machine here can make it.	{1}: жодна машина тут не може цього зробити.
+it is too large for every machine here	це завелике для кожної машини тут
+it is left out	це пропускають
+no machine here can make it	жодна машина тут не може цього зробити
+the printer $1	принтер $1
+Its instructions are not here	Інструкції до цього тут немає
+Opening the instructions…	Відкриваємо інструкцію…
+No device that has them can be reached	Жоден пристрій, що її має, не доступний
+The SD card cannot be read	Не вдається прочитати SD-картку
+not made here	тут не роблять
+{1} of {2} made, {3} on the way	зроблено {1} з {2}, {3} в дорозі
+, {1} on the way	, {1} в дорозі
+no. {1}{2} of {3}	№ {1}{2} з {3}
+Find out how the head shakes	З’ясувати, як коливається головка
+Find out how uneven the motors of X and Y are	З’ясувати, наскільки нерівномірні двигуни X і Y
+It would have gone further than the printer can.	Він поїхав би далі, ніж може принтер.
+The printer has to find its place first: press Home.	Принтер має спершу знайти своє місце: натисніть «Додому».
+The nozzle is too cold for that.	Сопло для цього надто холодне.
+That is hotter than the printer may get.	Це гарячіше, ніж дозволено принтеру.
+The printer cannot do that now.	Принтер зараз не може цього зробити.
+The printer cannot read that.	Принтер не може цього прочитати.
+Something in it is wrong.	Щось у цьому неправильно.
+The accelerometer says nothing that anything can be made of.	Акселерометр не каже нічого придатного.
+Look at its plug.	Гляньте на його штекер.
+Run	Запустити
+Less	Менше
+That did not work.	Не вийшло.
+A line of G-code	Рядок G-code
+The head is shaken at {1} Hz along {2}.	Головку трусять з частотою {1} Гц уздовж {2}.
+That takes some minutes for each axis, and is loud.	Це триває кілька хвилин на кожну вісь, і це гучно.
+Send	Надіслати
+It finds out how the head shakes.	Він з’ясовує, як коливається головка.
+Working on it.	Виконується.
+It is printing.	Він друкує.
+What you run comes in between two lines of that.	Те, що ви запустите, стане між двома рядками цього друку.
+The print waits, and goes on from where it was.	Друк чекає й продовжує з того місця, де був.
+It stays as you leave it: what you heat stays hot, until nobody has used it for a while.	Усе лишається, як ви лишили: що нагріли, те лишається гарячим, доки ніхто цим певний час не користується.
+The head is shaken at {1} Hz along {2}	Головку трусять з частотою {1} Гц уздовж {2}
+It finds out how the head shakes	Він з’ясовує, як коливається головка
+The printer is busy with something else.	Принтер зайнятий іншим.
+The drawings cannot be made in this browser	У цьому браузері не можна зробити креслення
+Instructions for {1}	Інструкція для {1}
+Next	Далі
+Made here	Зроблено тут
+You need	Вам потрібно
+From the shop	З крамниці
+Not all of it is made yet.	Ще не все зроблено.
+Step {1}{2}: {3}	Крок {1}{2}: {3}
+Tap it to put it together.	Торкніться, щоб скласти.
+Drag to turn it.	Потягніть, щоб повернути.
+This browser cannot draw it.	Цей браузер не може цього намалювати.
+Normal	Звичайна
+Strong	Міцна
+Solid	Суцільна
+Some of the slicer is missing	Частини слайсера бракує
+The slicer does not know this printer.	Слайсер не знає цього принтера.
+Where	Де
+All of it	Усе
+Parts	Деталі
+Brush	Пензель
+Tap a part to give it this one	Торкніться деталі, щоб надати їй цей
+How wide the brush is	Яка ширина пензля
+Clear	Очистити
+Stopped.	Зупинено.
+A belt's layers lie at a slant	Шари на стрічці лежать навскіс
+This slicer has no such setting	Цей слайсер не має такого налаштування
+Your printer or Cura cannot have it like that	Ваш принтер або Cura так не можуть
+Cura has it for all of a print or not at all	Cura має це для всього друку або ніяк
+Too thick for your nozzle	Завтовстий для вашого сопла
+Thinner than your printer can	Тонший, ніж може ваш принтер
+{1}, in {2}	{1}, у {2}
+From the files: {1} setting used, {2} left out	З файлів: використано {1} налаштування, пропущено {2}
+From the files: {1} setting used	З файлів: використано {1} налаштування
+From the files: {1} settings used, {2} left out	З файлів: використано налаштувань: {1}, пропущено {2}
+From the files: {1} settings used	З файлів: використано налаштувань: {1}
+From the files: no setting used, {1} left out	З файлів: жодного налаштування не використано, пропущено {1}
+From the files: no setting used	З файлів: жодного налаштування не використано
+From the files: no settings used, {1} left out	З файлів: жодних налаштувань не використано, пропущено {1}
+From the files: no settings used	З файлів: жодних налаштувань не використано
+From the file: {1} setting used, {2} left out	З файлу: використано {1} налаштування, пропущено {2}
+From the file: {1} setting used	З файлу: використано {1} налаштування
+From the file: {1} settings used, {2} left out	З файлу: використано налаштувань: {1}, пропущено {2}
+From the file: {1} settings used	З файлу: використано налаштувань: {1}
+From the file: no setting used, {1} left out	З файлу: жодного налаштування не використано, пропущено {1}
+From the file: no setting used	З файлу: жодного налаштування не використано
+From the file: no settings used, {1} left out	З файлу: жодних налаштувань не використано, пропущено {1}
+From the file: no settings used	З файлу: жодних налаштувань не використано
+, {1} left out	, пропущено {1}
+All: {1}	Усі: {1}
+{1}, yours {2}	{1}, у вас {2}
+About the part	Про деталь
+What counts for everything on the bed is off.	Те, що стосується всього на столі, вимкнено.
+About the printer and filament	Про принтер і філамент
+Made for “{1}”, so they may not suit yours.	Зроблено для «{1}», тож вашому може не підійти.
+They count for whichever printer takes it: {1} or {2}.	Вони діють для того принтера, що візьме це: {1} або {2}.
+Made for another printer, so they may not suit yours.	Зроблено для іншого принтера, тож вашому може не підійти.
+Cannot be used here	Тут не можна використати
+Start, end and other G-code	Початковий, кінцевий та інший G-code
+These are commands for that printer.	Це команди для того принтера.
+They can move the head anywhere and get around your printer's limits.	Вони можуть повести головку будь-куди й обійти обмеження вашого принтера.
+To print with them, add G-code from the other program.	Щоб друкувати з ними, додайте G-code з іншої програми.
+It is too large to be painted.	Це завелике, щоб розфарбовувати.
+It has {1} colours: the nearest of {2} are used	Має {1} кольорів: використано найближчі з {2}
+{1} and {2} more	{1} і ще {2}
+Eight filaments are the most	Щонайбільше вісім філаментів
+Only models can be put here: STL, OBJ or 3MF	Сюди можна покласти лише моделі: STL, OBJ або 3MF
+Not while it is slicing	Не під час нарізання
+The slicer could not be fetched.	Не вдалося отримати слайсер.
+It has no surfaces in it.	У ньому немає поверхонь.
+{1} is too much for this browser's memory.	{1} — це забагато для пам’яті цього браузера.
+{1} could not be opened.	Не вдалося відкрити {1}.
+Painted supports	Намальовані підпори
+Where it is painted	Там, де намальовано
+Painted seams	Намальовані шви
+Layers of different height	Шари різної висоти
+Pause {1} mm up	Пауза на висоті {1} мм
+It waits for you	Він чекає на вас
+and {1} more	і ще {1}
+{1} is too big for any printer here.	{1} завелике для кожного принтера тут.
+Turn it, or make it smaller under Size.	Поверніть це або зменште в розділі «Розмір».
+{1} is too big for {2}.	{1} завелике для {2}.
+any printer here	кожного принтера тут
+{1} is over the edge of the bed.	{1} виступає за край столу.
+Move it further in.	Посуньте це далі всередину.
+{1} with its brim or raft would be over the edge of the bed.	{1} з облямівкою чи плотом виступало б за край столу.
+with its brim or raft would be	з облямівкою чи плотом
+Between two filaments the printer cleans its nozzle on a small tower, and beside this there is no room for it.	Між двома філаментами принтер чистить сопло об невелику вежу, а поруч із цим для неї немає місця.
+Make it smaller, or print it in one colour.	Зменште це або надрукуйте одним кольором.
+Moved a little: a tower that cleans the nozzle goes beside it	Трохи зсунуто: поруч буде вежа, що чистить сопло
+has no room for so many filaments	не має місця для стількох філаментів
+has room for {1} filaments	має місце для {1} філаментів
+does not get hot enough for {1}	не нагрівається достатньо для {1}
+does no layers this thin	не робить таких тонких шарів
+does no layers this thick	не робить таких товстих шарів
+The slicer ran out of memory.	Слайсеру забракло пам’яті.
+Try fewer or simpler models.	Спробуйте менше моделей або простіші.
+Layer {1}{2} of {3}, {4} mm	Шар {1}{2} з {3}, {4} мм
+Pause after layer {1}	Пауза після шару {1}
+Add a pause	Додати паузу
+Bed {1}{2}, after layer {3}, {4} mm up, {5} in	Стіл {1}{2}, після шару {3}, на висоті {4} мм, {5} від початку
+after layer {1}, {2} mm up, {3} in	після шару {1}, на висоті {2} мм, {3} від початку
+Bed {1}{2},	Стіл {1}{2},
+What to do then: put in a magnet	Що тоді зробити: вставити магніт
+What to do {1}	Що зробити {1}
+Pause {1}	Пауза {1}
+Do not pause there	Не робити тут паузи
+If nobody comes within 10 minutes, the nozzle goes off, and the bed of {1} with it.	Якщо за 10 хвилин ніхто не прийде, сопло вимкнеться, а з ним і стіл ({1}).
+A part can come loose from a cold bed.	Від холодного столу деталь може відірватися.
+To keep it warm, set “Bed while a print waits” in the printer's menu.	Щоб він лишався теплим, установіть «Стіл, поки друк чекає» в меню принтера.
+If nobody comes within 10 minutes, the nozzle goes off, and the bed with it.	Якщо за 10 хвилин ніхто не прийде, сопло вимкнеться, а з ним і стіл.
+A pause above the last layer is left out.	Паузу над останнім шаром пропускають.
+Slide on the left to another layer.	Пересуньте ліворуч до іншого шару.
+Bed {1}{2} of {3}	Стіл {1}{2} з {3}
+{1} models on {2} beds	Моделей: {1}, столів: {2}
+on {1} beds	столів: {1}
+Colours	Кольори
+Several	Кілька
+Layers	Шари
+Finest, and slowest	Найтонше й найповільніше
+Strength	Міцність
+{1}% infill	{1}% заповнення
+Supports	Підпори
+None	Немає
+Where it hangs	Де нависає
+Only where painted	Лише де намальовано
+The striped sides would be printed on air.	Смугасті боки друкувалися б у повітрі.
+Turn it, or add supports.	Поверніть це або додайте підпори.
+First free	Перший вільний
+More settings, {1} changed	Більше налаштувань, змінено {1}
+More settings	Більше налаштувань
+Tidy up	Упорядкувати
+Side by side	Поруч
+The printer stops for each change, and asks for the next	Принтер зупиняється на кожній заміні й просить наступний
+{1} · {2} layer	{1} · {2} шар
+{1} · {2} layers	{1} · шарів: {2}
+{1} g of {2}	{1} г {2}
+On {1} or {2}, whichever is free first	На {1} або {2}, хто звільниться першим
+On {1}	На {1}
+You change the filament once: it stops and asks	Ви міняєте філамент один раз: він зупиняється й просить
+You change the filament {1} times: it stops and asks	Ви міняєте філамент {1} разів: він зупиняється й просить
+Not on {1}: it {2}	Не на {1}: {2}
+{1} lies on another side than in its file, so the layers and pauses that it has there are left out.	{1} лежить на іншому боці, ніж у своєму файлі, тож шари й паузи, які там є, пропускають.
+Getting the slicer	Отримуємо слайсер
+It comes from your printer.	Він надходить із вашого принтера.
+Your browser keeps it, so next time it is quicker.	Ваш браузер його зберігає, тож наступного разу буде швидше.
+No slicer	Немає слайсера
+Slicing	Нарізаємо
+Sending it to the printer	Надсилаємо на принтер
+Opening it	Відкриваємо
+Do these belong together?	Чи належать вони одне до одного?
+In their files they fit into each other.	У своїх файлах вони вкладаються одне в одне.
+Add a model	Додати модель
+Slice	Нарізати
+Bed {1}{2}	Стіл {1}{2}
+None of the printers here says what it is, so there is nothing to slice for.	Жоден із принтерів тут не каже, що він таке, тож немає для чого нарізати.
+G-code from a slicer still works.	G-code зі слайсера все одно працює.
+Slicing for {1}	Нарізання для {1}
+Everything that is sliced for it starts from here: Cura's own settings for any printer with a {1} mm nozzle, and your changes.	Усе, що для нього нарізають, починається звідси: власні налаштування Cura для будь-якого принтера із соплом {1} мм і ваші зміни.
+Everything that is sliced for it starts from here: Cura's own settings for the {1} with a {2} mm nozzle, and your changes.	Усе, що для нього нарізають, починається звідси: власні налаштування Cura для {1} із соплом {2} мм і ваші зміни.
+Your changes	Ваші зміни
+Change a setting	Змінити налаштування
+What is in the queue already stays as it was sliced	Те, що вже в черзі, лишається таким, як було нарізане
+Fetching the slicer…	Отримуємо слайсер…
+It is too much for this browser's memory.	Це забагато для пам’яті цього браузера.
+It is not said what printer this is	Не сказано, який це принтер
+Try fewer parts, or simpler ones.	Спробуйте менше деталей або простіші.
+Cura has nothing like it	Cura не має нічого подібного
+First layer	Перший шар
+Vase: one wall that winds up	Ваза: одна стінка, що в’ється вгору
+Walls	Стінки
+Layers on top	Шари зверху
+Infill	Заповнення
+Infill pattern	Візерунок заповнення
+Infill pattern: {1}	Візерунок заповнення: {1}
+Infill direction	Напрямок заповнення
+Infill in every few layers only	Заповнення лише через кілька шарів
+Layers at the bottom	Шари знизу
+Support shape	Форма підпор
+Where supports stand	Де стоять підпори
+Supports from	Підпори від
+Gap above supports	Проміжок над підпорами
+Roof on supports	Дах на підпорах
+Holding on to the bed	Зчеплення зі столом
+Seam	Шов
+Ironing	Прасування
+Fuzzy skin	Шорстка поверхня
+Order of walls	Порядок стінок
+Pattern on top	Візерунок зверху
+One thing after the other	Одне за одним
+Everything on the bed is printed together here	Тут усе на столі друкується разом
+Nozzle, first layer	Сопло, перший шар
+Fan, at most	Вентилятор, щонайбільше
+Fan from layer	Вентилятор від шару
+Flow	Потік
+Retraction	Ретракція
+Retraction speed	Швидкість ретракції
+Bed, first layer	Стіл, перший шар
+Speed of outer walls	Швидкість зовнішніх стінок
+Speed of inner walls	Швидкість внутрішніх стінок
+Speed of infill	Швидкість заповнення
+Speed of the top	Швидкість зверху
+Speed of supports	Швидкість підпор
+Speed of the first layer	Швидкість першого шару
+Speed of travel	Швидкість переїздів
+Acceleration	Прискорення
+Acceleration of outer walls	Прискорення зовнішніх стінок
+Acceleration of inner walls	Прискорення внутрішніх стінок
+Acceleration of travel	Прискорення переїздів
+Width of lines	Ширина ліній
+Lift when it travels	Підйом під час переїздів
+Outside wider by	Зовнішній контур ширший на
+Holes wider by	Отвори ширші на
+First layer wider by	Перший шар ширший на
+Worked out from other settings of that printer	Обчислено з інших налаштувань того принтера
+No match is known in Cura	Відповідника в Cura не відомо
+The file is damaged.	Файл пошкоджений.
+The paint is damaged.	Розфарбування пошкоджене.
+It holds no model.	Він не містить моделі.
+Blocks that supports are wanted in	Блоки, у яких потрібні підпори
+Parts that make holes are left out: Cura knows none.	Деталі, що роблять отвори, пропускають: Cura таких не знає.
+Settings for a block in it that lies in several colours	Налаштування для блока, що лежить у кількох кольорах
+There is no solid in this file.	У цьому файлі немає суцільного тіла.
+{1} to {2} mm	Від {1} до {2} мм
+What is painted on it	Що на ньому намальовано
+Not read from files yet	Поки не читається з файлів
+What Cura does to a finished file is not done here	Те, що Cura робить із готовим файлом, тут не робиться
+The file only names Cura's profile “{1}”, which is different for every printer	Файл лише називає профіль Cura «{1}», який різний для кожного принтера
+End mill	Кінцева фреза
+Ball nose	Кульова фреза
+V-bit, {1}°	V-фреза, {1}°
+Angle, °	Кут, °
+Cutting length, mm	Довжина різальної частини, мм
+Depth of a pass, mm	Глибина проходу, мм
+Feed, mm/min	Подача, мм/хв
+Plunge, mm/min	Занурення, мм/хв
+Turns a minute	Обертів за хвилину
+Lines apart, % of its width	Відстань між лініями, % ширини
+Finishing lines apart, %	Відстань між чистовими лініями, %
+Below the stock, mm	Нижче заготовки, мм
+Travels above it, mm	Переїзди над нею, мм
+Bridges: height, mm	Містки: висота, мм
+Bridges: width, mm	Містки: ширина, мм
+Bridges: how far apart, mm	Містки: відстань, мм
+There has to be a tool.	Має бути якийсь інструмент.
+{1}: “{2}” is from {3} to {4}.	{1}: «{2}» — від {3} до {4}.
+“{1}” is from {2} to {3}.	«{1}» — від {2} до {3}.
+A V-bit alone only cuts lines: add an end mill.	Сама V-фреза ріже лише лінії: додайте кінцеву фрезу.
+Add a tool	Додати інструмент
+A large end mill clears, a smaller one goes where that does not fit, and a ball nose makes what is curved smooth.	Велика кінцева фреза вибирає, менша йде туди, куди та не влазить, а кульова згладжує вигнуте.
+Cutting length is from the tip to where it gets wider or stops cutting.	Довжина різальної частини — від кінчика до місця, де фреза ширшає або перестає різати.
+Fewer settings	Менше налаштувань
+What kind of tool	Який вид інструмента
+Without this tool	Без цього інструмента
+Parts hang on bridges until you cut them off.	Деталі висять на містках, доки ви їх не відріжете.
+Without them (a height of 0) they come loose, so they have to be stuck down.	Без них (висота 0) деталі відриваються, тож їх треба приклеїти.
+How deep and how fast is up to your tool, your stock and how stiff your machine is, so it is left to you.	Як глибоко і як швидко — залежить від вашого інструмента, заготовки й жорсткості машини, тож це вирішувати вам.
+Whoever makes the tool has a table to begin with.	Виробник інструмента має таблицю для початку.
+It is remembered for the next time.	Це запам’ятається на наступний раз.
+Take a longer one, or a stock that is less thick.	Візьміть довший або тоншу заготовку.
+{1} would go {2} mm deep, and cuts only {3} mm.	{1} пішла б на глибину {2} мм, а ріже лише {3} мм.
+Some of it hangs over: what is below that no tool gets to from above, and it stays.	Частина нависає: до того, що під нею, жоден інструмент згори не дістанеться, і воно лишиться.
+Another side up may be better.	Можливо, краще іншим боком угору.
+In red is what these tools do not get to, {1} mm² of it: corners that are tighter than the tools are round.	Червоним — те, куди ці інструменти не дістаються, {1} мм²: кути, тісніші за заокруглення інструментів.
+A narrower tool gets further.	Вужчий інструмент дістанеться далі.
+A mill takes models (STL, OBJ) and drawings (SVG, DXF)	Фрезер приймає моделі (STL, OBJ) і креслення (SVG, DXF)
+There is no mill here	Тут немає фрезера
+Mill {1}	Фрезерувати {1}
+Cut out	Вирізати
+Pocket	Кишеня
+Line	Лінія
+{1} of text is left out: turn text into lines in the program that you draw with.	{1} текст пропущено: перетворіть текст на лінії в програмі, у якій креслите.
+{1} of text are left out: turn text into lines in the program that you draw with.	Пропущено текстів: {1}. Перетворіть текст на лінії в програмі, у якій креслите.
+{1} in it is left out.	Пропущено: {1}.
+{1} in it are left out.	Пропущено: {1}.
+{1} in it that this cannot read is left out.	Не вдається прочитати, тож пропущено: {1}.
+{1} in it that this cannot read are left out.	Не вдається прочитати, тож пропущено: {1}.
+The drawing does not say in which unit it is.	Креслення не каже, у яких воно одиницях.
+Millimetres are assumed: look at its size.	Припускаємо міліметри: гляньте на його розмір.
+What comes out, seen from above	Що вийде, вигляд згори
+What comes out, seen from above.	Що вийде, вигляд згори.
+{1}, {2} mm, the first of {3}.	{1}, {2} мм, перше з {3}.
+About {1}	Приблизно {1}
+The stock is at least {1} × {2} mm	Заготовка щонайменше {1} × {2} мм
+Zero is at its front left corner, on top.	Нуль у її передньому лівому куті, зверху.
+Clamps have to stay out of what you see, and lower than {1} mm above the stock.	Затискачі мають лишатися поза тим, що ви бачите, і нижче ніж {1} мм над заготовкою.
+{1}, {2} mm.	{1}, {2} мм.
+, the first of {1}	, перше з {1}
+The drawing	Креслення
+What is the stock?	Що це за заготовка?
+Working it out…	Обчислюємо…
+See what comes out	Подивитися, що вийде
+{1} × {2} × {3} mm	{1} × {2} × {3} мм
+The model, seen from above	Модель, вигляд згори
+On which mill	На якому фрезері
+Which way up	Яким боком угору
+It is cut from above, so what counts has to look up.	Ріжуть згори, тож важливе має бути зверху.
+Tip forward	Нахилити вперед
+Tip sideways	Нахилити набік
+Turn round	Повернути
+Layer “{1}”	Шар «{1}»
+Areas of this colour	Ділянки цього кольору
+Lines of this colour	Лінії цього кольору
+Areas	Ділянки
+Lines	Лінії
+What to do with layer {1}	Що робити з шаром {1}
+What to do with {1}	Що робити з: {1}
+How deep, mm	Як глибоко, мм
+Stocks	Заготовки
+Another	Інша
+Birch plywood	Березова фанера
+What it is	Що це
+Thick, mm	Товщина, мм
+Along X, mm	Уздовж X, мм
+Along Y, mm	Уздовж Y, мм
+Say how deep that is.	Скажіть, як це глибоко.
+There is nothing left to cut.	Різати більше нічого.
+Say how thick the stock is.	Скажіть, яка завтовшки заготовка.
+The stock is less thick than the model is high: {1} mm.	Заготовка тонша, ніж висота моделі: {1} мм.
+{1} goes {2} mm up and down.	{1} рухається вгору та вниз на {2} мм.
+Say what the stock is, so that the tools' numbers are found again.	Скажіть, що це за заготовка, щоб числа інструментів знайшлися знову.
+It needs {1} × {2} mm with room for the tool round it, and there are {3}.	Потрібно {1} × {2} мм разом із місцем для інструмента навколо, а є {3}.
+{1}, stock {2}{3}	{1}, заготовка {2}{3}
+The tools' numbers could not be kept for the next time	Не вдалося зберегти числа інструментів на наступний раз
+It has something to engrave, which takes a laser	Тут є що гравіювати, а для цього потрібен лазер
+It does not say how deep the layer “{1}” is cut	Не сказано, як глибоко ріжуть шар «{1}»
+It does not say how deep what is {1} is cut	Не сказано, як глибоко ріжуть це: {1}
+the layer “{1}”	шар «{1}»
+what is {1}	{1}
+There is nothing to cut in it	Тут немає чого різати
+It is {1} mm high, and the stock only {2} mm thick	Воно заввишки {1} мм, а заготовка завтовшки лише {2} мм
+, stock {1}{2}	, заготовка {1}{2}
+How to mill {1}	Як фрезерувати {1}
+{1} has not cut this yet.	{1} цього ще не різав.
+It is for {1}, which may be curved: a ball nose makes that smooth.	Це для {1}, що може бути вигнутим: кульова фреза це згладжує.
+Leave these parts out	Пропустити ці деталі
+It is for {1}.	Це для {1}.
+, which may be curved: a ball nose makes that smooth	, що може бути вигнутим: кульова фреза це згладжує
+Begin with the numbers of another stock	Почати з чисел іншої заготовки
+As {1}	Як {1}
+There is no room for so many tapes on the machine	На машині немає місця для стількох стрічок
+Width at the tip, mm	Ширина на кінчику, мм
+Bare round the copper, mm	Вільно навколо міді, мм
+Lines apart, % of what it cuts	Відстань між лініями, % того, що ріже
+At once, mm	За раз, мм
+Down, mm/min	Униз, мм/хв
+Length, mm	Довжина, мм
+A drill may be off by, mm	На скільки може відрізнятися свердло, мм
+Width of the two holes, mm	Діаметр двох отворів, мм
+Into what is below, mm	У те, що знизу, мм
+Height to go across, mm	Висота переїзду, мм
+Across, mm/min	Переїзд, мм/хв
+The last bit down, mm/min	Останній відтинок униз, мм/хв
+Speeding up, mm/s²	Прискорення, мм/с²
+On a part before it takes it, ms	На деталі, перш ніж узяти її, мс
+On the board before it leaves, ms	На платі, перш ніж відпустити, мс
+Into the paste, mm	У пасту, мм
+X, mm	X, мм
+Y, mm	Y, мм
+Z, mm	Z, мм
+How thick a part is, mm	Яка завтовшки деталь, мм
+Top of the part, Z	Верх деталі, Z
+To the next, mm	До наступної, мм
+Lies turned by, °	Лежить поверненою на, °
+How many are left	Скільки лишилося
+On to the nearest hole, mm	До найближчого отвору, мм
+Top of it, Z	Її верх, Z
+Turned by, °	Повернена на, °
+Edge of the board	Край плати
+Holes	Отвори
+Leave it out	Пропустити
+Circuit board	Друкована плата
+Board	Плата
+There is nothing of a circuit board in it	Тут немає нічого від друкованої плати
+The file: {1}	Файл: {1}
+The file	Файл
+Mill the board	Фрезерувати плату
+Put its parts on	Розкласти її деталі
+A list of parts is for a machine with a needle, and there is none here	Список деталей — для машини з голкою, а такої тут немає
+Circuit boards are cut by a mill, and there is none here	Друковані плати ріже фрезер, а його тут немає
+There is no copper, no edge and no hole in it	Тут немає ні міді, ні краю, ні отвору
+The file has two for that: {1}.	Файл має для цього два: {1}.
+The file has {1} for that: {2}.	Файл має для цього {1}: {2}.
+The file has no marks for that, so these are two of its holes.	Файл не має для цього міток, тож це два з його отворів.
+{1} {2} mm wide	{1} завширшки {2} мм
+{1} of {2} mm	{1} з {2} мм
+Which copper is cut	Яку мідь ріжуть
+The stock	Заготовка
+It cuts the board out, and mills holes.	Вона вирізає плату й фрезерує отвори.
+Leave its width empty if there is none.	Якщо її немає, лишіть ширину порожньою.
+How deep and how fast is up to your tools and how stiff your machine is, so it is left to you.	Як глибоко і як швидко — залежить від ваших інструментів і жорсткості машини, тож це вирішувати вам.
+Whoever makes them has a table to begin with.	Їхній виробник має таблицю для початку.
+Glass fibre dust is bad for the lungs: suck it away or keep it wet.	Пил скловолокна шкодить легеням: відсмоктуйте його або тримайте вологим.
+All of this is remembered.	Усе це запам’ятається.
+What {1} is	Що таке {1}
+The front	Передній бік
+The back	Задній бік
+Both sides	Обидва боки
+You see it from the back, as it lies on the machine: the other way round than in the program that it was drawn with.	Ви бачите її ззаду, як вона лежить на машині: навпаки, ніж у програмі, у якій її накреслили.
+Fewer along {1}	Менше вздовж {1}
+More along {1}	Більше вздовж {1}
+How many along {1}	Скільки вздовж {1}
+What cuts the copper	Чим ріжуть мідь
+How even is it	Наскільки вона рівна
+How even is it?	Наскільки вона рівна?
+Before it cuts, the tool touches the copper in many places, and follows it from then on.	Перш ніж різати, інструмент торкається міді в багатьох місцях, а далі повторює її форму.
+For that the touch plate's wire goes on the copper and the other one on the tool, and neither spindle nor stock may be connected to anything else.	Для цього дріт контактної пластинки з’єднують із міддю, а другий — з інструментом, і ні шпиндель, ні заготовка не мають бути з’єднані ні з чим іншим.
+A cut 0.1 mm deep needs copper that is even to a few hundredths.	Для розрізу 0,1 мм завглибшки мідь має бути рівною до кількох сотих.
+Boards are not, unless they are held down flat.	Плати такими не бувають, якщо їх не притиснуто пласко.
+Even enough	Досить рівна
+Touch it first	Спершу торкнутися
+Drills	Свердла
+The board has {1}.	Плата має {1}.
+A hole that none of these is right for is milled, if the end mill below is narrow enough.	Отвір, до якого жодне з них не підходить, фрезерують, якщо кінцева фреза нижче досить вузька.
+Add a drill	Додати свердло
+Without this one	Без цього
+Turning it over	Перевертання
+Two holes are drilled beside the board.	Поруч із платою свердлять два отвори.
+Once it is turned over the camera looks where they are, and the back is cut where it belongs, however it lies.	Коли її перевернуто, камера дивиться, де вони, і зворотний бік ріжуть там, де треба, хоч як вона лежить.
+One of the drills has to be that wide, and wide enough to be seen: a millimetre is.	Одне зі свердел має бути такого діаметра й досить широким, щоб його було видно: міліметра вистачає.
+Two holes beside the board, right through and into what is under it.	Два отвори поруч із платою, наскрізь і в те, що під нею.
+One of the drills has to be as wide as your pins.	Одне зі свердел має бути такого діаметра, як ваші штифти.
+How it finds the board again	Як він знову знаходить плату
+The camera finds it	Її знаходить камера
+On pins	На штифтах
+The board hangs on bridges until you break it out.	Плата висить на містках, доки ви її не виламаєте.
+With a height of 0 there are none, and it has to be stuck down.	За висоти 0 їх немає, і її треба приклеїти.
+A V-bit cuts wider the deeper it goes.	V-фреза ріже тим ширше, що глибше йде.
+The copper of most boards is 0.035 mm thick.	Мідь більшості плат завтовшки 0,035 мм.
+It cuts {1} mm wide, so tracks have to be at least that far apart.	Вона ріже завширшки {1} мм, тож доріжки мають бути щонайменше так далеко одна від одної.
+“Bare” is how much goes round the copper that stays: 100 takes all of it away.	«Вільно» — це скільки прибирають навколо міді, що лишається: 100 прибирає всю.
+An end mill is at least 0.05 mm wide.	Кінцева фреза завширшки щонайменше 0,05 мм.
+{1} turns {2} times a minute at most.	{1} робить щонайбільше {2} обертів за хвилину.
+One of the drills has to be as wide as the two holes.	Одне зі свердел має бути такого діаметра, як ці два отвори.
+One of the drills has to be as wide as the pins.	Одне зі свердел має бути такого діаметра, як штифти.
+Take a longer one.	Візьміть довше.
+The {1} would go {2} mm deep, and is {3} mm long.	{1} пішло б на глибину {2} мм, а завдовжки воно {3} мм.
+It takes {1} × {2} mm, and {3} goes {4} × {5} mm.	Потрібно {1} × {2} мм, а {3} їздить {4} × {5} мм.
+In red: copper that should not be joined still is, in 500 places or more.	Червоним: мідь, яка не має бути з’єднана, але досі з’єднана, у 500 місцях або більше.
+The gaps there are narrower than what the tool cuts.	Проміжки там вужчі, ніж ріже інструмент.
+Take a finer one, go less deep, or draw the tracks further apart.	Візьміть тонший, ріжте мілкіше або накресліть доріжки далі одну від одної.
+In red: copper that should not be joined still is, in one place.	Червоним: мідь, яка не має бути з’єднана, але досі з’єднана, в одному місці.
+In red: copper that should not be joined still is, in {1} places.	Червоним: мідь, яка не має бути з’єднана, але досі з’єднана, місць: {1}.
+in 500 places or more	у 500 місцях або більше
+in one place	в одному місці
+in {1} places	місць: {1}
+Not made: {1}.	Не буде зроблено: {1}.
+No drill is near enough, and the end mill does not fit.	Жодне свердло не досить близьке, а кінцева фреза не влазить.
+Something that is cut out of the board is narrower than the end mill, and stays.	Те, що вирізають із плати, вужче за кінцеву фрезу й лишається.
+None of the files says where the board ends, so it is not cut out.	Жоден із файлів не каже, де закінчується плата, тож її не вирізають.
+Without an end mill it is not cut out.	Без кінцевої фрези її не вирізають.
+Zero is at its front left corner, on the copper.	Нуль у її передньому лівому куті, на міді.
+Touch every tool off on the copper: a tenth of a millimetre too low cuts twice as wide.	Торкніться міді кожним інструментом: на десяту міліметра нижче — і розріз удвічі ширший.
+There are {1} boards on it.	Плат на ній: {1}.
+The back as it comes out	Зворотний бік, яким він вийде
+The back, seen from there.	Зворотний бік, вигляд звідти.
+Dark copper stays, light copper is left over, green is laid bare.	Темна мідь лишається, світла зайва, зелене оголюється.
+The front.	Передній бік.
+The front as it comes out	Передній бік, яким він вийде
+back, seen from there	зворотний бік, вигляд звідти
+Two sides	Два боки
+The front goes first.	Спершу передній бік.
+Then the machine waits: turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	Потім машина чекає: переверніть заготовку, як сторінку, зліва направо, і закріпіть приблизно там, де була, з точністю до 3 мм.
+Blow the dust out of the two holes at the middle of the front and back edge: the camera looks for them.	Видуйте пил із двох отворів посередині переднього й заднього краю: камера їх шукає.
+The zero in X and Y stays.	Нуль по X і Y лишається.
+Touch the tool off again.	Знову торкніться інструментом.
+Then the machine waits: put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	Потім машина чекає: вставте штифти у два отвори посередині переднього й заднього краю, переверніть заготовку, як сторінку, зліва направо, і насадіть на них.
+turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm.	переверніть заготовку, як сторінку, зліва направо, і закріпіть приблизно там, де була, з точністю до 3 мм.
+put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them.	вставте штифти у два отвори посередині переднього й заднього краю, переверніть заготовку, як сторінку, зліва направо, і насадіть на них.
+Where the needle is now	Де зараз голка
+Show every place first	Спершу показати кожне місце
+Boards	Плати
+Everything here is measured from the zero of the jig, that is the plate that boards and tapes are fixed on: the needle on its front left corner, touching it.	Усе тут міряють від нуля пристосування, тобто пластини, на якій закріплено плати й стрічки: голка на її передньому лівому куті, торкаючись його.
+Another board	Ще одна плата
+Tapes	Стрічки
+Pieces of tape with the cover off, or parts laid out in a row.	Шматки стрічки зі знятою плівкою або деталі, розкладені в ряд.
+Add a tape	Додати стрічку
+“Lies turned by” is how it lies compared with how the program that the board was drawn with has it at 0°, against the clock.	«Лежить поверненою на» — це як вона лежить порівняно з тим, як її має за 0° програма, у якій накреслили плату, проти годинникової стрілки.
+How it goes	Як це відбувається
+The vacuum goes on above the tape, and off on the board.	Вакуум вмикається над стрічкою, а вимикається на платі.
+It goes to the corner of each board and to each tape, and waits for you	Вона їде до кута кожної плати й до кожної стрічки та чекає на вас
+Nothing switches the vacuum here, so it is always on: turn it down until the paste holds a part better than the needle does.	Тут ніщо не перемикає вакуум, тож він завжди увімкнений: зменшіть його так, щоб паста тримала деталь краще, ніж голка.
+The needle of this machine does not turn, so each part has to lie as it is on the board.	Голка цієї машини не обертається, тож кожна деталь має лежати так, як вона є на платі.
+The same kind can be in several tapes, each turned another way.	Той самий вид може бути в кількох стрічках, кожна повернена інакше.
+{1}<1/>{2} has legs or no pads, and is left to you.	{1}<1/>{2} має ніжки або не має майданчиків і лишається вам.
+Front left corner of the board in the file	Передній лівий кут плати у файлі
+Seen from the front.	Вигляд спереду.
+It is where the edge of the board is drawn.	Він там, де накреслено край плати.
+The list does not say where the board is: look in the program that it was drawn with, or add the file with its edge.	Список не каже, де плата: гляньте в програмі, у якій її накреслили, або додайте файл із її краєм.
+{1}<1/>{2} has legs or no pads, and are left to you.	{1}<1/>{2} має ніжки або не має майданчиків і лишаються вам.
+{1}<1/>{2} have legs or no pads, and is left to you.	{1}<1/>{2} мають ніжки або не мають майданчиків і лишається вам.
+{1}<1/>{2} have legs or no pads, and are left to you.	{1}<1/>{2} мають ніжки або не мають майданчиків і лишаються вам.
+{1} has legs or no pads, and is left to you.	{1} має ніжки або не має майданчиків і лишається вам.
+{1} has legs or no pads, and are left to you.	{1} має ніжки або не має майданчиків і лишаються вам.
+{1} have legs or no pads, and is left to you.	{1} мають ніжки або не мають майданчиків і лишається вам.
+{1} have legs or no pads, and are left to you.	{1} мають ніжки або не мають майданчиків і лишаються вам.
+Which side is up	Який бік угорі
+Front up	Передній угорі
+Back up	Зворотний угорі
+Programs differ in how they count the angle of what is on the back.	Програми по-різному рахують кут того, що на звороті.
+Look at the first part of each kind before the paste is on.	Гляньте на першу деталь кожного виду, перш ніж наносити пасту.
+Marks	Мітки
+It finds two round marks or holes on every board, so that has to lie only about where you say, to within 3 mm.	На кожній платі вона знаходить дві круглі мітки або отвори, тож досить, щоб та лежала приблизно там, де ви кажете, з точністю до 3 мм.
+Leave them empty to have the boards lie exactly there.	Лишіть їх порожніми, щоб плати лежали точно там.
+From the front left corner of the board, as it lies.	Від переднього лівого кута плати, як вона лежить.
+The file has nothing that the camera could look for.	У файлі немає нічого, що могла б шукати камера.
+Board {1}{2}: its front left corner	Плата {1}{2}: її передній лівий кут
+Its front left corner	Її передній лівий кут
+Board {1}{2}: its	Плата {1}{2}: її
+Its	Її
+Where the next parts are	Де наступні деталі
+What is in it	Що в ній
+The middle of the next part, on top.	Середина наступної деталі, зверху.
+The ones after that are	Ті, що після неї, —
+The same after half a turn	Те саме після пів оберту
+{1} ({2} needed)	{1} (потрібно {2})
+({1} needed)	(потрібно {1})
+How wide the tape is	Яка завширшки стрічка
+How wide the tape is, for the camera to look at its holes	Яка завширшки стрічка, щоб камера могла подивитися на її отвори
+No holes	Без отворів
+Where its holes are	Де її отвори
+Seen along the way to the next part.	Дивлячись уздовж шляху до наступної деталі.
+The hole nearest to the next part is 2 mm further on in a new tape.	У новій стрічці отвір, найближчий до наступної деталі, на 2 мм далі.
+Holes on the {1}	Отвори з цього боку: {1}
+One for each of {1} kinds	По одній на кожен із {1} видів
+Where bad parts are dropped	Куди скидають погані деталі
+The camera looks at every part from below.	Камера дивиться на кожну деталь знизу.
+What hangs wrong, or is another size than those before it, is dropped here, from this height.	Те, що висить криво або іншого розміру, ніж попередні, скидають тут, із цієї висоти.
+Without a place it stops and asks you.	Без такого місця вона зупиняється й питає вас.
+Say what is in the tape.	Скажіть, що у стрічці.
+There has to be a tape, or parts laid out in a row.	Має бути стрічка або деталі, розкладені в ряд.
+The marks	Мітки
+None of the parts can be put on like this.	Так не можна покласти жодну з деталей.
+{1} does not get that far: it goes {2} × {3} mm, and this takes {4} × {5}.	{1} так далеко не дістає: їздить {2} × {3} мм, а тут потрібно {4} × {5}.
+Not enough of {1}.	Замало: {1}.
+{1}: {2} missing	{1}: бракує {2}
+They lie the wrong way round, and the needle does not turn: {1}.	Вони лежать навпаки, а голка не обертається: {1}.
+{1} for {2}, which takes a tape that lies turned by {3}°	{1} для {2}, а для цього потрібна стрічка, повернена на {3}°
+° or	° або
+In no tape, and left to you: {1}.	У жодній стрічці, лишається вам: {1}.
+Where parts come from and go to, seen from above	Звідки деталі беруться і куди йдуть, вигляд згори
+The jig from above, with its zero at the front left.	Пристосування згори, з нулем спереду ліворуч.
+In red is what is not put on.	Червоним — те, чого не покладуть.
+{1} in about {2}	{1} приблизно за {2}
+The lowest parts go on first	Найнижчі деталі йдуть першими
+Zero is where the needle touches the front left corner of the jig.	Нуль там, де голка торкається переднього лівого кута пристосування.
+Once this is in the queue, the tapes here are counted on by what it takes.	Щойно це в черзі, тутешнім стрічкам зараховують те, що воно забирає.
+If you give it up half way, put the place of the next part and the number that is left right again.	Якщо ви кинете це на півдорозі, виправте місце наступної деталі й кількість решти.
+By sight	За зображенням
+You can close the app meanwhile.	Тим часом можете закрити застосунок.
+The camera beside the needle finds {1}.	Камера поруч із голкою знаходить {1}.
+The camera beside the needle finds nothing here: there are neither marks nor holes.	Камера поруч із голкою нічого тут не знаходить: немає ні міток, ні отворів.
+every board by its marks	кожну плату за її мітками
+the tapes by their holes	стрічки за їхніми отворами
+nothing here: there are neither marks nor holes	нічого тут: немає ні міток, ні отворів
+The one that looks up sees every part, which is turned and moved until it hangs right.	Та, що дивиться вгору, бачить кожну деталь, яку повертають і зсувають, доки вона не висітиме рівно.
+What to do	Що робити
+The board as it is drawn	Плата, як її накреслено
+On which machine	На якій машині
+Copper-clad board, {1} mm, {2} × {3} mm	Плата з міддю, {1} мм, {2} × {3} мм
+Parts on {1}	Деталі на {1}
+What you typed is not kept: {1}	Те, що ви ввели, не зберігається: {1}
+The tapes and boards are kept	Стрічки й плати зберігаються
+It is not a ZIP file, or not all of one	Це не файл ZIP або не цілий
+It is damaged	Він пошкоджений
+{1} in it is too large	{1} у ньому завеликий
+{1} is packed in a way that cannot be read here	{1} запаковано так, що тут не прочитати
+It is of an Eagle from before version 6: open it in a newer one and save it	Це з Eagle, старішого за версію 6: відкрийте в новішому й збережіть
+It is not a board of KiCad	Це не плата з KiCad
+There is no line in it that says which column is X, Y, the rotation and the name of the part	Немає рядка, який каже, який стовпець — це X, Y, поворот і назва деталі
+Cut through	Прорізати наскрізь
+Mark a line	Позначити лінію
+Engrave	Гравіювати
+Times	Проходів
+Lines apart, mm	Відстань між лініями, мм
+The power is from 1 to 100%	Потужність — від 1 до 100%
+The speed is from 0.1 to 1000 mm/s	Швидкість — від 0,1 до 1000 мм/с
+“{1}” is from {2} to {3}	«{1}» — від {2} до {3}
+A cut is from 0 to 2 mm wide.	Розріз завширшки від 0 до 2 мм.
+Power, %	Потужність, %
+Speed, mm/s	Швидкість, мм/с
+So much goes up in smoke.	Стільки йде з димом.
+With it, what is cut out has the size that was drawn, and what plugs together fits.	Завдяки цьому вирізане має накреслений розмір, а те, що вставляється, підходить.
+Cut a square of 50 mm out with 0 here: what it lacks of 50 mm is how wide the cut is.	Виріжте квадрат 50 мм з 0 тут: скільки йому бракує до 50 мм, така й ширина розрізу.
+How wide a cut is, mm	Яка ширина розрізу, мм
+Never cut vinyl or PVC: its fumes are poisonous, and eat the machine.	Ніколи не ріжте вініл чи ПВХ: його випари отруйні й роз’їдають машину.
+Light from a blue diode goes through clear plastic, and burns what is behind it.	Світло синього діода проходить крізь прозорий пластик і палить те, що за ним.
+Bare metal does not take a CO₂ laser's light, and throws it back.	Голий метал не вбирає світла CO₂-лазера, а відбиває його назад.
+A laser takes drawings: SVG or DXF	Лазер приймає креслення: SVG або DXF
+There is no laser here	Тут немає лазера
+Cut {1}	Різати {1}
+{1} of text is left out: turn text into paths in the program that you draw with.	{1} текст пропущено: перетворіть текст на контури в програмі, у якій креслите.
+{1} of text are left out: turn text into paths in the program that you draw with.	Пропущено текстів: {1}. Перетворіть текст на контури в програмі, у якій креслите.
+Millimetres are assumed: look at its width.	Припускаємо міліметри: гляньте на його ширину.
+What is cut and engraved	Що ріжуть і гравіюють
+What is the sheet?	Що це за аркуш?
+On which laser	На якому лазері
+{1} cuts {2} × {3} mm at most.	{1} ріже щонайбільше {2} × {3} мм.
+areas in {1}	ділянки кольору {1}
+lines in {1}	лінії кольору {1}
+{1} round it	{1} довкола
+Sheets	Аркуші
+Birch plywood, 3 mm	Березова фанера, 3 мм
+What it is, and how thick	Що це і яке завтовшки
+Say what the sheet is, so that these are found again.	Скажіть, що це за аркуш, щоб ці числа знайшлися знову.
+It has pockets, which a laser does not cut	Воно має кишені, а їх лазер не ріже
+{1}, sheet {2}{3}	{1}, аркуш {2}{3}
+, sheet {1}{2}	, аркуш {1}{2}
+For {1} and {2} more.	Для {1} і ще {2}.
+Not on {1}	Не на {1}
+Is it like one that it knows?	Чи схоже це на щось відоме йому?
+The DXF is damaged	DXF пошкоджений
+There is only text in it.	У ньому лише текст.
+Turn text into lines first	Спершу перетворіть текст на лінії
+There is nothing flat in it: only solids, or what this cannot read	У ньому немає нічого плаского: лише тіла або те, чого тут не прочитати
+This DXF is a binary one: save it as text (ASCII)	Цей DXF двійковий: збережіть його як текст (ASCII)
+This is not a drawing that can be read	Це не креслення, яке можна прочитати
+There is only text or pictures in it.	У ньому лише текст або зображення.
+Turn text into paths first	Спершу перетворіть текст на контури
+Some of the reader is missing	Частини читача бракує
+The reader gave up on another file	Читач здався на іншому файлі
+The STEP file is damaged, or is none	Файл STEP пошкоджений або це не STEP
+There are no solid parts in it, only lines or nothing at all	У ньому немає суцільних тіл, лише лінії або зовсім нічого
+The STEP file cannot be read	Не вдається прочитати файл STEP
+The bed, in three dimensions	Стіл, у трьох вимірах
+Leave this	Вийти звідси
+Beds	Столи
+Show all of it	Показати все
+Model	Модель
+Layer shown	Показаний шар
+How to print it	Як це друкувати
+Search settings	Шукати в налаштуваннях
+Settings from the file	Налаштування з файлу
+Turn	Повернути
+Size	Розмір
+Lay flat	Покласти пласко
+Copy	Копіювати
+Reset	Скинути
+A port of UltiMaker Cura, free software under the AGPL 3 and LGPL 3: github.com/D1plo1d/cura-wasm	Порт UltiMaker Cura, вільне програмне забезпечення за AGPL 3 та LGPL 3: github.com/D1plo1d/cura-wasm
+From the file	З файлу
+{1} turns/min	{1} об/хв
+The beam is on	Промінь увімкнено
+Put the sheet in, set the zero in the app, and shut the lid.	Покладіть аркуш, встановіть нуль у застосунку й закрийте кришку.
+Then stay with it: what it cuts can catch fire.	Потім будьте поруч: те, що він ріже, може зайнятися.
+Lay in the boards and the tapes, and set the zero in the app, at the corner of the jig.	Покладіть плати й стрічки і встановіть нуль у застосунку, у куті пристосування.
+Clamp the stock, and set the zero in the app, where the file has its own.	Затисніть заготовку й встановіть нуль у застосунку, там, де його має файл.
+Touch it off in the app, then carry on.	Торкніться інструментом у застосунку, потім продовжуйте.
+The beam went off at once, so a short piece may not be cut.	Промінь одразу згас, тож короткий шматок може бути не прорізаний.
+Shut it to carry on.	Закрийте її, щоб продовжити.
+{1}.{2} kg	{1},{2} кг
+A board's Klipper does not suit	Klipper плати не підходить
+Flash the board with a current Klipper, and check its pins.	Прошийте плату актуальним Klipper і перевірте її піни.
+nothing evens this motor out	ніщо не вирівнює цей двигун
+It is not cooled: look at the chiller	Немає охолодження: гляньте на чилер
+From this zero it does not fit: set it elsewhere	Від цього нуля воно не вміщується: встановіть його деінде
+The Klipper on this board cannot do phase stepping	Klipper на цій платі не вміє phase stepping
+Phase stepping is {1}	Phase stepping {1}
+Nozzle {1}: X {2}, Y {3}, Z {4}	Сопло {1}: X {2}, Y {3}, Z {4}
+{1} is {2} mm long	{1} завдовжки {2} мм
+{1}: {2} turns a minute	{1}: {2} обертів за хвилину
+{1} has {2} °C	{1} має {2} °C
+No phase stepping	Немає phase stepping
+The Klipper on this board cannot do that.	Klipper на цій платі цього не вміє.
+Phase stepping is on	Phase stepping увімкнено
+X and Y hum less while a print runs.	X і Y менше гудуть під час друку.
+Switch it off	Вимкнути
+Measure the motors	Виміряти двигуни
+Phase stepping is off	Phase stepping вимкнено
+With it X and Y hum less while a print runs.	З ним X і Y менше гудуть під час друку.
+Switch it on	Увімкнути
+Nobody has tried it yet	Цього ще ніхто не пробував
+Only on a printer that is made up.	Лише на вигаданому принтері.
+Stay beside it.	Будьте поруч.
+With it on, nobody notices if the head runs into something.	Коли увімкнено, ніхто не помітить, якщо головка на щось наскочить.
+Leave it off	Лишити вимкненим
+That takes an accelerometer on the head, an empty bed, and some 6 minutes.	Потрібні акселерометр на головці, порожній стіл і приблизно 6 хвилин.
+Begin	Почати
+Until the printer starts again, or for good if you keep it.	До перезапуску принтера або назавжди, якщо збережете.
+Keep it	Зберегти
+Not for good	Не назавжди
+The motors are measured	Двигуни виміряно
+It goes by that until the printer starts again, or for good if you keep it.	Діє до перезапуску принтера або назавжди, якщо збережете.
+Lamp	Лампа
+Backward	Назад
+It is set	Встановлено
+Front side	Передній бік
+Back side	Зворотний бік
+It cannot be read	Не вдається прочитати
+{1} is missing	Бракує: {1}
+{1} makes no sense	{1} не має сенсу
+A mark is X, Y and how wide	Мітка — це X, Y та її ширина
+There is no such board	Такої плати немає
+There is no such tape	Такої стрічки немає
+It takes two holes	Потрібні два отвори
+It is not known	Це невідомо
+There is nothing to look at	Немає на що дивитися
+The marks of board {1} are not as far apart as in the file: {2} mm off.	Мітки плати {1} не так далеко одна від одної, як у файлі: різниця {2} мм.
+Is it the right board, and are those its marks?	Чи це та плата і чи це її мітки?
+It does not see mark {1} of board {2}.	Вона не бачить мітки {1} плати {2}.
+Look whether the board lies where it should, and whether the camera is clean.	Гляньте, чи плата лежить там, де треба, і чи чиста камера.
+It does not see the hole of tape {1} beside part {2}.	Вона не бачить отвору стрічки {1} біля деталі {2}.
+Look whether the tape lies where it should.	Гляньте, чи стрічка лежить там, де треба.
+The holes are not as far apart as they were drilled: {1} mm off.	Отвори не так далеко один від одного, як їх просвердлили: різниця {1} мм.
+Is there something in one of them?	Чи немає чогось в одному з них?
+It does not see hole {1}.	Вона не бачить отвору {1}.
+Look whether it is free of dust, and whether something light is behind it.	Гляньте, чи немає в ньому пилу і чи є за ним щось світле.
+that looks up	що дивиться вгору
+that looks down	що дивиться вниз
+The camera {1} makes only H.264, and nothing can be looked for in that.	Камера, {1}, дає лише H.264, а в ньому нічого не можна шукати.
+It takes one that makes JPEGs too.	Потрібна така, що дає ще й JPEG.
+The camera {1} does not answer.	Камера, {1}, не відповідає.
+The camera {1} sees nothing of it.	Камера, {1}, нічого з цього не бачить.
+The camera that looks down does not get over a mark: that would be at X{1} Y{2} of the machine.	Камера, що дивиться вниз, не дістає до мітки: це було б на X{1} Y{2} машини.
+Tape {1} is empty, as {2} of its parts could not be used.	Стрічка {1} порожня, бо {2} її деталей не вдалося використати.
+Fill it up again.	Наповніть її знову.
+It goes on with part {1}.	Далі йде з деталі {1}.
+{1} parts from tape {2} in a row did not hang on the needle as they should.	Деталей поспіль зі стрічки {2}, що висіли на голці не так, як треба: {1}.
+Look at the tape, the needle and its vacuum.	Гляньте на стрічку, голку та її вакуум.
+It has lost its place	Вона втратила своє положення
+What hangs on the needle is not as it should be, or nothing does.	Те, що висить на голці, не таке, як має бути, або нічого не висить.
+Take it off.	Зніміть його.
+Then the next one of tape {1} is tried.	Потім пробують наступну зі стрічки {1}.
+It sees no round mark near the middle of the picture.	Вона не бачить круглої мітки біля середини зображення.
+It has to be sharp, all of it to be seen, and darker or lighter than what is round it.	Мітка має бути різкою, видною повністю і темнішою або світлішою за те, що довкола.
+What it sees does not go with the needle as it should.	Те, що вона бачить, рухається з голкою не так, як має.
+Does the mark hang on that, and does the camera look straight up?	Чи мітка висить на ній і чи камера дивиться прямо вгору?
+What it sees does not move as a mark on the jig should.	Те, що вона бачить, рухається не так, як має мітка на пристосуванні.
+Does the camera look straight down?	Чи камера дивиться прямо вниз?
+The mark is too large for this camera, or the camera is too near.	Мітка завелика для цієї камери або камера заблизько.
+The camera does not look straight at it: things are not as large one way as the other.	Камера дивиться на неї не прямо: речі в один бік не такі великі, як в інший.
+What it saw was up to {1} mm off.	Те, що вона бачила, було зміщене аж на {1} мм.
+Is everything fixed, and in focus?	Чи все закріплено й у фокусі?
+The mark hangs too exactly in the middle to see which way the needle turns.	Мітка висить надто точно посередині, щоб було видно, куди обертається голка.
+Hang it a millimetre beside that.	Повісьте її на міліметр убік.
+The needle should have turned by 90° against the clock, as seen from above, and turned by {1}°.	Голка мала повернутися на 90° проти годинникової стрілки, якщо дивитися згори, а повернулася на {1}°.
+Look at its motor in the settings.	Гляньте на її двигун у налаштуваннях.
+Both cameras have to know the machine first.	Обидві камери мають спершу знати машину.
+It did not see a part on the needle.	Вона не бачила деталі на голці.
+Does the needle touch it, and does its vacuum work?	Чи торкається її голка і чи працює вакуум?
+It did not see the part that it has put down.	Вона не бачила деталі, яку поклала.
+It lies {1} mm beside where it should.	Вона лежить за {1} мм від місця, де має бути.
+Did it slip, or stick to the needle?	Чи вона зісковзнула, чи прилипла до голки?
+See the queue and the printers	Бачити чергу й принтери
+Add things to make	Додавати речі для виготовлення
+Change what is in the queue, and its order	Змінювати те, що в черзі, та її порядок
+Run the printers, and change filament	Керувати принтерами й міняти філамент
+Take work back from other printers	Забирати роботу назад з інших принтерів
+Change how printers are set up	Змінювати налаштування принтерів
+A print or another job is done	Друк або інше завдання завершено
+A job went wrong	Завдання не вдалося
+Make one more	Зробити ще одне
+The one at {1}	Той, що в {1}
+The nozzle has another sensor: it is the {1} hotend	Сопло має інший датчик: це хотенд {1}
+!! [{1}] {2}: that cannot be	!! [{1}] {2}: так не може бути
+There is no room for that among the settings	У налаштуваннях немає для цього місця
+The machine is busy	Машина зайнята
+Written down	Записано
+Nothing came from {1}, so there is no recording.	Від {1} нічого не надійшло, тож запису немає.
+Its wires may be loose, or its board needs a newer Klipper	Можливо, його дроти нещільні або його платі потрібен новіший Klipper
+It did not begin with it.	Він не почав.
+The relay was off meanwhile, and the printer does not say how it came out.	Реле тим часом було вимкнене, а принтер не каже, чим це закінчилося.
+It was given up at the printer.	Це скасували на принтері.
+Another printer answers there: it has another serial number.	Там відповідає інший принтер: у нього інший серійний номер.
+What answers there does not prove that it is made by Bambu Lab.	Те, що там відповідає, не доводить, що його зробила Bambu Lab.
+The connection to it does not work.	З’єднання з ним не працює.
+No serial number looks like that.	Жоден серійний номер не має такого вигляду.
+Something answers there, and it is no printer.	Там щось відповідає, і це не принтер.
+It does not accept the access code.	Він не приймає коду доступу.
+It has hung up.	Він розірвав з’єднання.
+Nothing answers at its address.	За його адресою ніщо не відповідає.
+It does not answer any more.	Він більше не відповідає.
+The connection was lost before it was told to print.	З’єднання втрачено, перш ніж він отримав наказ друкувати.
+It does not do as it is told: switch on Developer Mode in its settings.	Він не робить того, що йому кажуть: увімкніть Developer Mode у його налаштуваннях.
+It does not do as it is told.	Він не робить того, що йому кажуть.
+It does not do as it is told: {1}	Він не робить того, що йому кажуть: {1}
+Pull the filament that is on its holder out of the tube.	Витягніть із трубки філамент, що на його тримачі.
+Push the filament of its holder into the tube, until it stops.	Просуньте філамент із його тримача в трубку, доки не зупиниться.
+Look whether filament comes out of the nozzle.	Гляньте, чи виходить філамент із сопла.
+If none does, push it a little further and choose Retry on its screen.	Якщо ні, просуньте його трохи далі й виберіть Retry на його екрані.
+There is no filament left on its holder.	На його тримачі не лишилося філаменту.
+It shows error {1}-{2}: its screen says more.	Він показує помилку {1}-{2}: більше на його екрані.
+It wants an API key: say it in its settings.	Він хоче ключ API: вкажіть його в його налаштуваннях.
+It answered with error {1}.	Він відповів помилкою {1}.
+Nothing answers on the USB cable.	На кабелі USB ніщо не відповідає.
+Something answers there, and it is not Moonraker.	Там щось відповідає, і це не Moonraker.
+It cannot print now.	Він зараз не може друкувати.
+The connection was lost while the file was sent.	З’єднання втрачено, поки надсилався файл.
+It answered with something odd.	Він відповів щось дивне.
+The file did not get there.	Файл не дійшов.
+The printer is not connected any more.	Принтер більше не з’єднаний.
+The printer does not know this device yet: that takes a USB stick with two files on it.	Принтер ще не знає цього пристрою: потрібна флешка з двома файлами.
+This device has another address now, {1}.	Цей пристрій має тепер іншу адресу, {1}.
+The printer looks for it at {1}, so it needs a new USB stick.	Принтер шукає його за {1}, тож потрібна нова флешка.
+The printer has not come yet.	Принтер ще не озвався.
+A printer came that does not say what it should.	Озвався принтер, який не каже того, що має.
+Load the settings from the USB stick on it once more, and do not add it to Connect there.	Завантажте на ньому налаштування з флешки ще раз і не додавайте його там до Connect.
+The printer cannot write the file.	Принтер не може записати файл.
+Look at its USB stick: is it full?	Гляньте на його флешку: чи вона не повна?
+The printer did not take the file.	Принтер не прийняв файл.
+The printer does not do that now.	Принтер зараз цього не робить.
+The printer says: {1}.	Принтер каже: {1}.
+The printer does not answer to that.	Принтер на це не відповідає.
+The printer has no place for the file.	Принтер не має місця для файлу.
+Put a USB stick into it.	Вставте в нього флешку.
+MMU slot	місце MMU
+“{1}” makes no sense in it.	«{1}» не має в ньому сенсу.
+It drills with T{1}, and does not say how wide that is.	Він свердлить за допомогою T{1} і не каже, який це діаметр.
+It drills before it says with what.	Він свердлить, перш ніж сказати чим.
+A hole is nowhere.	Один отвір ніде.
+There is a number that cannot be.	Є число, якого не може бути.
+There is nothing yet.	Ще нічого немає.
+It is neither a Gerber file nor a drill file.	Це ні файл Gerber, ні файл свердління.
+There is no such file.	Такого файлу немає.
+It draws before it says with what.	Він креслить, перш ніж сказати чим.
+It draws a line with something that is neither round nor a rectangle, which no program should.	Він креслить лінію чимось, що не кругле й не прямокутне, чого жодна програма не повинна робити.
+It draws with D{1}, and does not say what that is.	Він креслить за допомогою D{1} і не каже, що це.
+It is drawn as a negative, which is not read.	Його накреслено як негатив, а такого не читають.
+The end of it is missing.	Бракує його кінця.
+There is more in it than this can work with.	У ньому більше, ніж тут можна опрацювати.
+end mill, {1} mm	кінцева фреза, {1} мм
+There is nothing in these files that a mill could cut.	У цих файлах немає нічого, що міг би вирізати фрезер.
+A board with copper on both sides takes pins to be turned over on, or a camera on the mill.	Платі з міддю з обох боків потрібні штифти, щоб перевернути її на них, або камера на фрезері.
+drill, {1} mm	свердло, {1} мм
+{1} take a drill of {2} mm.	{1} потребують свердла {2} мм.
+The holes that the camera looks for	Отвори, які шукає камера
+The pins	Штифти
+The lines of the board's edge do not close, so there is no telling what is inside.	Лінії краю плати не замикаються, тож неможливо сказати, що всередині.
+There is nothing here that these tools could do.	Тут немає нічого, що могли б зробити ці інструменти.
+A tape has nothing in it.	Одна зі стрічок порожня.
+The needle has to go across higher: what hangs on it would touch the tape with {1}.	Голка має їздити вище: те, що на ній висить, торкнулося б стрічки з {1}.
+The needle has to go across higher: what hangs on it would touch parts that are on a board.	Голка має їздити вище: те, що на ній висить, торкнулося б деталей на платі.
+, after turning the stock over	, після перевертання заготовки
+ball nose, {1} mm	куляста фреза, {1} мм
+Failed calibration - sensor not updating for each step	Калібрування не вдалося - датчик не змінюється з кожним кроком
+Unable to write to tle5012b chip	Не вдається записати в чип tle5012b
+stepper not defined	кроковий двигун не вказано
+MT6826S Run calibration sequence	Запустити калібрування MT6826S
+Motor will do 18+ rotations - ensure pulley is disconnected	Двигун зробить понад 18 обертів - шків має бути від’єднаний
+Nobody knows how far a turn of {1} is	Ніхто не знає, скільки це — один оберт {1}
+Calibration failed	Калібрування не вдалося
+Calibration success, please poweroff sensor	Калібрування вдалося, знеструмте датчик
+Unable to query {1} chip	Не вдається опитати чип {1}
+Failed calibration - incomplete sensor data	Калібрування не вдалося - неповні дані датчика
+Driver phase not known for {1}	Фаза драйвера {1} невідома
+No Mag: {1}	Немає магніту: {1}
+Weak Mag: {1}	Слабкий магніт: {1}
+Under Voltage: {1}	Низька напруга: {1}
+No Calibration	Немає калібрування
+Running Calibration	Триває калібрування
+Calibration Failed	Калібрування не вдалося
+Calibration Successful	Калібрування вдалося
+The value '{1}' is not valid for {2}	Значення '{1}' не підходить для {2}
+How fast it swings at which height: SAVE_CONFIG writes that down	Як швидко вона коливається на якій висоті: SAVE_CONFIG це запише
+PROBE_SPEED is no speed	PROBE_SPEED — не швидкість
+Main calibration data not available.	Основних даних калібрування немає.
+Must complete PROBE_EDDY_CURRENT_CALIBRATE first	Спершу треба завершити PROBE_EDDY_CURRENT_CALIBRATE
+Must complete valid 'refine' step first	Спершу треба завершити правильний крок 'refine'
+Please provide a valid TAP parameter	Вкажіть правильний параметр TAP
+Run tap probe for last tap analysis.	Щоб мати аналіз, спершу виміряйте тапом.
+Last tap: z={1} f={2} s={3} q={4}	Останній тап: z={1} f={2} s={3} q={4}
+Warning!	Увага!
+Last tap did not succeed.	Останній тап не вдався.
+{1}: Z Calibration Temperature set to {2}.	{1}: температуру калібрування Z встановлено на {2}.
+SAVE_CONFIG writes that down	SAVE_CONFIG це запише
+Must complete valid 'tap' probe first	Спершу треба завершити правильне вимірювання 'tap'
+TAP_THRESHOLD tests should remain below {1}	Проби TAP_THRESHOLD мають лишатися нижче {1}
+The probe felt nothing	Зонд нічого не відчув
+Tap probing reports z={1}	Вимірювання тапом дає z={1}
+Frequency stops decreasing at step {1}	Частота перестає спадати на кроці {1}
+Frequency too noisy at step {1} -> {2}: diff {3}, MAD_Hz {4} -> {5}	Частота надто шумна на кроці {1} -> {2}: різниця {3}, MAD_Hz {4} -> {5}
+Failed calibration - No usable data	Калібрування не вдалося - немає придатних даних
+probe_eddy_current: noise {1}mm, MAD_Hz={2}, total frequency range: {3} Hz	probe_eddy_current: шум {1}mm, MAD_Hz={2}, увесь діапазон частоти: {3} Hz
+There is no [temperature_probe] of that name	Немає [temperature_probe] з такою назвою
+Printer must be homed before calibration	Перед калібруванням принтер має знайти початок
+Already in probe drift calibration.	Калібрування дрейфу зонда вже триває.
+Use TEMPERATURE_PROBE_COMPLETE or ABORT to exit.	Вийдіть через TEMPERATURE_PROBE_COMPLETE або ABORT.
+{1} is no number	{1} — не число
+Invalid STEP and/or TARGET parameters resulted in too few expected samples	Неправильні параметри STEP або TARGET дали б замало вимірювань
+temperature_probe: collected sample {1}/{2} at temp {3}C, next sample scheduled at temp {4}C	temperature_probe: вимірювання {1}/{2} зроблено за {3}C, наступне заплановано за {4}C
+{1}: calibration aborted	{1}: калібрування скасовано
+calibration error, unable to fit polynomial	помилка калібрування, жоден многочлен не підходить
+{1}: invalid calibration detected, curves overlap at temp {2}C.	{1}: неправильне калібрування, криві перетинаються за {2}C.
+{1}: generated {2} 2D polynomials.	{1}: створено двовимірних многочленів: {2}.
+Working on calibration...	Обчислюється калібрування...
+delta_radius: {1}.	delta_radius: {1}.
+shoulder_radius: {1} shoulder_height: {2}.	shoulder_radius: {1} shoulder_height: {2}.
+Delta calibrate is only for delta printers	Калібрування дельти лише для дельта-принтерів
+MANUAL_HEIGHT is no height	MANUAL_HEIGHT — не висота
+Adding manual height: {1},{2},{3} is actually z={4}	Висоту додано вручну: {1},{2},{3} насправді z={4}
+Unknown calibrate action	Невідома дія калібрування
+Not all measurements provided	Вказано не всі вимірювання
+Must run basic calibration with DELTA_CALIBRATE first	Спершу треба виконати базове калібрування через DELTA_CALIBRATE
+Parameter '{1}' must have {2} values	Параметр '{1}' повинен мати стільки значень: {2}
+Unable to parse parameter '{1}'	Не вдається прочитати параметр '{1}'
+it has no gcode	немає gcode
+initial_duration is no time	initial_duration — не час
+Printer is ready	Принтер готовий
+All that there is: docs/machine.md, G-code	Усе, що є: docs/machine.md, G-code
+Invalid STEPPER '{1}' specified	Вказано неправильний STEPPER '{1}'
+A valid string that references at least one carriage must be provided for '{1}'	Для '{1}' потрібен правильний текст, що називає хоча б одну каретку
+SET_STEPPER_CARRIAGES cannot add or remove carriages that the stepper controls	SET_STEPPER_CARRIAGES не може додавати чи прибирати каретки, які рухає двигун
+Filament width:{1}	Ширина філаменту:{1}
+sensor disabled	датчик вимкнено
+not present	немає
+Filament diameter: {1}	Діаметр філаменту: {1}
+Filament state: {1}	Стан філаменту: {1}
+Width sensor: {1}	Датчик ширини: {1}
+Flow compensation: {1}	Вирівнювання потоку: {1}
+Filament dia (measured mm): {1}	Діаметр філаменту (виміряний, мм): {1}
+Filament NOT present	Філаменту НЕМАЄ
+Filament width measurements cleared!	Вимірювання ширини філаменту стерто!
+Filament width sensor: ON	Датчик ширини філаменту: УВІМКНЕНО
+Filament width sensor: OFF	Датчик ширини філаменту: ВИМКНЕНО
+Filament width sensor is already On	Датчик ширини філаменту вже увімкнено
+Filament width sensor Turned On	Датчик ширини філаменту увімкнули
+Filament width sensor is already Off	Датчик ширини філаменту вже вимкнено
+Filament width sensor Turned Off	Датчик ширини філаменту вимкнули
+Filament width logging: {1}	Запис ширини філаменту: {1}
+Already in a manual Z probe.	Ручне вимірювання Z вже триває.
+Use ABORT to abort it.	Скасуйте його через ABORT.
+Already in bed_screws helper; use ABORT to exit	Помічник для гвинтів стола вже працює; вийдіть через ABORT
+SPEED is no speed	SPEED — не швидкість
+Not supported manual method	Цей спосіб не можна виконати вручну
+AXIS_TWIST_COMPENSATION requires [probe] to be defined	AXIS_TWIST_COMPENSATION потребує розділу [probe]
+SAMPLE_COUNT to probe must be 2 to {1}	SAMPLE_COUNT має бути від 2 до {1}
+AXIS_TWIST_COMPENSATION requires {1} to be defined	AXIS_TWIST_COMPENSATION потребує {1}
+Starting manual Z probe.	Починається ручне вимірювання Z.
+Use TESTZ to adjust position.	Підлаштуйте положення через TESTZ.
+Finish with ACCEPT or ABORT command.	Завершіть через ACCEPT або ABORT.
+WARNING: No change in position (reached stepper resolution)	УВАГА: положення не змінюється (досягнуто найменшого кроку двигуна)
+TESTZ: unable to parse '{1}'	TESTZ: не вдається прочитати '{1}'
+Manual probe failed!	Ручне вимірювання не вдалося!
+Use TESTZ commands to position the	Поставте сопло через TESTZ,
+nozzle prior to running ACCEPT.	перш ніж запускати ACCEPT.
+Z position is {1}	Положення Z: {1}
+AXIS_TWIST_COMPENSATION_CALIBRATE: Calibration complete, offsets: {1}, mean z_offset: {2}.	AXIS_TWIST_COMPENSATION_CALIBRATE: калібрування завершено, зсуви: {1}, середній z_offset: {2}.
+[bed_mesh] does not say where it is	[bed_mesh] не каже, де він
+BED_MESH_CALIBRATE: that makes no sense: {1}	BED_MESH_CALIBRATE: це не має сенсу: {1}
+screw at {1},{2}	гвинт у {1},{2}
+Adjust {1}.	Підлаштуйте {1}.
+Then run ACCEPT, ADJUSTED, or ABORT	Потім запустіть ACCEPT, ADJUSTED або ABORT
+Use ADJUSTED if a significant screw adjustment is made	ADJUSTED — якщо гвинт помітно повернули
+Bed screws tool completed successfully	Гвинти стола налаштовано
+variable_{1} is no value: {2}	variable_{1} — не значення: {2}
+a line is too long	рядок задовгий
+Precise homing failed: {1}	Точний пошук початку не вдався: {1}
+filament sensor: {1}	датчик філаменту: {1}
+The filament sensor in the print head says nothing	Датчик філаменту в головці нічого не каже
+not detected	не виявлено
+Filament Sensor {1}: filament {2}	Датчик філаменту {1}: філамент {2}
+SET_GCODE_VARIABLE: there is no macro {1}	SET_GCODE_VARIABLE: немає макроса {1}
+{1} has no variable '{2}'	{1} не має змінної '{2}'
+VARIABLE must not contain upper case	VARIABLE не може містити великих літер
+there is no room to save more variables	немає місця для інших змінних
+it calls itself	він викликає сам себе
+Malformed command '{1}'	Неправильно записана команда '{1}'
+Error on '{1}': missing {2}	Помилка в '{1}': бракує {2}
+[{1}]: Invalid axes_map parameter	[{1}]: неправильний параметр axes_map
+Error on '{1}': unable to parse {2}	Помилка в '{1}': не вдається прочитати {2}
+WIPER must be between 0 and {1}	WIPER має бути між 0 і {1}
+New value for DIGIPOT = {1}, wiper = {2}	Нове значення DIGIPOT = {1}, повзунок = {2}
+BLTouch commands: {1}	Команди BLTouch: {1}
+BLTouch output modes: 5V, OD	Режими виходу BLTouch: 5V, OD
+Storing BLTouch output mode: {1}	Зберігається режим виходу BLTouch: {1}
+MEAS_TIME must be above 0 and at most 60	MEAS_TIME має бути більше 0 і щонайбільше 60
+Error on '{1}': missing AXIS	Помилка в '{1}': бракує AXIS
+Unsupported axis '{1}'	Вісь '{1}' не підтримується
+Invalid format of axis '{1}'	Неправильний формат осі '{1}'
+Unable to parse axis direction '{1}'	Не вдається прочитати напрямок осі '{1}'
+Name '{1}' is not valid for CHIPS parameter	Назва '{1}' не підходить для параметра CHIPS
+Invalid POINT parameter, must be 'x,y,z'	Неправильний параметр POINT, має бути 'x,y,z'
+Unsupported output '{1}', only 'resonances' and 'raw_data' are supported	Вихід '{1}' не підтримується, лише 'resonances' і 'raw_data'
+SmartEffector sensitivity was reset	Чутливість SmartEffector скинуто
+{1} must have minimum of 0.0	{1} має бути щонайменше 0.0
+control_pin must be set in [smart_effector] for sensitivity programming	Щоб задати чутливість, у [smart_effector] має бути control_pin
+probing accelartion: {1}	прискорення під час вимірювання: {1}
+probing acceleration control disabled	прискоренням під час вимірювання не керують
+probe recovery time: {1}	час спокою зонда: {1}
+probe recovery time disabled	без часу спокою зонда
+PULLUP must be above 0.0	PULLUP має бути більше 0.0
+Available ADC objects: {1}	Доступні об’єкти ADC: {1}
+ADC object "{1}" has value {2} (timestamp {3})	Об’єкт ADC "{1}" має значення {2} (час {3})
+resistance {1} (with {2} pullup)	опір {1} (з підтяжкою {2})
+Unknown register name '{1}'	Невідома назва регістра '{1}'
+Unable to read tmc '{1}'	Не вдається прочитати TMC '{1}'
+The board did not do it	Плата цього не зробила
+'{1}' has not been read yet	'{1}' ще не прочитано
+{1}: reg_drive_current: {2}	{1}: reg_drive_current: {2}
+The SAVE_CONFIG command will update the printer config file	Команда SAVE_CONFIG запише це в налаштування
+with the above and restart the printer.	принтера й перезапустить його.
+The coil does not answer	Котушка не відповідає
+Accelerometer REG[{1}] = {2}	Акселерометр REG[{1}] = {2}
+Failed to read or set an accelerometer register	Не вдалося прочитати або задати регістр акселерометра
+No accelerometer measurements found	Вимірювань акселерометра не знайдено
+accelerometer values (x, y, z): {1}, {2}, {3}	значення акселерометра (x, y, z): {1}, {2}, {3}
+Axes noise for {1}-axis accelerometer: {2} (x), {3} (y), {4} (z)	Шум осей для акселерометра осі {1}: {2} (x), {3} (y), {4} (z)
+Bed Mesh state has been saved to profile [{1}] for the current session.	Сітку стола збережено в профілі [{1}] на цей сеанс.
+Value for parameter 'PROFILE' must be specified	Треба вказати значення параметра 'PROFILE'
+Invalid syntax '{1}'	Неправильний запис '{1}'
+Value for parameter '{1}' must be specified	Треба вказати значення параметра '{1}'
+Profile 'default' is reserved, please choose another profile name.	Профіль 'default' зарезервовано, виберіть іншу назву.
+Unable to save to profile [{1}], the bed has not been probed	Не вдається зберегти в профіль [{1}], стіл не виміряно
+No profile named [{1}] to remove	Немає профілю [{1}], щоб прибрати
+Profile [{1}] removed from storage for this session.	Профіль [{1}] прибрано на цей сеанс.
+Bed has not been probed	Стіл не виміряно
+Mesh Leveling Probed Z positions:	Виміряні положення Z сітки стола:
+Search Height: {1}	Висота пошуку: {1}
+Mesh Average: {1}	Середнє сітки: {1}
+Mesh Range: min={1} max={2}	Діапазон сітки: min={1} max={2}
+Interpolation Algorithm: {1}	Інтерполяція: {1}
+Measured points:	Виміряні точки:
+Palette 2 is not connected, connect first	Palette 2 не з’єднано, спершу з’єднайте
+[palette2]: {1} cannot be that	[palette2]: {1} не може бути таким
+[palette2]: serial is missing	[palette2]: бракує serial
+Disconnecting from Palette 2	Від’єднання від Palette 2
+Palette 2: too much or too little filament goes in	Palette 2: заходить забагато або замало філаменту
+Palette 2 firmware version is too old, update to at least 9.0.9	Прошивка Palette 2 застаріла, потрібна щонайменше 9.0.9
+Palette 2: error{1}	Palette 2: помилка{1}
+Unable to auto load filament, extruder is below minimum temp	Не вдається автоматично завести філамент, екструдер захолодний
+Palette 2 serial port is already active, disconnect first	Послідовний порт Palette 2 вже активний, спершу від’єднайте
+No response from Palette 2	Palette 2 не відповідає
+Palette 2 waiting on user to complete setup	Palette 2 чекає на завершення налаштування
+Cannot initialize print, palette 2 is not connected	Не вдається підготувати друк, Palette 2 не з’єднано
+Incorrectly formatted splice command	Неправильно записана команда з’єднання
+Cannot auto load when the Palette 2 is not ready	Автоматично завести не можна, доки Palette 2 не готова
+Stats not available for stepper {1}	Немає статистики для двигуна {1}
+No steppers found. (Be sure to home at least once.)	Крокових двигунів не знайдено. (Хоча б раз знайдіть початок.)
+{1}: trigger_phase={2}/{3} (range {4} to {5})	{1}: trigger_phase={2}/{3} (від {4} до {5})
+The SAVE_CONFIG command will update the printer config	Команда SAVE_CONFIG запише ці параметри в налаштування
+file with these parameters and restart the printer.	принтера й перезапустить його.
+[corexy_home_refine] needs [stepper_x] and [stepper_y]	[corexy_home_refine] потребує [stepper_x] і [stepper_y]
+[corexy_home_refine] needs the same steps of X and Y	[corexy_home_refine] потребує однакових кроків X і Y
+Precise homing isn't calibrated.	Точний пошук початку не відкалібровано.
+Run COREXY_HOME_CALIBRATE first	Спершу запустіть COREXY_HOME_CALIBRATE
+nobody knows how its motors stand	ніхто не знає, як стоять його двигуни
+its motors make other steps	його двигуни роблять інші кроки
+the head did not get to an end	головка не дісталася жодного краю
+an end is further than expected	край далі, ніж очікувалося
+a motor is held up before it gets to an end	двигун щось тримає, перш ніж він дістанеться краю
+no two ways are as long	немає двох однаково довгих шляхів
+{1}: {2} after {3} steps ({4} mm), {5} after {6} ({7} mm): {8}, {9} rounds	{1}: {2} після {3} кроків ({4} мм), {5} після {6} ({7} мм): {8}, {9} обертів
+it is somewhere else each time	щоразу це деінде
+two places do not agree	два місця не збігаються
+Precise homing is calibrated: {1}, {2} rounds.	Точний пошук початку відкалібровано: {1}, {2} обертів.
+One motor finds the end of {1} {2} mm away and that of {3} {4} mm, and both {5} mm	Один двигун знаходить край {1} за {2} мм, а край {3} за {4} мм, обидва — за {5} мм
+{1} rough homes ended within {2} mm of where most do.	Грубих пошуків, що закінчилися не далі ніж {2} мм від місця більшості: {1}.
+{1} mm would do	вистачило б {1} мм
+SAVE_CONFIG writes it down	SAVE_CONFIG це запише
+a motor has lost steps	двигун загубив кроки
+its places are not as far apart as they should be	його місця не так далеко одне від одного, як мають бути
+Nothing to do: Z Offset is 0	Нічого робити: зсув Z дорівнює 0
+{1}: {2} at {3} Hz leaves {4}% of the ringing, up to {5} mm/s².	{1}: {2} за {3} Hz лишає {4}% коливань, до {5} мм/с².
+The motor of {1} shakes {2}% less forwards and {3}% less backwards.	Двигун {1} трясеться вперед на {2}%, а назад на {3}% менше.
+ENABLE is 0 or 1	ENABLE — це 0 або 1
+What drives the motors of X and Y cannot do that	Те, що живить двигуни X і Y, цього не вміє
+Phase stepping is {1}.	Phase stepping {1}.
+Shaken along {1} it rings most at	Якщо трусити вздовж {1}, найбільше коливається за
+There is no such sensor	Такого датчика немає
+STATE is NINS, INS or SAVE	STATE — це NINS, INS або SAVE
+What the sensor says makes no sense: is it wired?	Те, що каже датчик, не має сенсу: чи він під’єднаний?
+It says the same with and without filament	Він каже те саме з філаментом і без нього
+There is no hotend {1} in [hotends]	У [hotends] немає хотенда {1}
+Skew {1}: SAVE_CONFIG writes that down	Перекіс {1}: SAVE_CONFIG це запише
+No samples returned from sensor!	Датчик не повернув вимірювань!
+Collecting load cell data for 10 seconds...	10 секунд збираються дані тензодатчика...
+Already Calibrating a Load Cell.	Тензодатчик уже калібрується.
+Use ABORT to quit.	Вийдіть через ABORT.
+Starting load cell calibration.	Починається калібрування тензодатчика.
+1.) Remove all load and run TARE.	1.) Приберіть усе навантаження й запустіть TARE.
+Complete calibration with the ACCEPT command.	Завершіть калібрування через ACCEPT.
+Use the ABORT command to quit.	Вийдіть через ABORT.
+{1} is out of range	{1} поза межами
+Tap the load cell {1} times:	Торкніться тензодатчика, кількість дотиків: {1}
+You must use TARE first.	Спершу треба запустити TARE.
+GRAMS has to be from 50 to 25000	GRAMS має бути від 50 до 25000
+Calibration process is incomplete, aborting	Калібрування неповне, скасовується
+Load cell calibration settings:	Значення калібрування тензодатчика:
+Load cell calibration aborted	Калібрування тензодатчика скасовано
+Test timeout out	Час проби вийшов
+Tap Detected!	Дотик виявлено!
+Test complete, {1} taps detected	Пробу завершено, виявлено дотиків: {1}
+Sensor reported {1} errors while sampling	Датчик повідомив помилок під час вимірювання: {1}
+Some samples are saturated (+/-100%)	Деякі вимірювання на межі (+/-100%)
+Load cell tare value: {1}% ({2})	Тара тензодатчика: {1}% ({2})
+WARNING: tare value is more than 2% away from 0!	УВАГА: тара більш ніж на 2% від 0!
+The load cell's range will be impacted.	Діапазон тензодатчика через це менший.
+Check for external force on the load cell.	Перевірте, чи нічого не тисне на тензодатчик.
+Now apply a known force to the load cell and enter the force value with: CALIBRATE GRAMS=nnn	Тепер натисніть на тензодатчик із відомою силою і введіть її значення через: CALIBRATE GRAMS=nnn
+Calibration value: {1}% ({2}), Counts/gram: {3}, Total capacity: +/- {4}Kg	Значення калібрування: {1}% ({2}), одиниць/грам: {3}, увесь діапазон: +/- {4}Kg
+ERROR: Tare and Calibration readings are the same!	ПОМИЛКА: вимірювання тари й калібрування однакові!
+Check wiring and validate sensor with READ_LOAD_CELL command.	Перевірте проводку й випробуйте датчик через READ_LOAD_CELL.
+ERROR: Tare and Calibration readings are less than 1% different!	ПОМИЛКА: вимірювання тари й калібрування різняться менш ніж на 1%!
+Use more force when calibrating or a higher sensor gain.	Під час калібрування натисніть сильніше або збільште підсилення датчика.
+Invalid counts per gram value	Неправильна кількість одиниць на грам
+WARNING: Load cell capacity is less than 1kg!	УВАГА: діапазон тензодатчика менший за 1kg!
+Check wiring and consider using a lower sensor gain.	Перевірте проводку й спробуйте менше підсилення датчика.
+WARNING: Load cell capacity is more than 25Kg!	УВАГА: діапазон тензодатчика більший за 25Kg!
+Check wiring and consider using a higher sensor gain.	Перевірте проводку й спробуйте більше підсилення датчика.
+Accept calibration with the ACCEPT command.	Прийміть калібрування через ACCEPT.
+Sensor reported no errors	Датчик не повідомив помилок
+Sensor reported errors: {1} errors, {2} overflows	Датчик повідомив помилки: помилок {1}, переповнень {2}
+999 or more	999 або більше
+Samples Collected: {1}	Зібрано вимірювань: {1}
+Measured samples per second: {1}, configured: {2}	Вимірювань за секунду: {1}, задано: {2}
+Good samples: {1}, Saturated samples: {2}, Unique values: {3}	Добрих вимірювань: {1}, на межі: {2}, різних значень: {3}
+Sample range: [{1}% to {2}%]	Діапазон вимірювань: [від {1}% до {2}%]
+Sample range / sensor capacity: {1}%	Діапазон вимірювань / діапазон датчика: {1}%
+it has no text	немає тексту
+{1} is no value	{1} — не значення
+there is no '{1}'	немає '{1}'
+INDEX is no light	INDEX — не лампа
+Unknown display_template '{1}'	Невідомий display_template '{1}'
+Invalid display_template parameter: {1}	Неправильний параметр display_template: {1}
+too many things go by a template	забагато речей залежить від шаблону
+Invalid parameter to display_template {1}	Неправильний параметр для display_template {1}
+Invalid NAME parameter	Неправильний параметр NAME
+{1} measurements started	Вимірювання розпочато: {1}
+Writing raw {1} data to {2}.csv, under Recordings in the app	Сирі дані {1} йдуть у {2}.csv, у застосунку в розділі Записи
+mm to the right	мм праворуч
+mm to the back, or the bed to the front	мм назад або стіл уперед
+mm up, or the bed down	мм угору або стіл униз
+front left corner	передній лівий кут
+behind	ззаду
+in front	спереду
+the needle	голка
+needle	голка
+the jig	пристосування
+drill	свердло
+end mill	кінцева фреза
+ball nose	куляста фреза
+V-bit	V-фреза
+any	будь-який
+done	готово
+Mill	Фрезер
+Pick and place	Розкладання деталей
+{1} kinds	видів: {1}
+{1} files	файлів: {1}
+1 piece	1 шматок
+{1} pieces	шматків: {1}
+{1} models	моделей: {1}
+1 model	1 модель
+{1} changed	змінено: {1}
+{1} switch	перемикач {1}
+Nozzle {1} °C	Сопло {1} °C
+Bed {1} °C	Стіл {1} °C
+Nozzle, °C	Сопло, °C
+Bed, °C	Стіл, °C
+{1} boards	плат: {1}
+1 board	1 плата
+{1} tapes	стрічок: {1}
+1 tape	1 стрічка
+for {1}	для {1}
+release {1}	випуск {1}
+{1} release {2}	{1} випуск {2}
+Ultra	Ультра
+Super	Супер
+Dynamic	Динамічна
+Standard	Стандартна
+Low	Низька
+Fine	Тонка
+Draft	Чернетка
+Extra Fine	Дуже тонка
+Extra Fast	Дуже швидка
+Fast	Швидка
+Extra Coarse	Дуже груба
+Coarse	Груба
+Here	Тут
+Not here	Не тут
+Erase	Стерти
+All settings	Усі налаштування
+All extruders	Усі екструдери
+No setting has that name.	Жодне налаштування так не називається.
+Try a shorter word.	Спробуйте коротше слово.
+Changed	Змінені
+This has to be a whole number.	Це має бути ціле число.
+This has to be a number.	Це має бути число.
+At least {1}{2}	Щонайменше {1}{2}
+At least {1}	Щонайменше {1}
+At most {1}{2}	Щонайбільше {1}{2}
+At most {1}	Щонайбільше {1}
+Undo the change to {1}	Скасувати зміну: {1}
+Not ported yet, so it changes nothing.	Ще не перенесено, тож це нічого не змінює.
+{1}: what it does	{1}: що це робить
+Change settings inside it	Змінити налаштування всередині
+Change infill inside it	Змінити заповнення всередині
+Print it as support	Друкувати як підпору
+Keep supports out of it	Без підпор усередині
+Tap the side that should lie on the bed	Торкніться боку, який має лежати на столі
+Degrees around {1}	Градуси навколо {1}
+Turn back around {1}	Повернути назад навколо {1}
+Turn around {1}	Повернути навколо {1}
+As in the file	Як у файлі
+Lay a side flat	Покласти на бік
+Width	Ширина
+Depth	Глибина
+Height	Висота
+Scale in percent	Масштаб у відсотках
+Scale, %	Масштаб, %
+Fill the bed	Заповнити стіл
+Brush size	Розмір пензля
+Where layers may begin and end	Де шари можуть починатися й закінчуватися
+Where supports go, even with supports off	Де будуть підпори, навіть якщо їх вимкнено
+Printed by this extruder	Друкує цей екструдер
+What to paint	Що малювати
+Use	Використання
+Above the bed, mm	Над столом, мм
+Extruder	Екструдер
+Its own settings, {1} changed	Власні налаштування, змінено: {1}
+Its own settings	Власні налаштування
+Add a block that changes a part	Додати блок, що змінює частину
+How many copies	Скільки копій
+Copied, but {1} do not fit on the bed	Скопійовано, але на стіл не вміщуються: {1}
+Added {1} copies, but {2} do not fit on the bed	Додано копій: {1}, але на стіл не вміщуються: {2}
+Copied	Скопійовано
+Added {1} copies	Додано копій: {1}
+Add copies	Додати копії
+Outer wall	Зовнішня стінка
+Inner wall	Внутрішня стінка
+Top and bottom	Верх і низ
+Support	Підпора
+Support interface	Поверхня підпори
+Skirt or brim	Спідниця або поля
+Wipe tower	Вежа очищення
+Travel	Переміщення
+Travel, retracted	Переміщення з відтягнутим філаментом
+This browser cannot show 3D.	Цей браузер не може показати 3D.
+front right corner	передній правий кут
+back left corner	задній лівий кут
+back right corner	задній правий кут
+mm to the left	мм ліворуч
+mm to the front	мм уперед
+mm up	мм угору
+mm down	мм униз
+mm in, towards the nozzle	мм усередину, до сопла
+mm out	мм назовні
+mm up the frame	мм угору по рамі
+mm forward, taking away what is on it	мм уперед, забираючи те, що на ній
+mm against the clock, seen from above	мм проти годинникової стрілки, якщо дивитися згори
+push the tool to the {1} {2} corner	посуньте інструмент у кут: {1} {2}
+push the tool all the way to the {1}	посуньте інструмент до упору: {1}
+push the head to the {1} {2} corner, and turn Z {3}	посуньте головку в кут: {1} {2}, і поверніть Z {3}
+push the head all the way to the {1}, and turn Z {2}	посуньте головку до упору: {1}, і поверніть Z {2}
+push the tool to the {1} {2} corner, and turn Z {3}	посуньте інструмент у кут: {1} {2}, і поверніть Z {3}
+push the tool all the way to the {1}, and turn Z {2}	посуньте інструмент до упору: {1}, і поверніть Z {2}
+sparkle	з блискітками
+glow	світний
+marble	мармур
+wood	дерево
+carbon	карбон
+Nozzle {1} °C.	Сопло {1} °C.
+1 change	1 зміна
+about {1}	приблизно {1}
+how is the mainboard connected?	як під’єднано головну плату?
+keep it	утримувати тепло
+It is 0 if the nozzle is right at the {1} edge of the bed then, less than 0 if it is past it.	Це 0, якщо сопло тоді точно біля краю стола ({1}), і менше 0, якщо воно за ним.
+Lists	Списки

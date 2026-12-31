@@ -8,7 +8,7 @@
 // The servers that it speaks to are real ones, and the printers behind them are not:
 // see tools/printers/run.sh.
 
-import { check, dir, file, picture as shoot, start, step, visit } from "./harness.mjs";
+import { reopen, check, dir, file, picture as shoot, start, step, visit } from "./harness.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -171,7 +171,7 @@ try {
   running.device.kill("SIGKILL");
   await new Promise((r) => running.device.once("exit", r));
   running = await start(port, [], "", env);
-  await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
+  await reopen(page, port);
   await page.click("#unlock");
   await page.click("#device0");
   await card("P1S").getByText("Paused").waitFor({ timeout: 60000 });
