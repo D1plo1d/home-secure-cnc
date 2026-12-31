@@ -6,7 +6,7 @@
 //
 //   node tools/shop-sim/onboard.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
-import { answer, check, dir, picture as shoot, start, step, tryOut, visit } from "./harness.mjs";
+import { again, answer, check, dir, picture as shoot, start, step, tryOut, visit } from "./harness.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -224,7 +224,7 @@ try {
   running.device.kill();
   await new Promise((r) => running.device.once("exit", r));
   running = await start(port);
-  await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
+  await again(page, port);
   await page.click("#unlock");
   await page.click("#device0");
   await card("Ada").getByText("PLA").waitFor({ timeout: 30000 });

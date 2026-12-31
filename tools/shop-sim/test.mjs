@@ -9,7 +9,7 @@
 // core and its encryption, the app, the queue, the planner and the pulses. What
 // is not: the room, the Wi-Fi, and the machines, which the pulses alone move.
 
-import { check, dir, file, picture as shoot, pictures, start, step, visit } from "./harness.mjs";
+import { again, check, dir, file, picture as shoot, pictures, start, step, visit } from "./harness.mjs";
 import { join } from "node:path";
 
 const picture = (name) => shoot(page, name);
@@ -177,7 +177,7 @@ try {
     await new Promise((r) => running.device.once("exit", r));
     process.env.SHOP_CARD = slot;
     running = await start(port);
-    await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
+    await again(page, port);
     await page.click("#unlock");
     await page.click("#device0");
     await card("Router").waitFor({ timeout: 30000 });

@@ -6,7 +6,7 @@
 //
 //   node tools/shop-sim/power.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
-import { check, file, picture as shoot, start, step, visit } from "./harness.mjs";
+import { again, check, file, picture as shoot, start, step, visit } from "./harness.mjs";
 
 const LAYERS = 40;
 /** A tube, and beside it a bar, in each layer. */
@@ -43,7 +43,7 @@ try {
     running.device.kill("SIGKILL");
     await new Promise((r) => running.device.once("exit", r));
     running = await start(port, [], "", env);
-    await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
+    await again(page, port);
     await page.click("#unlock");
     await page.click("#device0");
     await card.waitFor({ timeout: 30000 });

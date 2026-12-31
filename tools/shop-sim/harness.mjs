@@ -48,6 +48,19 @@ export async function start(port = 0, more = [], called = "", env = {}) {
 }
 
 /**
+ * Opens the page of a device that was off. Once in hundreds of times Chrome waits without an end for one that has only
+ * just started: then it is loaded once more, as a person would, and the test says that it was.
+ */
+export async function again(page, port) {
+  const address = `http://localhost:${port}/?room=http://localhost:${port}`;
+  try { await page.goto(address, { timeout: 15000 }); } catch (error) {
+    if (!/Timeout/.test(error.message)) throw error;
+    console.log("    the page did not come in 15 s, and is loaded once more");
+    await page.goto(address);
+  }
+}
+
+/**
  * Opens Chrome and sets the workshop up. `wrong(text)` hears of errors in the page.
  * `address` is what to open, if not what the simulator says for this computer;
  * `prepare(page)` is called before it is. No test reaches the internet: where the slicers are
