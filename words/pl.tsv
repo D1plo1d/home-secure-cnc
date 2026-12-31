@@ -3023,7 +3023,6 @@ Backward	Do tyłu
 It is set	Ustawione
 Front side	Strona przednia
 Back side	Strona tylna
-Front	Przód
 It cannot be read	Nie da się tego odczytać
 {1} is missing	Brakuje: {1}
 {1} makes no sense	{1} nie ma sensu
@@ -3455,3 +3454,111 @@ Invalid parameter to display_template {1}	Niepoprawny parametr dla display_templ
 Invalid NAME parameter	Niepoprawny parametr NAME
 {1} measurements started	Pomiary rozpoczęte: {1}
 Writing raw {1} data to {2}.csv, under Recordings in the app	Surowe dane {1} trafiają do {2}.csv, w aplikacji pod Nagrania
+mm to the right	mm w prawo
+mm to the back, or the bed to the front	mm do tyłu albo stół do przodu
+mm up, or the bed down	mm w górę albo stół w dół
+front left corner	przedni lewy róg
+behind	z tyłu
+in front	z przodu
+the needle	igła
+needle	igła
+the jig	przyrząd
+drill	wiertło
+end mill	frez walcowy
+ball nose	frez kulowy
+V-bit	frez V
+any	dowolny
+done	gotowe
+Mill	Frezarka
+Pick and place	Układanie elementów
+{1} kinds	rodzaje: {1}
+{1} files	pliki: {1}
+1 piece	1 sztuka
+{1} pieces	sztuki: {1}
+{1} models	modele: {1}
+1 model	1 model
+{1} changed	zmienione: {1}
+{1} switch	przełącznik {1}
+Nozzle {1} °C	Dysza {1} °C
+Bed {1} °C	Stół {1} °C
+Nozzle, °C	Dysza, °C
+Bed, °C	Stół, °C
+{1} boards	płytki: {1}
+1 board	1 płytka
+{1} tapes	taśmy: {1}
+1 tape	1 taśma
+for {1}	dla {1}
+release {1}	wydanie {1}
+{1} release {2}	{1} wydanie {2}
+Ultra	Ultra
+Super	Super
+Dynamic	Dynamiczna
+Standard	Standardowa
+Low	Niska
+Fine	Dokładna
+Draft	Szkic
+Extra Fine	Bardzo dokładna
+Extra Fast	Bardzo szybka
+Fast	Szybka
+Extra Coarse	Bardzo zgrubna
+Coarse	Zgrubna
+Here	Tutaj
+Not here	Nie tutaj
+Erase	Wymaż
+All settings	Wszystkie ustawienia
+All extruders	Wszystkie ekstrudery
+No setting has that name.	Żadne ustawienie tak się nie nazywa.
+Try a shorter word.	Spróbuj krótszego słowa.
+Changed	Zmienione
+This has to be a whole number.	To musi być liczba całkowita.
+This has to be a number.	To musi być liczba.
+At least {1}{2}	Co najmniej {1}{2}
+At least {1}	Co najmniej {1}
+At most {1}{2}	Najwyżej {1}{2}
+At most {1}	Najwyżej {1}
+Undo the change to {1}	Cofnij zmianę: {1}
+Not ported yet, so it changes nothing.	Jeszcze nieprzeniesione, więc nic nie zmienia.
+{1}: what it does	{1}: co to robi
+Change settings inside it	Zmień ustawienia w środku
+Change infill inside it	Zmień wypełnienie w środku
+Print it as support	Wydrukuj to jako podporę
+Keep supports out of it	Bez podpór w środku
+Tap the side that should lie on the bed	Dotknij strony, która ma leżeć na stole
+Degrees around {1}	Stopnie wokół {1}
+Turn back around {1}	Obróć z powrotem wokół {1}
+Turn around {1}	Obróć wokół {1}
+As in the file	Jak w pliku
+Lay a side flat	Połóż na boku
+Width	Szerokość
+Depth	Głębokość
+Height	Wysokość
+Scale in percent	Skala w procentach
+Scale, %	Skala, %
+Fill the bed	Wypełnij stół
+Brush size	Rozmiar pędzla
+Where layers may begin and end	Gdzie warstwy mogą się zaczynać i kończyć
+Where supports go, even with supports off	Gdzie idą podpory, nawet gdy są wyłączone
+Printed by this extruder	Drukuje ten ekstruder
+What to paint	Co malować
+Use	Użycie
+Above the bed, mm	Nad stołem, mm
+Extruder	Ekstruder
+Its own settings, {1} changed	Własne ustawienia, zmienione: {1}
+Its own settings	Własne ustawienia
+Add a block that changes a part	Dodaj blok, który zmienia część
+How many copies	Ile kopii
+Copied, but {1} do not fit on the bed	Skopiowano, ale nie mieszczą się na stole: {1}
+Added {1} copies, but {2} do not fit on the bed	Dodane kopie: {1}, ale nie mieszczą się na stole: {2}
+Copied	Skopiowano
+Added {1} copies	Dodane kopie: {1}
+Add copies	Dodaj kopie
+Outer wall	Ściana zewnętrzna
+Inner wall	Ściana wewnętrzna
+Top and bottom	Góra i dół
+Support	Podpora
+Support interface	Styk podpory
+Skirt or brim	Obrys lub brim
+Wipe tower	Wieża czyszcząca
+Travel	Przejazd
+Travel, retracted	Przejazd z cofniętym filamentem
+This browser cannot show 3D.	Ta przeglądarka nie potrafi pokazać 3D.

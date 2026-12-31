@@ -3023,7 +3023,6 @@ Backward	後ろへ
 It is set	設定済み
 Front side	表面
 Back side	裏面
-Front	表
 It cannot be read	読み取れません
 {1} is missing	{1} がありません
 {1} makes no sense	{1} の意味がわかりません
@@ -3455,3 +3454,111 @@ Invalid parameter to display_template {1}	display_template {1} のパラメー�
 Invalid NAME parameter	パラメーター NAME が正しくありません
 {1} measurements started	測定を始めました: {1}
 Writing raw {1} data to {2}.csv, under Recordings in the app	{1} の生データを {2}.csv に書き込みます。アプリの「記録」にあります
+mm to the right	mm 右へ
+mm to the back, or the bed to the front	mm 奥へ、またはベッドを手前へ
+mm up, or the bed down	mm 上へ、またはベッドを下へ
+front left corner	左手前の角
+behind	後ろ
+in front	前
+the needle	針
+needle	針
+the jig	治具
+drill	ドリル
+end mill	エンドミル
+ball nose	ボールエンドミル
+V-bit	V ビット
+any	どれでも
+done	完了
+Mill	フライス
+Pick and place	部品の実装
+{1} kinds	{1} 種類
+{1} files	{1} ファイル
+1 piece	1 個
+{1} pieces	{1} 個
+{1} models	{1} モデル
+1 model	1 モデル
+{1} changed	{1} 件変更
+{1} switch	{1} スイッチ
+Nozzle {1} °C	ノズル {1} °C
+Bed {1} °C	ベッド {1} °C
+Nozzle, °C	ノズル、°C
+Bed, °C	ベッド、°C
+{1} boards	基板 {1} 枚
+1 board	基板 1 枚
+{1} tapes	テープ {1} 本
+1 tape	テープ 1 本
+for {1}	{1} 用
+release {1}	リリース {1}
+{1} release {2}	{1} リリース {2}
+Ultra	ウルトラ
+Super	スーパー
+Dynamic	ダイナミック
+Standard	標準
+Low	低
+Fine	細かい
+Draft	下書き
+Extra Fine	極細
+Extra Fast	超高速
+Fast	高速
+Extra Coarse	極粗
+Coarse	粗い
+Here	ここ
+Not here	ここ以外
+Erase	消す
+All settings	すべての設定
+All extruders	すべてのエクストルーダー
+No setting has that name.	その名前の設定はありません。
+Try a shorter word.	もっと短い言葉で試してください。
+Changed	変更したもの
+This has to be a whole number.	整数を入力してください。
+This has to be a number.	数値を入力してください。
+At least {1}{2}	{1}{2} 以上
+At least {1}	{1} 以上
+At most {1}{2}	{1}{2} 以下
+At most {1}	{1} 以下
+Undo the change to {1}	{1} の変更を元に戻す
+Not ported yet, so it changes nothing.	まだ移植されていないため、変えても何も変わりません。
+{1}: what it does	{1}: 働き
+Change settings inside it	その中の設定を変える
+Change infill inside it	その中の充填を変える
+Print it as support	サポートとしてプリントする
+Keep supports out of it	その中にサポートを作らない
+Tap the side that should lie on the bed	ベッドに置く面をタップしてください
+Degrees around {1}	{1} まわりの角度
+Turn back around {1}	{1} まわりに戻す
+Turn around {1}	{1} まわりに回す
+As in the file	ファイルのとおり
+Lay a side flat	面を平らに置く
+Width	幅
+Depth	奥行き
+Height	高さ
+Scale in percent	倍率 (パーセント)
+Scale, %	倍率、%
+Fill the bed	ベッドを埋める
+Brush size	ブラシの大きさ
+Where layers may begin and end	層を始めたり終えたりしてよい所
+Where supports go, even with supports off	サポートがオフでも作る所
+Printed by this extruder	このエクストルーダーでプリント
+What to paint	塗るもの
+Use	用途
+Above the bed, mm	ベッドからの高さ、mm
+Extruder	エクストルーダー
+Its own settings, {1} changed	個別の設定、{1} 件変更
+Its own settings	個別の設定
+Add a block that changes a part	一部を変えるブロックを追加
+How many copies	コピーの数
+Copied, but {1} do not fit on the bed	コピーしましたが、{1} 個はベッドに載りません
+Added {1} copies, but {2} do not fit on the bed	コピーを {1} 個追加しましたが、{2} 個はベッドに載りません
+Copied	コピーしました
+Added {1} copies	コピーを {1} 個追加しました
+Add copies	コピーを追加
+Outer wall	外壁
+Inner wall	内壁
+Top and bottom	上面と底面
+Support	サポート
+Support interface	サポートの接触面
+Skirt or brim	スカートかブリム
+Wipe tower	ワイプタワー
+Travel	移動
+Travel, retracted	移動 (引き戻し済み)
+This browser cannot show 3D.	このブラウザは 3D を表示できません。

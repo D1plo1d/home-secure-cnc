@@ -3023,7 +3023,6 @@ Backward	Hacia atrás
 It is set	Está fijado
 Front side	Cara delantera
 Back side	Cara trasera
-Front	Delantera
 It cannot be read	No se puede leer
 {1} is missing	Falta {1}
 {1} makes no sense	{1} no tiene sentido
@@ -3455,3 +3454,111 @@ Invalid parameter to display_template {1}	Parámetro no válido para display_tem
 Invalid NAME parameter	Parámetro NAME no válido
 {1} measurements started	Mediciones iniciadas: {1}
 Writing raw {1} data to {2}.csv, under Recordings in the app	Los datos en bruto de {1} van a {2}.csv, en Grabaciones en la aplicación
+mm to the right	mm a la derecha
+mm to the back, or the bed to the front	mm hacia atrás, o la base hacia delante
+mm up, or the bed down	mm hacia arriba, o la base hacia abajo
+front left corner	esquina delantera izquierda
+behind	detrás
+in front	delante
+the needle	la aguja
+needle	aguja
+the jig	la plantilla
+drill	broca
+end mill	fresa recta
+ball nose	fresa de bola
+V-bit	fresa en V
+any	cualquiera
+done	listo
+Mill	Fresadora
+Pick and place	Colocar piezas
+{1} kinds	{1} clases
+{1} files	{1} archivos
+1 piece	1 pieza
+{1} pieces	{1} piezas
+{1} models	{1} modelos
+1 model	1 modelo
+{1} changed	{1} cambiados
+{1} switch	interruptor {1}
+Nozzle {1} °C	Boquilla {1} °C
+Bed {1} °C	Base {1} °C
+Nozzle, °C	Boquilla, °C
+Bed, °C	Base, °C
+{1} boards	{1} placas
+1 board	1 placa
+{1} tapes	{1} cintas
+1 tape	1 cinta
+for {1}	para {1}
+release {1}	versión {1}
+{1} release {2}	{1} versión {2}
+Ultra	Ultra
+Super	Super
+Dynamic	Dinámica
+Standard	Estándar
+Low	Baja
+Fine	Fina
+Draft	Borrador
+Extra Fine	Extrafina
+Extra Fast	Extrarrápida
+Fast	Rápida
+Extra Coarse	Extragruesa
+Coarse	Gruesa
+Here	Aquí
+Not here	Aquí no
+Erase	Borrar
+All settings	Todos los ajustes
+All extruders	Todos los extrusores
+No setting has that name.	Ningún ajuste se llama así.
+Try a shorter word.	Probar con una palabra más corta.
+Changed	Cambiados
+This has to be a whole number.	Tiene que ser un número entero.
+This has to be a number.	Tiene que ser un número.
+At least {1}{2}	Al menos {1}{2}
+At least {1}	Al menos {1}
+At most {1}{2}	Como máximo {1}{2}
+At most {1}	Como máximo {1}
+Undo the change to {1}	Deshacer el cambio: {1}
+Not ported yet, so it changes nothing.	Aún no se ha portado, así que no cambia nada.
+{1}: what it does	{1}: qué hace
+Change settings inside it	Cambiar los ajustes en su interior
+Change infill inside it	Cambiar el relleno en su interior
+Print it as support	Imprimirlo como soporte
+Keep supports out of it	Sin soportes en su interior
+Tap the side that should lie on the bed	Tocar el lado que debe apoyar en la base
+Degrees around {1}	Grados alrededor de {1}
+Turn back around {1}	Girar de vuelta alrededor de {1}
+Turn around {1}	Girar alrededor de {1}
+As in the file	Como en el archivo
+Lay a side flat	Apoyar un lado
+Width	Ancho
+Depth	Fondo
+Height	Alto
+Scale in percent	Escala en porcentaje
+Scale, %	Escala, %
+Fill the bed	Llenar la base
+Brush size	Tamaño del pincel
+Where layers may begin and end	Dónde pueden empezar y acabar las capas
+Where supports go, even with supports off	Dónde van los soportes, aunque estén desactivados
+Printed by this extruder	Lo imprime este extrusor
+What to paint	Qué pintar
+Use	Uso
+Above the bed, mm	Sobre la base, mm
+Extruder	Extrusor
+Its own settings, {1} changed	Sus propios ajustes, {1} cambiados
+Its own settings	Sus propios ajustes
+Add a block that changes a part	Añadir un bloque que cambia una parte
+How many copies	Cuántas copias
+Copied, but {1} do not fit on the bed	Copiado, pero {1} no caben en la base
+Added {1} copies, but {2} do not fit on the bed	{1} copias añadidas, pero {2} no caben en la base
+Copied	Copiado
+Added {1} copies	{1} copias añadidas
+Add copies	Añadir copias
+Outer wall	Pared exterior
+Inner wall	Pared interior
+Top and bottom	Arriba y abajo
+Support	Soporte
+Support interface	Interfaz del soporte
+Skirt or brim	Falda o borde
+Wipe tower	Torre de purga
+Travel	Desplazamiento
+Travel, retracted	Desplazamiento, retraído
+This browser cannot show 3D.	Este navegador no puede mostrar 3D.

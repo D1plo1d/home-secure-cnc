@@ -3023,7 +3023,6 @@ Backward	Dozadu
 It is set	Je nastavená
 Front side	Přední strana
 Back side	Zadní strana
-Front	Přední strana
 It cannot be read	Nelze to přečíst
 {1} is missing	Chybí {1}
 {1} makes no sense	{1} nedává smysl
@@ -3455,3 +3454,111 @@ Invalid parameter to display_template {1}	Neplatný parametr pro display_templat
 Invalid NAME parameter	Neplatný parametr NAME
 {1} measurements started	Měření spuštěno: {1}
 Writing raw {1} data to {2}.csv, under Recordings in the app	Surová data {1} se zapisují do {2}.csv, v aplikaci pod Záznamy
+mm to the right	mm doprava
+mm to the back, or the bed to the front	mm dozadu, nebo podložka dopředu
+mm up, or the bed down	mm nahoru, nebo podložka dolů
+front left corner	přední levý roh
+behind	vzadu
+in front	vpředu
+the needle	jehla
+needle	jehla
+the jig	přípravek
+drill	vrták
+end mill	válcová fréza
+ball nose	kulová fréza
+V-bit	V-fréza
+any	libovolná
+done	hotovo
+Mill	Fréza
+Pick and place	Osazování
+{1} kinds	druhů: {1}
+{1} files	souborů: {1}
+1 piece	1 kus
+{1} pieces	kusů: {1}
+{1} models	modelů: {1}
+1 model	1 model
+{1} changed	změněno: {1}
+{1} switch	spínač {1}
+Nozzle {1} °C	Tryska {1} °C
+Bed {1} °C	Podložka {1} °C
+Nozzle, °C	Tryska, °C
+Bed, °C	Podložka, °C
+{1} boards	desek: {1}
+1 board	1 deska
+{1} tapes	pásek: {1}
+1 tape	1 páska
+for {1}	pro {1}
+release {1}	vydání {1}
+{1} release {2}	{1} vydání {2}
+Ultra	Ultra
+Super	Super
+Dynamic	Dynamická
+Standard	Standardní
+Low	Nízká
+Fine	Jemná
+Draft	Hrubá
+Extra Fine	Extra jemná
+Extra Fast	Extra rychlá
+Fast	Rychlá
+Extra Coarse	Extra hrubá
+Coarse	Hrubá
+Here	Tady
+Not here	Tady ne
+Erase	Smazat
+All settings	Všechna nastavení
+All extruders	Všechny extrudery
+No setting has that name.	Takto se žádné nastavení nejmenuje.
+Try a shorter word.	Zkuste kratší slovo.
+Changed	Změněné
+This has to be a whole number.	Musí to být celé číslo.
+This has to be a number.	Musí to být číslo.
+At least {1}{2}	Nejméně {1}{2}
+At least {1}	Nejméně {1}
+At most {1}{2}	Nejvýš {1}{2}
+At most {1}	Nejvýš {1}
+Undo the change to {1}	Vrátit změnu: {1}
+Not ported yet, so it changes nothing.	Zatím nepřeneseno, takže to nic nemění.
+{1}: what it does	{1}: co to dělá
+Change settings inside it	Změnit nastavení uvnitř
+Change infill inside it	Změnit výplň uvnitř
+Print it as support	Vytisknout to jako podpěru
+Keep supports out of it	Nedávat dovnitř podpěry
+Tap the side that should lie on the bed	Klepněte na stranu, která má ležet na podložce
+Degrees around {1}	Stupně kolem {1}
+Turn back around {1}	Otočit zpět kolem {1}
+Turn around {1}	Otočit kolem {1}
+As in the file	Jako v souboru
+Lay a side flat	Položit na stranu
+Width	Šířka
+Depth	Hloubka
+Height	Výška
+Scale in percent	Měřítko v procentech
+Scale, %	Měřítko, %
+Fill the bed	Zaplnit podložku
+Brush size	Velikost štětce
+Where layers may begin and end	Kde smějí vrstvy začínat a končit
+Where supports go, even with supports off	Kam přijdou podpěry, i když jsou vypnuté
+Printed by this extruder	Tiskne tento extruder
+What to paint	Co malovat
+Use	Použití
+Above the bed, mm	Nad podložkou, mm
+Extruder	Extruder
+Its own settings, {1} changed	Vlastní nastavení, změněno: {1}
+Its own settings	Vlastní nastavení
+Add a block that changes a part	Přidat blok, který změní část
+How many copies	Kolik kopií
+Copied, but {1} do not fit on the bed	Zkopírováno, ale na podložku se nevešly: {1}
+Added {1} copies, but {2} do not fit on the bed	Přidané kopie: {1}, ale na podložku se nevešly: {2}
+Copied	Zkopírováno
+Added {1} copies	Přidané kopie: {1}
+Add copies	Přidat kopie
+Outer wall	Vnější stěna
+Inner wall	Vnitřní stěna
+Top and bottom	Vršek a spodek
+Support	Podpěra
+Support interface	Rozhraní podpěry
+Skirt or brim	Obrys nebo límec
+Wipe tower	Čisticí věž
+Travel	Přejezd
+Travel, retracted	Přejezd se zataženým filamentem
+This browser cannot show 3D.	Tento prohlížeč neumí zobrazit 3D.

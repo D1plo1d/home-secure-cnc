@@ -3023,7 +3023,6 @@ Backward	Назад
 It is set	Встановлено
 Front side	Передній бік
 Back side	Зворотний бік
-Front	Передній бік
 It cannot be read	Не вдається прочитати
 {1} is missing	Бракує: {1}
 {1} makes no sense	{1} не має сенсу
@@ -3455,3 +3454,111 @@ Invalid parameter to display_template {1}	Неправильний параме�
 Invalid NAME parameter	Неправильний параметр NAME
 {1} measurements started	Вимірювання розпочато: {1}
 Writing raw {1} data to {2}.csv, under Recordings in the app	Сирі дані {1} йдуть у {2}.csv, у застосунку в розділі Записи
+mm to the right	мм праворуч
+mm to the back, or the bed to the front	мм назад або стіл уперед
+mm up, or the bed down	мм угору або стіл униз
+front left corner	передній лівий кут
+behind	ззаду
+in front	спереду
+the needle	голка
+needle	голка
+the jig	пристосування
+drill	свердло
+end mill	кінцева фреза
+ball nose	куляста фреза
+V-bit	V-фреза
+any	будь-який
+done	готово
+Mill	Фрезер
+Pick and place	Розкладання деталей
+{1} kinds	видів: {1}
+{1} files	файлів: {1}
+1 piece	1 шматок
+{1} pieces	шматків: {1}
+{1} models	моделей: {1}
+1 model	1 модель
+{1} changed	змінено: {1}
+{1} switch	перемикач {1}
+Nozzle {1} °C	Сопло {1} °C
+Bed {1} °C	Стіл {1} °C
+Nozzle, °C	Сопло, °C
+Bed, °C	Стіл, °C
+{1} boards	плат: {1}
+1 board	1 плата
+{1} tapes	стрічок: {1}
+1 tape	1 стрічка
+for {1}	для {1}
+release {1}	випуск {1}
+{1} release {2}	{1} випуск {2}
+Ultra	Ультра
+Super	Супер
+Dynamic	Динамічна
+Standard	Стандартна
+Low	Низька
+Fine	Тонка
+Draft	Чернетка
+Extra Fine	Дуже тонка
+Extra Fast	Дуже швидка
+Fast	Швидка
+Extra Coarse	Дуже груба
+Coarse	Груба
+Here	Тут
+Not here	Не тут
+Erase	Стерти
+All settings	Усі налаштування
+All extruders	Усі екструдери
+No setting has that name.	Жодне налаштування так не називається.
+Try a shorter word.	Спробуйте коротше слово.
+Changed	Змінені
+This has to be a whole number.	Це має бути ціле число.
+This has to be a number.	Це має бути число.
+At least {1}{2}	Щонайменше {1}{2}
+At least {1}	Щонайменше {1}
+At most {1}{2}	Щонайбільше {1}{2}
+At most {1}	Щонайбільше {1}
+Undo the change to {1}	Скасувати зміну: {1}
+Not ported yet, so it changes nothing.	Ще не перенесено, тож це нічого не змінює.
+{1}: what it does	{1}: що це робить
+Change settings inside it	Змінити налаштування всередині
+Change infill inside it	Змінити заповнення всередині
+Print it as support	Друкувати як підпору
+Keep supports out of it	Без підпор усередині
+Tap the side that should lie on the bed	Торкніться боку, який має лежати на столі
+Degrees around {1}	Градуси навколо {1}
+Turn back around {1}	Повернути назад навколо {1}
+Turn around {1}	Повернути навколо {1}
+As in the file	Як у файлі
+Lay a side flat	Покласти на бік
+Width	Ширина
+Depth	Глибина
+Height	Висота
+Scale in percent	Масштаб у відсотках
+Scale, %	Масштаб, %
+Fill the bed	Заповнити стіл
+Brush size	Розмір пензля
+Where layers may begin and end	Де шари можуть починатися й закінчуватися
+Where supports go, even with supports off	Де будуть підпори, навіть якщо їх вимкнено
+Printed by this extruder	Друкує цей екструдер
+What to paint	Що малювати
+Use	Використання
+Above the bed, mm	Над столом, мм
+Extruder	Екструдер
+Its own settings, {1} changed	Власні налаштування, змінено: {1}
+Its own settings	Власні налаштування
+Add a block that changes a part	Додати блок, що змінює частину
+How many copies	Скільки копій
+Copied, but {1} do not fit on the bed	Скопійовано, але на стіл не вміщуються: {1}
+Added {1} copies, but {2} do not fit on the bed	Додано копій: {1}, але на стіл не вміщуються: {2}
+Copied	Скопійовано
+Added {1} copies	Додано копій: {1}
+Add copies	Додати копії
+Outer wall	Зовнішня стінка
+Inner wall	Внутрішня стінка
+Top and bottom	Верх і низ
+Support	Підпора
+Support interface	Поверхня підпори
+Skirt or brim	Спідниця або поля
+Wipe tower	Вежа очищення
+Travel	Переміщення
+Travel, retracted	Переміщення з відтягнутим філаментом
+This browser cannot show 3D.	Цей браузер не може показати 3D.

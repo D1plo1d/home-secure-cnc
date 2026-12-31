@@ -48,7 +48,7 @@ globalThis.hsUnits = (() => {
   function sentences(text) {
     const all = [];
     let open = "";
-    for (const piece of text.split(/(?<=(?<!\b[Nn]o)[.?!…](?:<\/\d+>)?) (?=[\p{Lu}{<“\u0001])/u)) {
+    for (const piece of text.split(/(?<=(?<!\b[Nn]o)[.?!…](?:<\/\d+>)?) (?=[\p{Lu}{<“\u0001])|(?<=…) (?=\d)/u)) {
       open = open ? `${open} ${piece}` : piece;
       if ((open.match(/<\d+>/g) ?? []).length !== (open.match(/<\/\d+>/g) ?? []).length) continue;
       all.push(open);

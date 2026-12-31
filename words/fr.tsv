@@ -3023,7 +3023,6 @@ Backward	En arrière
 It is set	C'est réglé
 Front side	Face avant
 Back side	Face arrière
-Front	Avant
 It cannot be read	C'est illisible
 {1} is missing	Il manque {1}
 {1} makes no sense	{1} n'a pas de sens
@@ -3455,3 +3454,111 @@ Invalid parameter to display_template {1}	Paramètre incorrect pour display_temp
 Invalid NAME parameter	Paramètre NAME incorrect
 {1} measurements started	Mesures démarrées : {1}
 Writing raw {1} data to {2}.csv, under Recordings in the app	Les données brutes de {1} vont dans {2}.csv, sous Enregistrements dans l'application
+mm to the right	mm vers la droite
+mm to the back, or the bed to the front	mm vers l'arrière, ou le plateau vers l'avant
+mm up, or the bed down	mm vers le haut, ou le plateau vers le bas
+front left corner	coin avant gauche
+behind	derrière
+in front	devant
+the needle	l'aiguille
+needle	aiguille
+the jig	le gabarit
+drill	foret
+end mill	fraise cylindrique
+ball nose	fraise boule
+V-bit	fraise en V
+any	au choix
+done	terminé
+Mill	Fraiseuse
+Pick and place	Pose de composants
+{1} kinds	{1} sortes
+{1} files	{1} fichiers
+1 piece	1 pièce
+{1} pieces	{1} pièces
+{1} models	{1} modèles
+1 model	1 modèle
+{1} changed	{1} modifiés
+{1} switch	interrupteur {1}
+Nozzle {1} °C	Buse {1} °C
+Bed {1} °C	Plateau {1} °C
+Nozzle, °C	Buse, °C
+Bed, °C	Plateau, °C
+{1} boards	{1} cartes
+1 board	1 carte
+{1} tapes	{1} bandes
+1 tape	1 bande
+for {1}	pour {1}
+release {1}	version {1}
+{1} release {2}	{1} version {2}
+Ultra	Ultra
+Super	Super
+Dynamic	Dynamique
+Standard	Standard
+Low	Basse
+Fine	Fine
+Draft	Brouillon
+Extra Fine	Extra fine
+Extra Fast	Extra rapide
+Fast	Rapide
+Extra Coarse	Extra grossière
+Coarse	Grossière
+Here	Ici
+Not here	Pas ici
+Erase	Effacer
+All settings	Tous les réglages
+All extruders	Tous les extrudeurs
+No setting has that name.	Aucun réglage ne porte ce nom.
+Try a shorter word.	Essayer un mot plus court.
+Changed	Modifiés
+This has to be a whole number.	Il faut un nombre entier.
+This has to be a number.	Il faut un nombre.
+At least {1}{2}	Au moins {1}{2}
+At least {1}	Au moins {1}
+At most {1}{2}	Au plus {1}{2}
+At most {1}	Au plus {1}
+Undo the change to {1}	Annuler la modification : {1}
+Not ported yet, so it changes nothing.	Pas encore porté, cela ne change donc rien.
+{1}: what it does	{1} : ce que cela fait
+Change settings inside it	Changer les réglages à l'intérieur
+Change infill inside it	Changer le remplissage à l'intérieur
+Print it as support	L'imprimer comme support
+Keep supports out of it	Pas de supports à l'intérieur
+Tap the side that should lie on the bed	Toucher la face qui doit reposer sur le plateau
+Degrees around {1}	Degrés autour de {1}
+Turn back around {1}	Tourner en arrière autour de {1}
+Turn around {1}	Tourner autour de {1}
+As in the file	Comme dans le fichier
+Lay a side flat	Poser une face à plat
+Width	Largeur
+Depth	Profondeur
+Height	Hauteur
+Scale in percent	Échelle en pour cent
+Scale, %	Échelle, %
+Fill the bed	Remplir le plateau
+Brush size	Taille du pinceau
+Where layers may begin and end	Où les couches peuvent commencer et finir
+Where supports go, even with supports off	Où vont les supports, même désactivés
+Printed by this extruder	Imprimé par cet extrudeur
+What to paint	Que peindre
+Use	Usage
+Above the bed, mm	Au-dessus du plateau, mm
+Extruder	Extrudeur
+Its own settings, {1} changed	Ses propres réglages, {1} modifiés
+Its own settings	Ses propres réglages
+Add a block that changes a part	Ajouter un bloc qui change une partie
+How many copies	Combien de copies
+Copied, but {1} do not fit on the bed	Copié, mais {1} ne tiennent pas sur le plateau
+Added {1} copies, but {2} do not fit on the bed	{1} copies ajoutées, mais {2} ne tiennent pas sur le plateau
+Copied	Copié
+Added {1} copies	{1} copies ajoutées
+Add copies	Ajouter des copies
+Outer wall	Paroi extérieure
+Inner wall	Paroi intérieure
+Top and bottom	Dessus et dessous
+Support	Support
+Support interface	Interface du support
+Skirt or brim	Jupe ou bordure
+Wipe tower	Tour de purge
+Travel	Déplacement
+Travel, retracted	Déplacement, rétracté
+This browser cannot show 3D.	Ce navigateur ne sait pas afficher la 3D.

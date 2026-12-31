@@ -128,7 +128,11 @@ function config(text, add) {
 const WORDS = {
   app: ["nozzle", "bed", "chamber", "belt", "table", "print", "head", "left", "right", "front", "back", "white", "black", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "clear", "silk", "matte", "minutes", "{1} min", "{1} h", "{1} m", "the filament", "the print", "the file", "off", "on",
     "nothing loaded", "all made", "held back", "the head", "the tool", "the mainboard", "the table", "the bed", "being made", "need you", "needs you", "at work", "free", "resting", "not answering", "this printer",
-    "1 part", "{1} parts", "1 thing", "{1} things", "1 print", "{1} prints", "1 time", "{1} times", "{1} of {2}"],
+    "1 part", "{1} parts", "1 thing", "{1} things", "1 print", "{1} prints", "1 time", "{1} times", "{1} of {2}",
+    "mm to the right", "mm to the back, or the bed to the front", "mm up, or the bed down", "front left corner", "behind", "in front", "the needle", "needle", "the jig", "drill", "end mill", "ball nose", "V-bit", "any", "done", "Mill", "Pick and place",
+    "{1} kinds", "{1} files", "1 piece", "{1} pieces", "{1} models", "1 model", "{1} changed", "{1} switch", "Nozzle {1} °C", "Bed {1} °C", "Nozzle, °C", "Bed, °C", "{1} boards", "1 board", "{1} tapes", "1 tape", "for {1}", "release {1}", "{1} release {2}",
+    // What Cura calls how fine it prints.
+    "Ultra", "Super", "Dynamic", "Standard", "Low", "Fine", "Draft", "Extra Fine", "Extra Fast", "Fast", "Extra Coarse", "Coarse"],
   screen: ["bed", "belt", "nozzle", "print", "upper", "lower", "loose", "tight", "loosen", "tighten", "Put it back", "the nozzle", "the bed", "The nozzle", "The bed", "silk", "matte"],
 };
 
@@ -148,7 +152,7 @@ export function all(root) {
         const is = counted(bare).is.replace(/\u0001/g, () => `{${++k}}`);
         // Colours, materials, names and what is meant for programs are the same everywhere.
         if (/^#[0-9a-f]{6}$|^RESPOND |\.(json|stl|slicer)$|^[A-Z]{2,4}(: \{1\})?$|^(primary|small muted english|no room to say .*)$/.test(is)) continue;
-        if (/^(rgb|translate)\(|\bmonospace$|\bsans-serif$|^\((prefers|min-width)|^(input|textarea), |^;|^G9\d|^(tapes|marks|bases|drills|core|step\/|bottom:|pid-|gpio)[.{]?\{|^\w+\.\{1\}|^expansion_joints|^step\/|^bottom:|^pid-|\\b$|^first_layer_bed|^(small muted|muted small|small|muted) |^AutoCAD/.test(is)) continue;
+        if (/^padding-|^(rgb|translate)\(|\bmonospace$|\bsans-serif$|^\((prefers|min-width)|^(input|textarea), |^;|^G9\d|^(tapes|marks|bases|drills|core|step\/|bottom:|pid-|gpio)[.{]?\{|^\w+\.\{1\}|^expansion_joints|^step\/|^bottom:|^pid-|\\b$|^first_layer_bed|^(small muted|muted small|small|muted) |^AutoCAD/.test(is)) continue;
         if (NAMES.has(is) || /^(EPCOS|NTC|ATC|Honeywell|SliceEngineering|TDK|PT100|Generic) ?\w* ?.*\d/.test(is)) continue;
         if (/\p{L}{2,}/u.test(is.replace(/\{\d+\}|<\/?\d+\/?>/g, " "))) found.add(is);
       }
@@ -162,7 +166,7 @@ export function all(root) {
   script(`(${JSON.stringify(page)})`, app.add);
   const APP = ["app.js", "prusa.js", "relay.js", "setup.js", "assembly.js", "macros.js", "book.js", "scan.js", "tapes.js"].map((file) => `web/shop-app/${file}`);
   // The slicers are pages of their own, which the app puts into another language, too.
-  const SLICERS = ["web/slicer/prepare.js", "web/slicer/given.js", "web/slicer/threemf.js", "web/slicer/parts.js", "web/slicer/heights.js", "web/slicer/frame.js", "web/mill/screen.js", "web/mill/models.js", "web/board/screen.js", "web/board/files.js", "web/cutter/screen.js", "web/cutter/drawing.js", "web/step/reader.js", "web/step/worker.js"];
+  const SLICERS = ["web/slicer/prepare.js", "web/slicer/given.js", "web/slicer/threemf.js", "web/slicer/parts.js", "web/slicer/heights.js", "web/slicer/frame.js", ...["dom", "paint", "scene", "settings", "tools", "view"].map((it) => `web/slicer/cura/${it}.js`), "web/mill/screen.js", "web/mill/models.js", "web/board/screen.js", "web/board/files.js", "web/cutter/screen.js", "web/cutter/drawing.js", "web/step/reader.js", "web/step/worker.js"];
   for (const file of [...APP, ...SLICERS]) script(read(file), app.add);
   script(`(${JSON.stringify(read("web/slicer/prepare.html").replace(/<(script|style)[\s\S]*?<\/\1>/g, ""))})`, app.add);
   const rusts = (crate) => readdirSync(join(root, "crates", crate, "src")).sort().filter((it) => it.endsWith(".rs")).map((it) => `crates/${crate}/src/${it}`);

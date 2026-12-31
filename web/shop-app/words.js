@@ -12,8 +12,8 @@ globalThis.hsWords = ({ words, names, joins = " " }) => {
   const exact = new Map(), patterns = [];
   for (const [english, is] of Object.entries(words)) {
     if (!/\{\d/.test(english)) { exact.set(english, is); continue; }
-    const parts = english.split(/\{\d+\}/);
-    patterns.push({ parts, is, much: parts.join("").length, of: new RegExp(`^${parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.*?)")}$`) });
+    const parts = english.split(/\{\d+\}/), says = parts.join("").replace(/<[^>]*>|\P{L}/gu, "").length;
+    patterns.push({ parts, is, slight: says < 9, much: parts.join("").length, of: new RegExp(`^${parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.*?)")}$`) });
   }
   // What says the most itself comes first.
   patterns.sort((a, b) => b.much - a.much);
@@ -23,13 +23,15 @@ globalThis.hsWords = ({ words, names, joins = " " }) => {
   let leave = new Set(), known = new Map();
   /** What stands in the middle of something else, with the spaces around it. */
   const within = (text) => { const [, before, is, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text); return is ? before + (put(is) ?? is) + after : text; };
+  /** Whether nothing in it stays in English: numbers, names, and what there is a translation for. */
+  const settled = (text) => { const is = text.trim(); return !/\p{Ll}{2}/u.test(is.replace(/<[^>]*>/g, "")) || leave.has(is) || !/(^|[\s(“])\p{Ll}{2}/u.test(is) || put(is) !== null; };
   function one(text) {
     const { is, was } = counted(text), back = (text) => text.replace(/<(\/?)(\d+)(\/?)>/g, (_, ends, n, only) => `<${ends}${was[n - 1]}${only}>`);
     if (exact.has(is)) return back(exact.get(is));
-    for (const { parts, is: to, of } of patterns) {
+    for (const { parts, is: to, of, slight } of patterns) {
       if (!is.startsWith(parts[0])) continue;
       const found = of.exec(is);
-      if (found && found.slice(1).every((it, k) => fits(it, parts[k]))) return back(to.replace(/\{(\d+)\}/g, (_, k) => within(found[k])));
+      if (found && found.slice(1).every((it, k) => fits(it, parts[k]) && (!slight || settled(it)))) return back(to.replace(/\{(\d+)\}/g, (_, k) => within(found[k])));
     }
     // `silk black PLA`: what it is made of comes first in all of them.
     const all = text.split(" "), looks = all.findIndex((word) => !COLOURS.has(word));
@@ -49,6 +51,9 @@ globalThis.hsWords = ({ words, names, joins = " " }) => {
     if (is === null && each.some((it) => it !== null)) is = join(all, each);
     // Things that are listed: `Ready · black PLA`.
     if (is === null && text.includes(" · ")) { const some = text.split(" · "), as = some.map(put); if (as.some((it) => it !== null)) is = as.map((it, k) => it ?? some[k]).join(" · "); }
+    // All of it is in something else, or it is a list whose things are all known.
+    if (is === null) { const [, before, inside, after] = /^((?:<\d+\/?>\s*)+)([^<]+)((?:<\/\d+>)+)$/.exec(text) ?? [], as = inside && put(inside); if (as) is = before + as + after; }
+    if (is === null && text.includes(", ")) { const some = text.split(", "), as = some.map(put); if (as.some((it) => it !== null) && some.every((it, k) => as[k] !== null || settled(it))) is = as.map((it, k) => it ?? some[k]).join(joins ? ", " : "、"); }
     if (is === null) missed.add(text);
     if (known.size > 4000) known = new Map();
     known.set(text, is);

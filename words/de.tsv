@@ -3023,7 +3023,6 @@ Backward	Rückwärts
 It is set	Es ist gesetzt
 Front side	Vorderseite
 Back side	Rückseite
-Front	Vorderseite
 It cannot be read	Es ist nicht lesbar
 {1} is missing	{1} fehlt
 {1} makes no sense	{1} ergibt keinen Sinn
@@ -3455,3 +3454,111 @@ Invalid parameter to display_template {1}	Ungültiger Parameter für display_tem
 Invalid NAME parameter	Ungültiger Parameter NAME
 {1} measurements started	Messungen gestartet: {1}
 Writing raw {1} data to {2}.csv, under Recordings in the app	Rohdaten von {1} werden in {2}.csv geschrieben, unter Aufzeichnungen in der App
+mm to the right	mm nach rechts
+mm to the back, or the bed to the front	mm nach hinten, oder das Bett nach vorne
+mm up, or the bed down	mm nach oben, oder das Bett nach unten
+front left corner	vordere linke Ecke
+behind	hinten
+in front	vorne
+the needle	die Nadel
+needle	Nadel
+the jig	die Vorrichtung
+drill	Bohrer
+end mill	Schaftfräser
+ball nose	Kugelfräser
+V-bit	V-Stichel
+any	beliebig
+done	fertig
+Mill	Fräse
+Pick and place	Bestücken
+{1} kinds	{1} Sorten
+{1} files	{1} Dateien
+1 piece	1 Stück
+{1} pieces	{1} Stück
+{1} models	{1} Modelle
+1 model	1 Modell
+{1} changed	{1} geändert
+{1} switch	Schalter {1}
+Nozzle {1} °C	Düse {1} °C
+Bed {1} °C	Bett {1} °C
+Nozzle, °C	Düse, °C
+Bed, °C	Bett, °C
+{1} boards	{1} Platinen
+1 board	1 Platine
+{1} tapes	{1} Gurte
+1 tape	1 Gurt
+for {1}	für {1}
+release {1}	Ausgabe {1}
+{1} release {2}	{1} Ausgabe {2}
+Ultra	Ultra
+Super	Super
+Dynamic	Dynamisch
+Standard	Standard
+Low	Niedrig
+Fine	Fein
+Draft	Entwurf
+Extra Fine	Extrafein
+Extra Fast	Extraschnell
+Fast	Schnell
+Extra Coarse	Extragrob
+Coarse	Grob
+Here	Hier
+Not here	Hier nicht
+Erase	Radieren
+All settings	Alle Einstellungen
+All extruders	Alle Extruder
+No setting has that name.	Keine Einstellung heißt so.
+Try a shorter word.	Ein kürzeres Wort versuchen.
+Changed	Geändert
+This has to be a whole number.	Das muss eine ganze Zahl sein.
+This has to be a number.	Das muss eine Zahl sein.
+At least {1}{2}	Mindestens {1}{2}
+At least {1}	Mindestens {1}
+At most {1}{2}	Höchstens {1}{2}
+At most {1}	Höchstens {1}
+Undo the change to {1}	Änderung zurücknehmen: {1}
+Not ported yet, so it changes nothing.	Noch nicht übertragen, es ändert also nichts.
+{1}: what it does	{1}: was es bewirkt
+Change settings inside it	Einstellungen darin ändern
+Change infill inside it	Füllung darin ändern
+Print it as support	Als Stütze drucken
+Keep supports out of it	Stützen davon fernhalten
+Tap the side that should lie on the bed	Auf die Seite tippen, die auf dem Bett liegen soll
+Degrees around {1}	Grad um {1}
+Turn back around {1}	Zurückdrehen um {1}
+Turn around {1}	Drehen um {1}
+As in the file	Wie in der Datei
+Lay a side flat	Eine Seite flach legen
+Width	Breite
+Depth	Tiefe
+Height	Höhe
+Scale in percent	Maßstab in Prozent
+Scale, %	Maßstab, %
+Fill the bed	Das Bett füllen
+Brush size	Pinselgröße
+Where layers may begin and end	Wo Schichten beginnen und enden dürfen
+Where supports go, even with supports off	Wo Stützen hinkommen, auch wenn sie aus sind
+Printed by this extruder	Druckt dieser Extruder
+What to paint	Was gemalt wird
+Use	Verwendung
+Above the bed, mm	Über dem Bett, mm
+Extruder	Extruder
+Its own settings, {1} changed	Eigene Einstellungen, {1} geändert
+Its own settings	Eigene Einstellungen
+Add a block that changes a part	Einen Block hinzufügen, der einen Teil ändert
+How many copies	Wie viele Kopien
+Copied, but {1} do not fit on the bed	Kopiert, aber {1} passen nicht aufs Bett
+Added {1} copies, but {2} do not fit on the bed	{1} Kopien hinzugefügt, aber {2} passen nicht aufs Bett
+Copied	Kopiert
+Added {1} copies	{1} Kopien hinzugefügt
+Add copies	Kopien hinzufügen
+Outer wall	Äußere Wand
+Inner wall	Innere Wand
+Top and bottom	Oben und unten
+Support	Stütze
+Support interface	Stützschnittstelle
+Skirt or brim	Skirt oder Brim
+Wipe tower	Reinigungsturm
+Travel	Leerfahrt
+Travel, retracted	Leerfahrt, zurückgezogen
+This browser cannot show 3D.	Dieser Browser kann kein 3D zeigen.
