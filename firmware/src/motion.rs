@@ -1299,6 +1299,9 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
             if let Some((uid, grams)) = link.say_tag(boards.tag()) {
                 boards.is_used(uid, grams);
             }
+            if let Some((strokes, begun, light)) = link.say_front(boards.front()) {
+                link.say_drawn(boards.draw(strokes, begun, light));
+            }
             if let Some(samples) = boards.coil() {
                 link.say_coil(samples);
             }

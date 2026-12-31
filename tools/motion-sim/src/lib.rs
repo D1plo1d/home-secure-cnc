@@ -7,6 +7,7 @@
 //! that puts the head. [`run`] prints a list of moves on it.
 
 pub mod board;
+pub mod front;
 pub mod gcode;
 pub mod indx;
 pub mod jig;

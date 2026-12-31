@@ -63,6 +63,7 @@ impl Bench {
             angles: Vec::new(),
             behind: None,
             effector: None,
+            front: None,
             crash: false,
             cell: None,
             balances: Vec::new(),

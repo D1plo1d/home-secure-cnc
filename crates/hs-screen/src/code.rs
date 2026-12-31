@@ -2,12 +2,18 @@
 
 //! The QR code that a phone sets the printer up with, while nobody owns it.
 
+use crate::font::Size;
 use alloc::vec::Vec;
 use qrcodegen_no_heap::{QrCode, QrCodeEcc, Version};
 
 /// How wide a square of the code is, in pixels: half a millimetre on a screen of 2.8 inches,
-/// which phones read from a hand's length away.
-const SQUARE: i32 = 3;
+/// which phones read from a hand's length away. A large screen has 3.5 inches, and pixels a little smaller.
+const fn square(size: Size) -> i32 {
+    match size {
+        Size::Small => 3,
+        Size::Large => 4,
+    }
+}
 /// White squares around it, which readers need to find it by.
 const BORDER: i32 = 4;
 /// The largest code that fits the screen's height, with 425 bytes in it. A printer's link has
@@ -49,13 +55,13 @@ impl Code {
     }
 
     /// How wide and high it is in pixels, with its border.
-    pub(crate) fn wide(&self) -> i32 {
-        (self.size + 2 * BORDER) * SQUARE
+    pub(crate) fn wide(&self, on: Size) -> i32 {
+        (self.size + 2 * BORDER) * square(on)
     }
 
     /// Whether this pixel is black, counted from the border's corner.
-    pub(crate) fn is_black(&self, x: i32, y: i32) -> bool {
-        let (x, y) = (x / SQUARE - BORDER, y / SQUARE - BORDER);
+    pub(crate) fn is_black(&self, on: Size, x: i32, y: i32) -> bool {
+        let (x, y) = (x / square(on) - BORDER, y / square(on) - BORDER);
         let within = |v: i32| (0..self.size).contains(&v);
         let at = (y * self.size + x) as usize;
         within(x) && within(y) && self.black[at / 8] >> (at % 8) & 1 == 1

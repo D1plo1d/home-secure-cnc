@@ -4,6 +4,7 @@
 
 use crate::behind::{Print, Salt};
 use crate::board::{Board, Felt, Moves, Step, Way};
+use crate::front::{Front, Stroke};
 use crate::program::Program;
 use crate::tag::Tag;
 use crate::wiring::{At, BOARDS, LINES, Takes, Wiring};
@@ -371,6 +372,31 @@ impl Boards {
             if let Some(tags) = &mut behind.tags {
                 tags.is_used(uid, grams);
             }
+        }
+    }
+
+    /// What there is at the front of the printer, if there is anything.
+    pub fn front(&self) -> Option<Front> {
+        self.boards
+            .iter()
+            .find_map(Board::front)
+            .map(|front| front.is)
+    }
+
+    /// Draws this there, if it has begun as often as that, and has light behind it or not.
+    /// Gives back what it does not need any more, for whoever may take its time to forget it.
+    pub fn draw(
+        &mut self,
+        strokes: alloc::vec::Vec<Stroke>,
+        begun: u32,
+        light: bool,
+    ) -> alloc::vec::Vec<Stroke> {
+        match self.boards.iter_mut().find_map(Board::front_mut) {
+            Some(front) => {
+                front.light(light);
+                front.draw(strokes, begun)
+            }
+            None => strokes,
         }
     }
 

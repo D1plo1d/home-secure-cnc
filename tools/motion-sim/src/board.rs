@@ -4,6 +4,7 @@
 //! other end of a CAN bus or of serial wires that are not there either. Everything takes as long
 //! on them as on real ones, and on a bus one frame goes at a time.
 
+use crate::front::Front;
 use crate::prusa::{Prusa, made_out};
 use hs_boards::{At, Boards, Chip, Frame, Is, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
@@ -116,6 +117,8 @@ struct Own {
     sensors: Vec<usize>,
     /// And the wires that buttons share, by the names of their pins.
     ladders: Vec<(String, usize)>,
+    /// What is at its front.
+    front: Option<Front>,
     /// What chips on two wires were told that only listen.
     notes: Option<PathBuf>,
     inputs: [u64; 2],
@@ -275,6 +278,11 @@ impl Sim {
         self.boards = Boards::new(&self.wiring, u64::from(now) * 1000);
         self.sends.clear();
         self.comes.clear();
+    }
+
+    /// What is at the front of one of them.
+    pub fn front(&mut self) -> Option<&mut Front> {
+        self.own.iter_mut().find_map(|own| own.front.as_mut())
     }
 
     /// See [`Self::prusa`].
@@ -698,6 +706,23 @@ impl Sim {
             if let Some(prusa) = &mut own.prusa {
                 prusa.run(f64::from(ms) * 1000.0, weighs);
             }
+            if let Some(front) = &mut own.front {
+                let is = front.step();
+                for (i, pin) in front
+                    .pins
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, pin)| *pin < 128)
+                {
+                    let word = &mut own.inputs[usize::from(pin / 64)];
+                    let bit = 1 << (pin % 64);
+                    *word = if is >> i & 1 != 0 {
+                        *word | bit
+                    } else {
+                        *word & !bit
+                    };
+                }
+            }
         }
         let start = f64::from(ms) * 1000.0;
         let mut at = 0.0;
@@ -999,6 +1024,11 @@ impl Own {
             arguments.extend(told);
             path
         });
+        let front = board.front.as_ref().map(|front| {
+            let (front, argument) = Front::new(front, number);
+            arguments.push(argument);
+            front
+        });
         let kind = match board.at {
             At::Can(_) => "can",
             _ => "serial",
@@ -1054,6 +1084,7 @@ impl Own {
             outs,
             sensors,
             ladders,
+            front,
             notes,
             inputs: [u64::MAX; 2],
             analog: [4095; 8],

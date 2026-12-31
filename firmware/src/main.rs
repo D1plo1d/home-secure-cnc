@@ -34,7 +34,7 @@ use hs_device::{
 use hs_film::Frame;
 use hs_firmware::usb_camera::{Stands, UsbCamera};
 use hs_firmware::{Product, ProductName, run};
-use hs_screen::Panel;
+use hs_screen::{OnFront, Panel};
 use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
 use hs_uvc::offer::{Coding, Want};
 use link::{Link, Remote};
@@ -120,6 +120,8 @@ struct Printer {
     /// What its own screen shows, if it has one, and when it was last drawn.
     panel: Panel,
     drawn: u32,
+    /// The same of the one that the printer itself has, on its mainboard.
+    front: OnFront,
     /// The webcam on its USB port, which need not be there.
     camera: Option<UsbCamera>,
     /// That port, until it is known whether a board of the printer's own is on it.
@@ -225,8 +227,16 @@ impl Printer {
 
     /// Has the screen show how things stand, and does what a finger on it asks for.
     fn see_to_screen(&mut self, now: u32) {
-        self.shop.has_screen = SCREEN.is_there();
-        if !self.shop.has_screen {
+        let front = self.drive.front();
+        let is_there = SCREEN.is_there();
+        self.shop.has_screen = is_there || front.is_some_and(|front| front.begun > 0);
+        if let Some(front) = front {
+            let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
+            if let Some(draw) = self.front.go_on(now, front, &mut self.shop, drives) {
+                self.drive.draw(draw.strokes, draw.begun, draw.light);
+            }
+        }
+        if !is_there {
             return;
         }
         let finger = SCREEN.finger();
@@ -317,6 +327,7 @@ impl hs_device::Machine for Printer {
 
     fn setup(&mut self, setup: &hs_device::Setup<'_>) {
         hs_shop_device::set_up(&mut self.panel, setup);
+        hs_shop_device::set_up(&mut self.front.panel, setup);
     }
 
     /// The queue, if its files are on a card, and what is loaded.
@@ -462,6 +473,7 @@ async fn main(spawner: Spawner) -> ! {
                 spares: hs_shop_device::Spares::default(),
                 panel: Panel::default(),
                 drawn: 0,
+                front: OnFront::default(),
                 camera: None,
                 port: Some(usb),
                 spawner,

@@ -13,6 +13,7 @@ use crate::cell::{Cell, Is};
 use crate::driver::Driver;
 use crate::expander::Expander;
 use crate::fans::{Counter, Level};
+use crate::front::{Display, Fronts};
 use crate::head::{self, Head};
 use crate::lights::{Lights, Shines};
 use crate::scale::Chip;
@@ -216,6 +217,8 @@ pub struct Program {
     pub(crate) behind: Option<Behind>,
     /// The head of an INDX, on the same wire.
     pub(crate) head: Option<Head>,
+    /// What it has at its front.
+    pub(crate) front: Option<Display>,
     /// [`Board::crash`].
     pub(crate) crash: bool,
 }
@@ -364,6 +367,64 @@ impl Maker<'_> {
             }
         }
         Some(())
+    }
+
+    /// Has it know of its display. One whose Klipper cannot draw does without, as it prints as well.
+    fn front(&mut self, front: &Fronts) -> Option<Display> {
+        let words = self.words;
+        let all = [
+            Say::ConfigDisplay,
+            Say::Display,
+            Say::Fill,
+            Say::Letters,
+            Say::MoreLetters,
+        ];
+        all.iter().all(|say| words.knows(*say)).then_some(())?;
+        let bus = words.bus(front.bus.as_deref())?;
+        let [cs, dc, reset] = [&front.cs, &front.dc, &front.reset].map(|pin| words.pin(&pin.name));
+        let (cs, dc, reset) = (cs?, dc?, reset?);
+        let oid = self.oid();
+        let parts = [
+            (P::Oid, oid),
+            (P::Bus, bus),
+            (P::Mode, 0),
+            (P::Rate, front.speed),
+            (P::CsPin, cs),
+            (P::DcPin, dc),
+        ];
+        self.tell(Say::ConfigDisplay, &parts, &[])?;
+        let reset = self.out(reset, false, false, 0.0)?;
+        let knows = [Say::ConfigKnob, Say::KnobPin, Say::Knob, Say::KnobHeard];
+        let knows = knows.iter().all(|say| words.knows(*say)) && words.tells(Hear::Knob);
+        let knob = match front.knob.as_ref().filter(|_| knows) {
+            None => None,
+            Some(pins) => {
+                let oid = self.oid();
+                let parts = [(P::Oid, oid), (P::Buttons, pins.len() as u32)];
+                self.tell(Say::ConfigKnob, &parts, &[])?;
+                for (i, pin) in pins.iter().enumerate() {
+                    let parts = [
+                        (P::Oid, oid),
+                        (P::Position, i as u32),
+                        (P::Pin, words.pin(&pin.name)?),
+                        (P::Pull, u32::from(pin.pull > 0)),
+                    ];
+                    self.tell(Say::KnobPin, &parts, &[])?;
+                }
+                Some(oid)
+            }
+        };
+        let finger = match front.finger.as_ref().filter(|_| words.knows(Say::PairSend)) {
+            None => None,
+            Some(pairs) => {
+                let oids = [self.oid(), self.oid()];
+                for (oid, pair) in oids.into_iter().zip(pairs) {
+                    self.pair(oid, pair)?;
+                }
+                Some(oids)
+            }
+        };
+        Some(Display::new(oid, reset, knob, front.speed, finger))
     }
 
     /// Tells something at first how much motors get, and says by what it is spoken to.
@@ -538,6 +599,7 @@ impl Program {
             effector: None,
             behind: None,
             head: None,
+            front: None,
             crash: board.crash,
         };
         for (bus, pins) in &board.sercoms {
@@ -591,6 +653,9 @@ impl Program {
                 it.has_no_tags();
             }
             out.behind = Some(it);
+        }
+        if let Some(front) = &board.front {
+            out.front = maker.front(front);
         }
         if let Some((reset, step)) = &board.head {
             for say in [

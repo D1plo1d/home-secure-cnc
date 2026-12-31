@@ -320,6 +320,8 @@ pub struct Board {
     pub head_shakes: Option<u8>,
     /// The pin by which a Smart Effector is told how easily it is to feel the bed.
     pub effector: Option<Pin>,
+    /// The display, the knob and what feels a finger at the front of one of Prusa's.
+    pub front: Option<crate::front::Fronts>,
 }
 
 /// All boards that a printer has of its own.
@@ -689,6 +691,7 @@ impl Wiring {
                 head: None,
                 head_shakes: None,
                 effector: None,
+                front: None,
             });
         }
         let mut wiring = Self {
@@ -751,6 +754,7 @@ impl Wiring {
         wiring.add_scales(&config)?;
         wiring.add_known(&config)?;
         wiring.add_behind(&config)?;
+        wiring.add_front(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
@@ -1813,6 +1817,89 @@ impl Wiring {
                 return Err(wrong(is.unwrap_or(first), "pin", Why::Unsupported));
             }
         }
+        Ok(())
+    }
+
+    /// Finds what one of Prusa's has at its front: `[display]` with `lcd_type: ili9488`, and `[gt911_touch]`. The settings are
+    /// those of the Klipper of github.com/hyiger/coreone-indx-klipper. Any other display is not this one's to draw on.
+    fn add_front<'a>(&mut self, config: &Config<'a>) -> Result<(), Wrong> {
+        const DISPLAY: &str = "display";
+        const TOUCH: &str = "gt911_touch";
+        if config.get(DISPLAY, "lcd_type") != Some("ili9488") {
+            return Ok(());
+        }
+        let read = |section, key, text: &'a str| {
+            let pin = config.pin(text.trim());
+            pin.ok_or(wrong(section, key, Why::Unsupported))
+        };
+        let of = |section: &'static str, key: &'static str, usual: &'static str| {
+            read(section, key, config.get(section, key).unwrap_or(usual))
+        };
+        let cs = of(DISPLAY, "cs_pin", "PD11")?;
+        let board = cs.board;
+        let same = |section: &'static str, key: &'static str, pin: hs_cnc::Pin<'_>| {
+            let is_same = pin.board == board;
+            is_same
+                .then(|| Pin::from(pin))
+                .ok_or(wrong(section, key, Why::Clash))
+        };
+        let knob = match config.get(DISPLAY, "encoder_pins") {
+            None => None,
+            Some(both) => {
+                const KEY: &str = "encoder_pins";
+                let (first, second) =
+                    both.split_once(',')
+                        .ok_or(wrong(DISPLAY, KEY, Why::Missing))?;
+                Some([
+                    // As Prusa's counts them, which is the other way round.
+                    same(DISPLAY, KEY, read(DISPLAY, KEY, second)?)?,
+                    same(DISPLAY, KEY, read(DISPLAY, KEY, first)?)?,
+                    same(DISPLAY, "click_pin", of(DISPLAY, "click_pin", "^!PG3")?)?,
+                ])
+            }
+        };
+        let finger = match config.has(TOUCH) {
+            false => None,
+            true => {
+                let speed = config.number_or(TOUCH, "i2c_speed", 1e5, 1e4..=4e5)? as u32;
+                let soft = [
+                    same(
+                        TOUCH,
+                        "i2c_software_scl_pin",
+                        of(TOUCH, "i2c_software_scl_pin", "PA8")?,
+                    )?,
+                    same(
+                        TOUCH,
+                        "i2c_software_sda_pin",
+                        of(TOUCH, "i2c_software_sda_pin", "PC9")?,
+                    )?,
+                ];
+                Some([0x5d, 0x14].map(|address| Pair {
+                    address,
+                    speed,
+                    bus: None,
+                    soft: Some(soft.clone()),
+                }))
+            }
+        };
+        let front = crate::front::Fronts {
+            bus: Some(
+                config
+                    .get(DISPLAY, "spi_bus")
+                    .unwrap_or("spi6_PG12_PG14_PG13")
+                    .into(),
+            ),
+            speed: config.number_or(DISPLAY, "spi_speed", 2e7, 1e5..=4.2e7)? as u32,
+            dc: same(DISPLAY, "dc_pin", of(DISPLAY, "dc_pin", "PD15")?)?,
+            reset: same(DISPLAY, "rst_pin", of(DISPLAY, "rst_pin", "PG4")?)?,
+            cs: cs.into(),
+            knob,
+            finger,
+        };
+        let board = self.boards.iter_mut().find(|it| it.name == board);
+        board
+            .ok_or(wrong(DISPLAY, "cs_pin", Why::Unsupported))?
+            .front = Some(front);
         Ok(())
     }
 

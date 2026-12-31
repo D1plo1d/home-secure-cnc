@@ -19,7 +19,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::peripherals::USB_HS;
 use esp_hal::time::{Duration, Instant};
-use hs_boards::{BOARDS, Boards, Print, Program, Salt, Tag, Wiring, Words};
+use hs_boards::{BOARDS, Boards, Front, Print, Program, Salt, Stroke, Tag, Wiring, Words};
 use hs_cnc::{
     Ahead, Answer, Ask, Bed, Colour, Command, MEASURED, Order, Place, Refusal, Settings, Shaken,
     Status,
@@ -92,6 +92,11 @@ struct Post {
     /// What the tag of the spool says that is in front of its reader, and how much of which is gone, to be written on it.
     tag: Option<Tag>,
     tag_used: Option<([u8; 8], f32)>,
+    /// What its mainboard has at its front, what that is to draw, how often it had begun by then and whether there is to be
+    /// light, and what is drawn, for this core to forget.
+    front: Option<Front>,
+    draw: Option<(Vec<Stroke>, u32, bool)>,
+    drawn: Vec<Stroke>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
     /// The USB port, once it is known that a board of the printer's own is on it.
@@ -174,6 +179,9 @@ impl Link {
             coil: None,
             tag: None,
             tag_used: None,
+            front: None,
+            draw: None,
+            drawn: Vec::new(),
             print: None,
             alive: false,
             port: None,
@@ -347,6 +355,24 @@ impl Link {
             }
             post.tag_used.take()
         })
+    }
+
+    /// Hands on what is at the front, and takes what it is to draw. What it gives back is `drawn`.
+    pub fn say_front(&self, front: Option<Front>) -> Option<(Vec<Stroke>, u32, bool)> {
+        self.with(|post| {
+            // The last of it has not been forgotten yet.
+            let draw = post.draw.take_if(|_| post.drawn.capacity() == 0);
+            post.front = front.map(|front| Front {
+                is_done: front.is_done && draw.is_none() && post.draw.is_none(),
+                ..front
+            });
+            draw
+        })
+    }
+
+    /// See [`Self::say_front`].
+    pub fn say_drawn(&self, drawn: Vec<Stroke>) {
+        self.with(|post| post.drawn = drawn);
     }
 
     /// Hands on what a coil has said.
@@ -580,6 +606,24 @@ impl Drive for Remote {
 
     fn tag_used(&mut self, uid: [u8; 8], grams: f32) {
         self.link.with(|post| post.tag_used = Some((uid, grams)));
+    }
+
+    fn front(&self) -> Option<Front> {
+        let (front, drawn) = self
+            .link
+            .with(|post| (post.front, core::mem::take(&mut post.drawn)));
+        drop(drawn);
+        front
+    }
+
+    fn draw(&mut self, strokes: Vec<Stroke>, begun: u32, light: bool) {
+        let old = self.link.with(|post| {
+            if let Some(front) = &mut post.front {
+                front.is_done = false;
+            }
+            post.draw.replace((strokes, begun, light))
+        });
+        drop(old);
     }
 
     fn wants_print(&self) -> Option<Salt> {

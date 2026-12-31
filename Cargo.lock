@@ -778,7 +778,9 @@ dependencies = [
 name = "hs-screen"
 version = "0.0.0"
 dependencies = [
+ "hs-boards",
  "hs-cnc",
+ "hs-macro",
  "hs-shop",
  "hs-wire",
  "motion-sim",

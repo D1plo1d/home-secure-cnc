@@ -135,7 +135,8 @@ not there, **own** means that PrintSpool has its own in its place.
 
 | In Prusa's | | Here |
 |---|---|---|
-| `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark, though the Klipper on the xBuddy can draw on the one and read the other. English only |
+| `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES` | own | [the printer's own screen](screen.md#the-one-that-a-prusa-has), with its knob and with fingers: how it stands, changing the filament, pause, stop, and all that the printer asks. Files and settings are in the app |
+| `TRANSLATIONS` | part | English only |
 | `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | ✓ | the strip says how the printer is, in Prusa's colours, and the light in the chamber goes down to 40 % while nobody uses it: templates in [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), for anybody to change. It does not blink |
 
 ### Files as PrusaSlicer makes them
