@@ -83,7 +83,7 @@ function script(text, add) {
       for (const one of Array.isArray(value) ? value : [value]) if (one && typeof one === "object") look(one);
     }
   };
-  look(parse(text, { ecmaVersion: "latest", sourceType: "script" }));
+  look(parse(text, { ecmaVersion: "latest", sourceType: /^(import|export) /m.test(text) ? "module" : "script" }));
   return piece;
 }
 
@@ -116,6 +116,9 @@ const WORDS = {
   screen: ["bed", "belt", "nozzle", "print", "upper", "lower", "loose", "tight", "loosen", "tighten", "Put it back", "the nozzle", "the bed", "The nozzle", "The bed", "silk", "matte"],
 };
 
+/** What is called so everywhere, and what only programs read. */
+const NAMES = new Set(["Deutsch", "Italiano", "Polski", "English", "Cura", "Snapmaker", "Bambu Lab", "Bambu Studio", "Prusa", "Escape", "Enter", "Backspace", "True", "False", "Relationship", "Type", "Target", "Reference", "Value", "CORE One", "CORE One L", "Source: SOURCE"]);
+
 /** All that is said: `{ app, screen }`, each a list in the order of the source. */
 export function all(root) {
   const read = (file) => readFileSync(join(root, file), "utf8");
@@ -127,8 +130,10 @@ export function all(root) {
         // What stands before or after a sentence of its own is one by itself.
         const bare = /[.?!…]/.test(one) ? one.replace(/^\u0001 (?=\p{Lu})/u, "").replace(/(?<=[.?!…])[ \u0001]+$/, "") : one;
         const is = counted(bare).is.replace(/\u0001/g, () => `{${++k}}`);
-        // Colours, materials and names of files are the same everywhere.
-        if (/^#[0-9a-f]{6}$|^RESPOND |\.json$|^[A-Z]{2,4}$|^(primary|small muted english|no room to say .*)$/.test(is)) continue;
+        // Colours, materials, names and what is meant for programs are the same everywhere.
+        if (/^#[0-9a-f]{6}$|^RESPOND |\.(json|stl|slicer)$|^[A-Z]{2,4}(: \{1\})?$|^(primary|small muted english|no room to say .*)$/.test(is)) continue;
+        if (/^(rgb|translate)\(|\bmonospace$|\bsans-serif$|^\((prefers|min-width)|^(input|textarea), |^;|^G9\d|^(tapes|marks|bases|drills|core|step\/|bottom:|pid-|gpio)[.{]?\{|^\w+\.\{1\}|^expansion_joints|^step\/|^bottom:|^pid-|\\b$|^first_layer_bed|^(small muted|muted small|small|muted) |^AutoCAD/.test(is)) continue;
+        if (NAMES.has(is) || /^(EPCOS|NTC|ATC|Honeywell|SliceEngineering|TDK|PT100|Generic) ?\w* ?.*\d/.test(is)) continue;
         if (/\p{L}{2,}/u.test(is.replace(/\{\d+\}|<\/?\d+\/?>/g, " "))) found.add(is);
       }
     };
@@ -139,7 +144,11 @@ export function all(root) {
   WORDS.screen.forEach(screen.add);
   const page = read("web/shop-app/index.html").replace(/<(script|style)[\s\S]*?<\/\1>/g, "");
   script(`(${JSON.stringify(page)})`, app.add);
-  for (const file of ["app.js", "prusa.js", "relay.js"]) script(read(`web/shop-app/${file}`), app.add);
+  const APP = ["app.js", "prusa.js", "relay.js", "setup.js", "assembly.js", "macros.js", "book.js", "scan.js", "tapes.js"].map((file) => `web/shop-app/${file}`);
+  // The slicers are pages of their own, which the app puts into another language, too.
+  const SLICERS = ["web/slicer/prepare.js", "web/slicer/given.js", "web/slicer/threemf.js", "web/slicer/parts.js", "web/slicer/heights.js", "web/slicer/frame.js", "web/mill/screen.js", "web/mill/models.js", "web/board/screen.js", "web/board/files.js", "web/cutter/screen.js", "web/cutter/drawing.js", "web/step/reader.js", "web/step/worker.js"];
+  for (const file of [...APP, ...SLICERS]) script(read(file), app.add);
+  script(`(${JSON.stringify(read("web/slicer/prepare.html").replace(/<(script|style)[\s\S]*?<\/\1>/g, ""))})`, app.add);
   for (const file of ["panel.rs", "words.rs"]) rust(read(`crates/hs-screen/src/${file}`), screen.add);
   const from = "tools/printers/prusa";
   for (const file of readdirSync(join(root, from)).sort()) if (file.endsWith(".cfg")) config(read(`${from}/${file}`), screen.add);
