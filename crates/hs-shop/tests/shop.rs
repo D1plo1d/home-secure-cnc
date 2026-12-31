@@ -728,6 +728,25 @@ fn requests_cannot_break_it() {
 }
 
 #[test]
+fn another_language_is_kept() {
+    let ada = || vec![printer("Ada", 250.0, 100)];
+    let mut works = Works::new(ada());
+    let mut choose = |code: &str, seen| {
+        let code = code.into();
+        let tongue = w::RequestWhat::Tongue(w::Tongue { code, seen });
+        works.with(|shop, drives| ask(shop, drives, tongue))
+    };
+    for code in ["de\"", "Deutschland"] {
+        assert!(matches!(choose(code, false), Said::Refused(_)));
+    }
+    choose("de", true);
+    assert!(works.with(look).contains(r#""tongue":"de""#));
+    let mut again = Shop::new(ada(), Memory::new(1000));
+    assert!(again.restore_bytes(&works.shop.to_bytes()));
+    assert_eq!((again.tongue.as_str(), again.tongue_seen), ("de", true));
+}
+
+#[test]
 fn a_restart_with_the_card_in_and_without_it() {
     let ada = || vec![printer("Ada", 250.0, 100)];
     let card = Card::new(1 << 20);

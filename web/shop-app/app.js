@@ -155,7 +155,7 @@ const TAKES = {
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "wish-each", "by-hand", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
   "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "rests-own", "parks", "parks-off", "roll-left", "roll-forget", "recording-forget"],
-  "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through", "sight"],
+  "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "tongue-set", "lapse-forget", "lapses-forget", "look-through", "sight"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
 const may = (what) => !shop?.may || shop.may.includes(what);
@@ -187,7 +187,7 @@ async function lookNow() {
       try { states.set(id, { state: await askOther(id, "look"), fresh: Date.now() }); } catch (e) { if (!(e instanceof Refused || e instanceof NotUnderstood)) throw e; }
     }));
     await getLine(own.line);
-    shop = together(own); lost = 0; onlyWhatTheyMay();
+    shop = together(own); lost = 0; onlyWhatTheyMay(); speak();
   } catch (e) {
     // It may only be busy, or the network slow. Whoever has a list on the screen is told after a while.
     lost += 1;
@@ -220,9 +220,10 @@ function onePrint({ print, on = [], elsewhere = [] }) {
   }
   const far = here ? here.at / Math.max(1, here.len) : print?.made ? 1 : 0, minutes = here?.left;
   if (print) $("title").textContent = plain(print.name);
-  $("one-says").textContent = !print ? "It is not in the queue any more: done, or taken out." : print.made ? "It is done." : here ? `${here.goes ? "Being printed" : "Waiting"} on ${here.name}` : there ? `Being printed on ${there.name}` : print.held ? "It is held back for now." : "It waits its turn.";
+  speak();
+  $("one-says").textContent = said(!print ? "It is not in the queue any more: done, or taken out." : print.made ? "It is done." : here ? `${here.goes ? "Being printed" : "Waiting"} on ${here.name}` : there ? `Being printed on ${there.name}` : print.held ? "It is held back for now." : "It waits its turn.");
   $("one-far").style.width = `${Math.round(far * 100)}%`;
-  $("one-left").textContent = [print?.copies > 1 && `${print.whole} of ${print.copies} done`, here && `${Math.round(far * 100)}%`, here && minutes !== undefined && `about ${duration(minutes * 60)} left`].filter(Boolean).join(" · ");
+  $("one-left").textContent = said([print?.copies > 1 && `${print.whole} of ${print.copies} done`, here && `${Math.round(far * 100)}%`, here && minutes !== undefined && `about ${duration(minutes * 60)} left`].filter(Boolean).join(" · "));
   // The printer's own camera, or one that is a device of its own.
   const eye = $("one-eye"), from = here?.through || (here?.seen ? "here" : "");
   eye.hidden = !from;
@@ -671,7 +672,7 @@ function queueCards() {
 const holds = (part) => part.pieces.reduce((n, piece) => n + piece.count, 0) || 1;
 const setStands = (pack, k) => pack.parts.reduce(([there, whole], p) => [there + Math.min(p.sets[k] || 0, p.copies) * holds(p), whole + p.copies * holds(p)], [0, 0]);
 
-const last = {};
+const last = {}, lines = [];
 // Makes what is in `old` like what is in `now`, and leaves alone what is so already.
 // A button never turns into one that does something else: it is another one then.
 const does = (e) => JSON.stringify({ ...e.dataset });
@@ -696,6 +697,7 @@ function become(old, now) {
 function refit(element, html) {
   const page = document.createElement("template");
   page.innerHTML = html;
+  if (tongue) { alsoInEnglish(page.content); tongue.page(page.content); }
   become(element, page.content);
 }
 // Puts HTML somewhere if it has changed. What stays the same is not replaced, so
@@ -705,6 +707,78 @@ function put(id, html) {
   last[id] = html;
   refit($(id), html);
   return true;
+}
+
+// ------------------------------------------------------- other languages
+
+// All of the app is written in English, and is put into another language as it gets onto the page: words.js, and
+// words/README.md. Unless people have checked how a language is translated, whoever sees it is told so.
+const TONGUES = { cs: "Čeština", de: "Deutsch", es: "Español", fr: "Français", it: "Italiano", ja: "日本語", pl: "Polski", uk: "Українська" };
+let tongue = null;  // The one that is shown: { code, checked, all, page, text }, or none for English.
+let offered = null; // The browser's own, if nobody has said yet what they want.
+const tongues = {};
+const note = (key, value) => { try { if (value === undefined) return localStorage.getItem(`printspool.${key}`); if (value === null) localStorage.removeItem(`printspool.${key}`); else localStorage.setItem(`printspool.${key}`, value); } catch { /* It is asked again next time. */ } return null; };
+// What was chosen in this browser: a code, "" for English, or null for what the device has.
+let myTongue = note("tongue"), warned = note("tongue-warned");
+const choose = (code) => { myTongue = code; note("tongue", code); return speak(); };
+const said = (text) => (tongue ? tongue.text(text) : text);
+const named = () => new Set([...shop?.stations.flatMap((s) => [s.name, s.work?.name]) || [], ...shop?.packages.flatMap((p) => [p.name, plain(p.name), ...p.parts.map((part) => part.name)]) || [], ...shop?.gone.map((one) => one.name) || [], adding?.name, plain(adding?.name || ""), ...(adding?.files || []).map((f) => plain(f.name || ""))].filter(Boolean));
+const tongueOf = (code) => (tongues[code] ||= (async () => {
+  const make = await script("words.js", "hsWords"), { words, checked } = JSON.parse(await slicerText(`words-${code}.json`));
+  return { code, checked, all: Object.keys(words).length, ...make({ words, names: named, joins: code === "ja" ? "" : " " }) };
+})().catch((e) => { delete tongues[code]; throw e; }));
+async function speak() {
+  const want = myTongue ?? shop?.tongue ?? "", code = TONGUES[want] ? want : "";
+  try {
+    if (code !== (tongue?.code ?? "")) {
+      const next = code ? await tongueOf(code) : null;
+      if ((myTongue ?? shop?.tongue ?? "") !== want) return;
+      tongue = next;
+      document.documentElement.lang = code || "en";
+      for (const key of Object.keys(last)) delete last[key];
+      lines.length = 0;
+      $("add").firstChild.data = said("Add something to make");
+      draw();
+    }
+    const theirs = (navigator.languages || [navigator.language]).map((it) => it.slice(0, 2)).find((it) => it === "en" || TONGUES[it]);
+    if (!tongue && !offered && myTongue === null && theirs && theirs !== "en") { offered = await tongueOf(theirs); draw(); }
+  } catch { /* It stays in English, and is tried again the next time. */ }
+}
+const doubt = (it) => `<p class="small" style="margin:.3rem 0">${it.checked ? "Only a part of it has been checked by people." : "This translation was made by a machine, and nobody has checked it."} Where it matters, as with heat, mains power and what moves, go by the English.</p>`;
+const inIt = (it, html) => { const page = document.createElement("template"); page.innerHTML = html; it.page(page.content); return page.innerHTML; };
+function tongueNotice() {
+  if (tongue) {
+    if (tongue.checked >= tongue.all) return "";
+    const back = `<button class="side" data-act="tongue" data-code="">Show it in English</button>`;
+    return warned === tongue.code ? `<div class="row" id="doubt"><p class="grow small muted">${tongue.checked ? "Only a part of it has been checked by people." : "This translation was made by a machine, and nobody has checked it."}</p>${back}</div>`
+      : `<div class="needs" id="doubt" style="margin:0 0 .8rem">${doubt(tongue)}<p class="small muted">What is not translated yet is in English.</p><div class="actions"><button class="main" data-act="tongue-warned">I understand</button>${back}</div></div>`;
+  }
+  if (myTongue === "" && TONGUES[shop?.tongue]) return `<div class="row" id="doubt"><div class="grow"></div><button class="side" lang="${shop.tongue}" data-act="tongue" data-code="${shop.tongue}">${TONGUES[shop.tongue]}</button></div>`;
+  if (offered && myTongue === null) return `<div class="card" id="doubt" lang="${offered.code}">${inIt(offered, `<p>This app can be in ${TONGUES[offered.code]}, too.</p>${offered.checked < offered.all ? doubt(offered) : ""}<div class="actions"><button class="main" data-act="tongue" data-code="${offered.code}">Use it</button><button class="side" data-act="tongue" data-code="">No, thanks</button></div>`)}</div>`;
+  return "";
+}
+/** Why everything is off is there in English, too, for as long as people have not checked the other. */
+function alsoInEnglish(page) {
+  if (tongue.checked >= tongue.all) return;
+  for (const bad of page.querySelectorAll(".needs.bad")) {
+    const english = document.createElement("pre"), says = [...bad.children].filter((it) => it.matches("h3,p")).map((it) => it.textContent);
+    Object.assign(english, { className: "small muted english", lang: "en", textContent: says.join(". ").replaceAll("..", ".") });
+    bad.querySelector(".actions")?.before(english) ?? bad.append(english);
+  }
+}
+let asksTongue = null; // The one that somebody may choose for the device.
+function tonguesSheet() {
+  const now = TONGUES[shop.tongue] ? shop.tongue : "", ask = asksTongue && tongues[asksTongue.code] && asksTongue;
+  return `${heading("Language")}<p class="muted small" style="margin:.4rem 0 .8rem">Of this app, and of the screen on the printer</p>
+    <div class="kinds" role="group" aria-label="Language">${[["", "English"], ...Object.entries(TONGUES)].map(([code, name]) => `<button data-act="tongue-pick" data-code="${code}" lang="${code || "en"}" aria-pressed="${code === (asksTongue ? asksTongue.code : now)}">${name}</button>`).join("")}</div>
+    ${ask ? `<div class="needs" lang="${ask.code}">${inIt(ask, `${doubt(ask)}<p class="small muted">What is not translated yet is in English.</p>`)}<p class="small muted" lang="en" translate="no">${ask.checked ? "Only a part of it has been checked by people." : "This translation was made by a machine, and nobody has checked it."}</p><div class="actions"><button class="main" data-act="tongue-set" data-code="${ask.code}">${TONGUES[ask.code]}</button></div></div>` : ""}`;
+}
+async function setTongue(code) {
+  await askHere("tongue", { code, seen: false });
+  asksTongue = null;
+  close();
+  await choose(null);
+  await look();
 }
 
 // What there is to say about where the files are kept.
@@ -753,6 +827,7 @@ function draw() {
   if (held) return;
   // Where there are many, the others are behind "All printers".
   const shown = shop.stations.slice(0, shop.line ? shop.own : shop.near), cards = shown.map(stationCard);
+  put("tongue", tongueNotice());
   put("farm", farmCard());
   // What only counts up is updated in place.
   const still = (html) => html.replace(/(<p[^>]*data-(live|left)="\d+">)[\s\S]*?<\/p>/g, "$1").replace(/(data-bar="\d+" style=")[^"]*/g, "$1");
@@ -760,9 +835,9 @@ function draw() {
   if (last.shape !== shape) { last.shape = shape; refit($("stations"), cards.join("")); }
   shown.forEach((station, i) => {
     const line = document.querySelector(`[data-live="${i}"]`), text = liveLine(station);
-    if (line && line.innerHTML !== text) line.innerHTML = text;
+    if (line && (tongue ? lines[i] !== text || !line.firstChild : line.innerHTML !== text)) { lines[i] = text; refit(line, text); }
     const bar = document.querySelector(`[data-bar="${i}"]`);
-    if (bar) { bar.style.width = `${(progress(station).done * 100).toFixed(1)}%`; document.querySelector(`[data-left="${i}"]`).textContent = leftLine(station); }
+    if (bar) { bar.style.width = `${(progress(station).done * 100).toFixed(1)}%`; document.querySelector(`[data-left="${i}"]`).textContent = said(leftLine(station)); }
     see(station, i);
   });
   put("card", cardNotice());
@@ -1206,7 +1281,8 @@ function stationSheet(i) {
       ${cuts ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">${prints ? `For what it cuts. It is set already so that a file cuts at the same place of the bed as a print has it` : "Where the file has its own zero"}</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button>${flat ? "" : `<button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button>`}</div>
       ${!has(station, "mill") ? "" : `<div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>`}` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
-      ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
+      ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}
+      ${station.at.device ? "" : `<button style="width:100%;text-align:left" data-act="tongues">Language<p class="muted small" translate="no">${TONGUES[shop.tongue] || "English"}</p></button>`}</div>
     ${sightRows(station, i)}${!station.at.device && i === 0 || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${prints && !station.at.device && watched(station, i) ? filmed(station, i) : ""}${prints || shop.lapses ? `<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button>` : ""}</div>` : ""}
     ${shop.slicer && !station.at.device ? `<div class="group">${[!mill && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], (picks || has(station, "mill")) && ["board", "Circuit boards"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
     ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button>${shop.recordings && !station.at.device ? `<button style="width:100%;text-align:left" data-act="recordings">Recordings<p class="muted small">What its sensors measured, for another computer</p></button>` : ""}</div>` : ""}
@@ -2368,7 +2444,7 @@ async function addDone() {
 
 let toastTimer;
 function toast(text, undo) {
-  $("toast").innerHTML = `<span>${esc(text)}</span>${undo ? "<button>Undo</button>" : ""}`;
+  $("toast").innerHTML = `<span>${esc(said(text))}</span>${undo ? `<button>${said("Undo")}</button>` : ""}`;
   $("toast").classList.add("on");
   const button = $("toast").querySelector("button");
   if (button) button.onclick = () => { $("toast").classList.remove("on"); undo(); };
@@ -2393,6 +2469,9 @@ async function answer(i, k) {
 }
 const ACTS = {
   answer: (d) => answer(+d.i, d.k),
+  tongue: (d) => { if (!tongue && d.code) note("tongue-warned", warned = d.code); return choose(d.code); }, "tongue-warned": () => { warned = tongue.code; note("tongue-warned", warned); draw(); },
+  tongues: () => { asksTongue = null; open(tonguesSheet); }, "tongue-set": (d) => setTongue(d.code),
+  "tongue-pick": async (d) => { if (!d.code) return setTongue(""); asksTongue = await tongueOf(d.code); sheet?.(); },
   close: () => { if (sheet && adding) return; close(); }, leave: () => { if (sheet && adding) return; close(true); },
   farm: () => { farmView = { pick: null, text: "", rows: [], found: 0, looked: false }; open(farmSheet); return watchFarm(); },
   "farm-pick": (d) => pickFarm({ pick: d.pick }), "farm-more": () => moreFarm(),

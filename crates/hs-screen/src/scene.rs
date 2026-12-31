@@ -5,6 +5,8 @@
 use crate::code::Code;
 use crate::font::{Font, Size};
 use crate::panel::Act;
+use crate::tongue::Tongue;
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -91,7 +93,7 @@ pub struct Button {
     pub(crate) at: Rect,
     /// What it does.
     pub(crate) act: Act,
-    /// What it says.
+    /// What it says, in English.
     pub label: String,
     /// How it looks, if it is not something of its own.
     pub(crate) look: Option<Look>,
@@ -127,6 +129,8 @@ pub struct Scene {
     pub(crate) focus: Option<Act>,
     /// How large it is.
     pub(crate) size: Size,
+    /// What it says things in, if not in English.
+    pub(crate) tongue: Option<&'static Tongue>,
 }
 
 impl Scene {
@@ -154,8 +158,42 @@ impl Scene {
         }
     }
 
+    /// The same in its language, as far as there is a translation.
+    pub(crate) fn told<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        let is = self.tongue.and_then(|tongue| tongue.put(text));
+        is.map_or(Cow::Borrowed(text), Cow::Owned)
+    }
+
+    /// English, for what there is no room for in the other language.
+    pub(crate) fn rather<'a>(&self, english: &'a str, told: &str) -> Cow<'a, str> {
+        #[cfg(test)]
+        if self.tongue.is_some() && told != english {
+            crate::tests::too_long(english, told);
+        }
+        let _ = told;
+        Cow::Borrowed(english)
+    }
+
     /// One line of text, cut off with dots if it is wider than `wide`. Returns how wide it is.
     pub(crate) fn text(
+        &mut self,
+        x: i32,
+        y: i32,
+        wide: i32,
+        font: Font,
+        colour: Colour,
+        text: &str,
+    ) -> i32 {
+        let mut told = self.told(text);
+        // Rather in English than not all of it.
+        if self.measure(font, &told) > wide {
+            told = self.rather(text, &told);
+        }
+        self.as_it_is(x, y, wide, font, colour, &told)
+    }
+
+    /// The same of what is not said, but is a name, or is in the right language already.
+    pub(crate) fn as_it_is(
         &mut self,
         x: i32,
         y: i32,
@@ -183,8 +221,37 @@ impl Scene {
         colour: Colour,
         text: &str,
     ) -> i32 {
+        let mut told = self.told(text.trim());
+        // Rather in English than not all of it.
+        if self.tongue.is_some() && self.needs(wide, font, &told) > most {
+            told = self.rather(text.trim(), &told);
+        }
+        self.lines_as_they_are(at, wide, most, font, colour, &told)
+    }
+
+    /// How many lines a text takes.
+    pub(crate) fn needs(&self, wide: i32, font: Font, text: &str) -> usize {
+        let (mut rest, mut count) = (text, 0);
+        while !rest.is_empty() {
+            let end = line_end(self.size, font, rest, self.size.at(wide));
+            rest = rest[end..].trim_start();
+            count += 1;
+        }
+        count
+    }
+
+    /// See [`Self::as_it_is`].
+    pub(crate) fn lines_as_they_are(
+        &mut self,
+        at: (i32, i32),
+        wide: i32,
+        most: usize,
+        font: Font,
+        colour: Colour,
+        text: &str,
+    ) -> i32 {
         let (x, mut y) = at;
-        let mut rest = text.trim();
+        let mut rest = text;
         for i in 0..most {
             if rest.is_empty() {
                 break;
@@ -194,7 +261,7 @@ impl Scene {
                 true => rest.len(),
                 false => line_end(self.size, font, rest, self.size.at(wide)),
             };
-            self.text(x, y, wide, font, colour, rest[..end].trim_end());
+            self.as_it_is(x, y, wide, font, colour, rest[..end].trim_end());
             rest = rest[end..].trim_start();
             y += font.line();
         }
@@ -245,13 +312,18 @@ impl Scene {
         }
         // Smaller letters if it would not fit otherwise.
         let room = at.w - 12;
-        let font = match self.measure(Font::Strong, label) <= room {
+        let mut told = self.told(label);
+        if self.measure(Font::Small, &told) > room {
+            told = self.rather(label, &told);
+        }
+        let told = &*told;
+        let font = match self.measure(Font::Strong, told) <= room {
             true => Font::Strong,
             false => Font::Small,
         };
-        let w = self.measure(font, label).min(room);
+        let w = self.measure(font, told).min(room);
         let (x, y) = (at.x + (at.w - w) / 2, at.y + (at.h - font.line()) / 2);
-        self.text(x, y, room, font, ink, label);
+        self.as_it_is(x, y, room, font, ink, told);
         let (at, label, look) = (self.place(at), label.into(), Some(look));
         #[rustfmt::skip]
         self.buttons.push(Button { at, act, label, look });
@@ -416,7 +488,12 @@ fn line_end(size: Size, font: Font, text: &str, wide: i32) -> usize {
     let (mut on, mut space) = (0, None);
     let first = text.chars().next().map_or(0, char::len_utf8);
     for (at, letter) in text.char_indices() {
-        if letter == ' ' {
+        // Japanese goes on in the next line anywhere, but not with what ends something.
+        let is_wide = |c: char| {
+            c >= '\u{3000}'
+                && !"、。，．）」』？！：ーぁぃぅぇぉっゃゅょァィゥェォッャュョ".contains(c)
+        };
+        if letter == ' ' || at > 0 && is_wide(letter) {
             space = Some(at);
         }
         on += font.wide(size, letter.encode_utf8(&mut [0; 4]));

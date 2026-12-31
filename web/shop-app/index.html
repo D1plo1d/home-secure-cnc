@@ -106,6 +106,7 @@
   .sets button { min-width: 2.5rem; height: 2.5rem; padding: 0 .4rem; border-radius: .7rem; font-weight: 650; font-variant-numeric: tabular-nums; background: linear-gradient(to top, color-mix(in srgb, var(--spruce) 28%, transparent) var(--part), transparent var(--part)) var(--sunk); }
   .sets .whole { background: var(--spruce); color: var(--on-spruce); }
   .top .grow { flex: 1; min-width: 0; } .more svg { vertical-align: -.2rem; }
+  pre.english { margin: .5rem 0 0; font: inherit; font-size: .88rem; white-space: pre-wrap; } #doubt.row { padding: 0 .2rem .8rem; border: 0; }
   /* All printers. */
   .farm { display: block; width: 100%; text-align: left; } .farm .top { display: flex; }
   .shares { display: flex; gap: 2px; height: .55rem; margin: .6rem 0 .5rem; border-radius: 1rem; overflow: hidden; } .shares i { flex: 0 1 0; min-width: 4px; transition: flex-grow .5s; }
@@ -123,6 +124,7 @@
 
 <main>
   <h1 id="title">Workshop</h1>
+  <div id="tongue"></div>
   <div id="card" aria-live="polite"></div>
   <div id="farm"></div>
   <div id="stations" aria-live="polite"></div>

@@ -174,6 +174,7 @@ fn needs(what: &What) -> &'static str {
         | What::ForgetAway
         | What::Label(_)
         | What::LockScreen(_)
+        | What::Tongue(_)
         | What::ForgetLapse(_)
         | What::ForgetLapsesOf(_)
         | What::LookThrough(_)

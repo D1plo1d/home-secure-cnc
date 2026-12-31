@@ -13,6 +13,7 @@ use std::{env, fs};
 const SIGNATURE: usize = 2420;
 
 include!("../../web/slim.rs");
+include!("../../words/read.rs");
 
 fn main() {
     println!("cargo:rerun-if-changed=../../web/slim.rs");
@@ -56,6 +57,27 @@ fn main() {
             }
         }
         fs::write(out.join(format!("{name}.gz")), gzip(text.as_bytes())).expect("room");
+    }
+
+    // Other languages: what reads them, and each.
+    let both = ["units.js", "words.js"].map(|name| {
+        let path = web.join("shop-app").join(name);
+        println!("cargo:rerun-if-changed={}", path.display());
+        slim(&fs::read_to_string(&path).expect(name))
+    });
+    fs::write(out.join("words.js.gz"), gzip(both.join("\n").as_bytes())).expect("room");
+    println!("cargo:rerun-if-changed=../../words/read.rs");
+    for (code, _) in TONGUES {
+        let all = said(Path::new("../../words"), code);
+        let checked = all.iter().filter(|it| it.checked).count();
+        let words = all.into_iter().map(|it| (it.english, Value::from(it.is)));
+        let words = Value::Object(words.collect());
+        let text = serde_json::json!({ "checked": checked, "words": words }).to_string();
+        fs::write(
+            out.join(format!("words-{code}.json.gz")),
+            gzip(text.as_bytes()),
+        )
+        .expect("room");
     }
 
     // The settings of a CORE One that is driven in place of Prusa's firmware, each file by its name.

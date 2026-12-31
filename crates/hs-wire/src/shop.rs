@@ -728,6 +728,7 @@ pub enum RequestWhat {
     Recordings,
     /// One of those.
     ForgetRecording(u32),
+    Tongue(Tongue),
 }
 
 impl RequestWhat {
@@ -771,6 +772,7 @@ impl RequestWhat {
     pub const SIGHT: u32 = 38;
     pub const RECORDINGS: u32 = 39;
     pub const FORGET_RECORDING: u32 = 40;
+    pub const TONGUE: u32 = 41;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -781,7 +783,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 40;
+    pub const LAST: u32 = 41;
 }
 
 impl Owned for Request {
@@ -967,6 +969,11 @@ impl Owned for Request {
                 let Some(RequestWhat::ForgetRecording(v)) = &mut self.what else { return None };
                 To::U32(v)
             }
+            330 => {
+                if !matches!(self.what, Some(RequestWhat::Tongue(_))) { self.what = Some(RequestWhat::Tongue(Default::default())); }
+                let Some(RequestWhat::Tongue(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
             _ => return None,
         })
     }
@@ -1014,7 +1021,37 @@ impl Owned for Request {
             Some(RequestWhat::Sight(v)) => { put_message(out, 38, v); }
             Some(RequestWhat::Recordings) => put_length(out, 39, 0),
             Some(RequestWhat::ForgetRecording(v)) => { put_u64(out, 40, u64::from(*v)); }
+            Some(RequestWhat::Tongue(v)) => { put_message(out, 41, v); }
         }
+    }
+}
+
+/// What the machine's own screen says things in, and the app if nobody has chosen another there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tongue {
+    /// As `de`, or nothing for English.
+    pub code: String,
+    /// Whether somebody at the screen has seen that nobody has checked it.
+    pub seen: bool,
+}
+
+impl Tongue {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 2;
+}
+
+impl Owned for Tongue {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Text(&mut self.code),
+            16 => To::Bool(&mut self.seen),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, self.code.as_bytes());
+        some_u64(out, 2, u64::from(self.seen));
     }
 }
 
@@ -4396,11 +4433,12 @@ pub struct State {
     pub through: Option<Through>,
     /// Those that do not print.
     pub others: Vec<Release>,
+    pub tongue: Option<Tongue>,
 }
 
 impl State {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 16;
+    pub const LAST: u32 = 17;
 }
 
 impl Owned for State {
@@ -4422,6 +4460,7 @@ impl Owned for State {
             114 => To::Bytes(&mut self.lapses),
             122 => To::Message(self.through.get_or_insert_with(Default::default)),
             130 => { self.others.push(Default::default()); To::Message(self.others.last_mut()?) }
+            138 => To::Message(self.tongue.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -4443,6 +4482,7 @@ impl Owned for State {
         some_bytes(out, 14, &self.lapses);
         if let Some(v) = &self.through { put_message(out, 15, v); }
         for v in &self.others { put_message(out, 16, v); }
+        if let Some(v) = &self.tongue { put_message(out, 17, v); }
     }
 }
 

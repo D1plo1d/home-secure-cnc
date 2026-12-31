@@ -1,0 +1,496 @@
+bed
+belt
+nozzle
+print
+upper
+lower
+loose
+tight
+loosen
+tighten
+Put it back
+the nozzle
+the bed
+The nozzle
+The bed
+silk
+matte
+Which printer is this?
+Set this printer up with your phone
+Say so in the app on your phone.
+It then goes through everything with you.
+Scan the code that came with it, and say in the app which printer it is.
+Give up {1}?
+this job
+Give up
+No
+You can still have it go on after that.
+It cannot go on afterwards.
+It is empty
+Back
+A nozzle that sticks to it has to be warmed up first, in the app.
+Let the bed cool
+The bed is kept at {1} °C.
+Take off what there is
+Stop
+Next machine
+bed {1} °C
+{1} bed {2} °C
+The lid is open
+It is not cooled
+Its buttons are locked.
+Use the app.
+I understand
+Back to English
+Translated by a machine
+Nobody has checked it.
+Where it matters, as with heat, mains power and what moves, go by the English.
+No filament in it
+table
+It is safe again
+Nothing can be made without it.
+Put it back in, then switch the printer off and on: the queue will still be there.
+The SD card is gone
+Its motors and switches have to be tried first.
+Go on in the app.
+Not tried yet
+Write {1} on the roll.
+With that it is known again when you put it back on.
+The filament was taken out
+It is on it
+The roll is empty
+Is the {1} empty?
+It has just been switched on.
+Take off anything that is on it.
+The nozzle is still hot, so it goes off the print before it sticks.
+One moment
+Go on with {1}?
+the print
+It was cut short at {1}%.
+Look first: does it still stick to the bed, is nothing in the way, is there filament?
+Go on
+Give it up
+Set up for {1}
+the next job
+Start
+First let the machine find its place.
+Home
+Getting {1}
+the file
+It comes from another printer.
+Close
+Where is it?
+It is there
+Change the filament
+The next part
+, and this roll has {1}
+{1} takes about {2}{3}.
+The last {1} are not relied on.
+Not enough on the roll
+Another roll
+Start with this
+Load {1}
+{1} needs it.
+It goes into {1}.
+Next: {1}
+what was added
+It takes about {1}.
+Print
+Set it up
+Filament
+Say what it is, and it can print with it.
+There is filament in it
+Say what it is
+Moving
+Resting
+It gets nothing new to make.
+Ready
+Nothing to make.
+Add something in the app.
+One thing in the queue waits for something.
+{1} things in the queue wait for something.
+Put filament in
+This job
+{1} left
+nearly done
+Coming to a pause
+Warming up again
+Going back to it
+Stopping
+The head hit something.
+Going back
+Warming up
+Reading how far it was
+Finding its place
+Cooling the nozzle
+Printing
+Printing layer {1}
+About {1} short: it will wait for more
+Pause
+The bed has gone off.
+Does the print still stick to it?
+After 10 minutes the nozzle goes off.
+After 10 minutes the nozzle goes off, and the bed with it.
+The bed stays warm for 24 hours.
+After 10 minutes the nozzle goes off, and the bed rests at {1} °C.
+New filament
+Down 1 mm
+Down 0.05 mm
+Up 0.05 mm
+It drags
+How high is it?
+Lay paper on the print.
+Go down until the nozzle just drags on it.
+Now {1}
+The print goes on with that.
+Change it
+There is no filament in it
+The print waits for it.
+The filament does not move
+It has run out, hangs on its roll, or cannot get through the nozzle.
+It is free again
+Do not watch it
+The filament has run out
+The print waits.
+It has not
+hardly anything left
+By the count there is {1}.
+The roll is nearly empty
+There is more
+The print asks for a change here.
+Time for another filament
+Carry on
+Put in tool {1}
+It needs your eyes
+A pause was planned here
+The print waits for you
+The file asks you to have a look
+Shut it, and it carries on by itself.
+The door is open
+Its nozzle is off the print.
+It goes on by itself if the power stays.
+The power is going
+The nozzle did not find one.
+Put one on, all of the way to the back.
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud.
+Nothing may lie below it.
+Hang it straight
+The bed leans
+The bed goes far up again.
+What is made already may run into the lid.
+If there is room, carry on.
+Is there room above?
+It could not get rid of what hangs on it.
+Wipe it with a brass brush.
+It is hot.
+The nozzle is not clean
+Put it back into its dock.
+It may be hot.
+The head takes it again by itself.
+There is no right nozzle in the head
+The fan for the print does not turn
+Look whether something holds it.
+The nozzle's own fan does not turn
+The nozzle is off, so that nothing melts above it.
+Look whether something holds the fan.
+Again and again.
+Take away what is in its way, then carry on.
+The head runs into something
+{1} has to come out of the nozzle.
+Wipe it clean, then carry on.
+It knows where it was.
+Wipe the nozzle clean, then carry on.
+Ready to go on
+{1}, {2}% done.
+Paused
+It
+, for no. {1} of {2}
+Take it off the {1}{2}.
+How did it come out?
+{1} is done
+It is good
+Make it again
+On line {1}, {2}.
+It was stopped before it was done.
+Free the nozzle if something sticks to it.
+Then the belt takes away what there is.
+Take it away
+Take off what there is.
+{1} is not finished
+Leave it
+Warming the nozzle
+Getting ready for {1}
+{1} of {2} °C
+Keep a hand on the spool so that it does not tangle.
+Pushing the old filament out
+Pull out the piece that is left in the machine.
+Is anything left on the spool?
+Take the old spool away
+There is some left
+Write {1} on it: it is known by that.
+Pull the filament the rest of the way out, and fix its end.
+It is out
+Done
+Its switch does not feel it yet.
+Cut the end at a slant, and push until the machine grips it or it stops.
+Push the {1} in
+It is in
+It comes out of the nozzle in a moment.
+Mind your fingers: it is hot.
+Loading the {1}
+Then pull off what hangs from the nozzle: it goes straight back to the print.
+It should be {1} all through.
+Is it coming out clean?
+It is clean
+Push more
+Which one?
+empty
+More
+What is in it?
+What goes in?
+{1}, for {2}
+the next part
+More {1}
+A roll that was on before
+Another: say what it is
+Only take out the {1}
+Which roll?
+What is it?
+Which colour?
+white
+black
+grey
+red
+orange
+yellow
+green
+blue
+purple
+pink
+brown
+clear
+about {1} left
+{1} min
+{1} h {2} min
+left
+right
+front
+back
+push the head to the {1} {2} corner
+push the head all the way to the {1}
+, and
+turn Z down to 0
+turn Z all the way up
+By hand, {1}{2}{3}.
+Its motors are off until you say that it is there.
+printer's own
+extra
+Everything is off.
+The heater or its sensor may have come loose.
+Stopped
+Make sure that it is safe before going on.
+The {1} sensor is not reading
+Switch the machine off at the wall and check the sensor's wire.
+The {1} got too hot
+It was hotter than allowed, or its sensor is shorted.
+The {1} is not getting hotter
+The {1} lost its heat
+It did not find the bed
+An axis
+{1}: its switch closed at the wrong place
+It may be loose, or have been moved.
+If it is where it belongs, find its phase out anew.
+{1} did not find its switch
+Check that nothing is in the way and that the switch clicks.
+Check the cables to the printer's own boards.
+A board does not answer
+A sensor is not reading
+Switch the machine off at the wall and check the sensors' wires.
+A board was told too late
+A board stopped
+A motor's driver does not answer
+Check the drivers on the printer's own boards.
+The bed's own board waits
+Put the file of the Prusa firmware that this printer had last on the card, as PRUSA/FIRMWARE.BBF, and switch the printer off and on.
+The chamber's board does not answer
+Switch the printer off at the wall and check the cable to that board.
+The print head does not answer
+Switch the printer off at the wall and check the cable to the head.
+The head does not see how hot the nozzle is
+Let it cool down.
+Look whether the nozzle sits right and its sensor is clean.
+The print head says that something is wrong
+The app says what it is.
+The bed's own board says that something is wrong
+Switch the printer off at the wall.
+The nozzle's load cell is not right
+Check that nothing pushes on the nozzle, and the cell's cable.
+The door was opened
+Everything is off, as something moved.
+Shut it, and start again.
+Look whether something is in its way, and at its cable.
+The head ran into something
+Take away what is in its way, and start the print again.
+The motors could not keep up
+This is a fault in the software: please report it.
+Finding out how it shakes
+a line of the file could not be read
+the file goes outside the machine
+the file moves before homing
+the file pushes filament through a cold nozzle
+the file wants more heat than allowed
+the file asks for something this machine cannot do
+the probe touched nothing
+something pushed the probe before it went down
+the probe's pin does not move
+Z would have to go faster than max_z_accel and max_z_velocity allow
+the bed is too uneven for fade_end or fade_target
+it pushes more filament at once than the settings allow
+the probe is not steady
+the bed's screws need a turn
+the motors that lift it could not put it straight
+a macro went wrong
+the accelerometer says nothing
+the printer gave it up
+the nozzle came off
+There is no filament in it: put some in first
+Not while it is doing something else
+Say first whether the print goes on
+It has to find its place first
+The nozzle is too cold
+That is hotter than allowed
+The queue is full: remove something in the app first
+The SD card is not in
+It has to be measured in the app first
+It is open: shut the lid or the door first
+It is not known any more
+That cannot be done now
+Set me up
+Scan this with your phone's camera.
+I hear your phone
+Keep it close until the music ends.
+Joining the Wi-Fi
+This takes a moment.
+Wrong Wi-Fi password
+Try again on your phone.
+No such Wi-Fi here
+Check its name on your phone.
+I could not hear that
+Turn your phone up and try again.
+That was for another device
+Scan the code on this screen.
+The chamber's filter has 100 hours left
+The chamber's filter has had its 600 hours: put in a new one, then FILTER_CHANGED
+The chamber's filter is new
+Which hotend is it?
+Is this the hotend for 400 °C?
+Its sensor is another one than that of the usual hotend, so the settings go by the one for 400 °C now.
+Yes
+The usual one, and it was hot
+Then the sensor of the nozzle is broken, or it is another hotend.
+Nothing heats like this
+Dock {1}
+Tighten its silver screws.
+Then push the head into it by hand until it stops.
+It is in it
+Stop here
+Nothing is changed
+Pull the head out of the docks, to the middle of the bed, before it homes.
+That was not in the dock.
+Push the head into it until it stops.
+Dock {1} is found
+It is at {1}, {2}.
+On to dock {1}
+Once all are found, loosen each of their bolts by exactly one turn.
+The cleaner is {1}, {2} mm from where it usually is
+Is the gantry square?
+Take the nozzles out of the first dock and out of the last.
+The head puts away its own first.
+They are empty
+It did not get into both docks
+Look at the first dock and at the last.
+Both have to be empty.
+Again
+The gantry is not square
+The last dock is {1} mm from where the first is, and it should be less than 0.5 mm.
+X and Y are off: loosen the belts, push the gantry against its ends on both sides, and tighten them again.
+Look again
+The gantry is square
+The docks are {1} mm apart.
+Put the nozzles back into their docks.
+It could not be found out where nozzle {1} is.
+Clean it, and look at the sensor beside the bed.
+It is tried again when the print goes on
+The nozzles are too far apart: {1} mm, and {2} mm in height.
+Look whether they are clean, and sit right in the head and the docks.
+All are measured again when the print goes on
+There is no nozzle in the head any more.
+It was that of tool {1}
+Tool {1} did not stay in its dock
+Tool {1} was not taken
+Look at that dock and at the head.
+The bin is full.
+Empty it, then INDX_BIN_EMPTY, and have the print go on
+The bin is nearly full
+It has firmware {1}, and needs 3.0.4 or a newer one of version 3.
+It does not answer.
+Look at its cable and its power.
+Something is wrong with it, by its number {1}
+The MMU needs somebody
+Try again
+Are the screws of the bed out?
+The heated bed is held by screws while it is carried about.
+They are marked with a sticker.
+Take all of them out before you use the printer, or it breaks something.
+They are out
+Now the fans
+How far the head gets.
+Keep the door shut
+{1}: it {2}, and should after {3} to {4} mm
+stops after {1} mm
+does not stop at its end
+{1}: it does not say how fast it turns
+{1}: {2} turns a minute, and not {3} to {4}
+Now the heaters.
+That takes some minutes
+{1}: {2} °C, and not {3} to {4}
+Something is not as it should be
+Look at how it is plugged in.
+All is as it should be
+Nothing is left to do.
+A cold pull
+Load PLA, and see that some of it comes out of the nozzle, if it does at all.
+It is left to cool down in the nozzle, warmed a little, and then pulled out with what clogs it.
+That takes some 10 minutes.
+PLA is in it
+It cools down now
+Pull it out
+Take the filament out by hand, also what is still in the extruder.
+Its end should have the shape of the inside of the nozzle, with what clogged it.
+If it does not, do it again.
+Once more
+The gears of the extruder
+There may be no filament in it.
+Open its cover, and loosen the three screws of the gearbox by one and a half turns.
+Then it turns by itself for 20 seconds.
+They are loose
+Tighten the screws
+Tighten all three a little, one after the other in the shape of a star, while it turns.
+Then tighten them firmly.
+Turn on
+They are tight
+The belts
+Take out what is on the bed, leave the door open, and make it dark.
+Look at the long free part of the upper belt, at the {1}.
+Go there
+The {1} belt at {2} Hz
+Try others until it swings the widest.
+It swings the widest now
+The upper belt swings at {1} Hz and the lower one at {2} Hz: that is too far apart.
+Loosen both, push the gantry against its ends until it is square, and begin again.
+Begin again
+The belts are too {1}
+{1} and {2} N, and it should be {3} N.
+Turn both of their screws by {1} eighths of a turn, to {2} them.
+Leave it so
+The belts are right

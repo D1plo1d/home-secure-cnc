@@ -1,0 +1,1150 @@
+nozzle	ugello
+bed	piano
+chamber	camera
+belt	nastro
+table	tavola
+print	stampa
+head	testina
+left	sinistra
+right	destra
+front	davanti
+back	dietro
+white	bianco
+black	nero
+grey	grigio
+red	rosso
+orange	arancione
+yellow	giallo
+green	verde
+blue	blu
+purple	viola
+pink	rosa
+brown	marrone
+clear	trasparente
+silk	satinato
+matte	opaco
+minutes	minuti
+{1} min	{1} min
+the filament	il filamento
+the print	la stampa
+the file	il file
+off	spento
+on	acceso
+Add something to make	Aggiungi qualcosa da produrre
+Could not reach the device: {1}	Impossibile raggiungere il dispositivo: {1}
+It is not in the queue any more: done, or taken out.	Non è più nella coda: finito o tolto.
+It is done.	È finito.
+Being printed on {1}	In stampa su {1}
+Waiting on {1}	In attesa su {1}
+It is held back for now.	Per ora è messo da parte.
+It waits its turn.	Aspetta il suo turno.
+Being printed	In stampa
+Waiting	In attesa
+{1} of {2} done	{1} di {2} finiti
+about {1} left	ancora circa {1}
+{1} h {2} min	{1} h {2} min
+Empty	Vuoto
+Prints with more filaments than a printer here has room for	Usa più filamenti di quanti ne contenga una stampante qui
+No machine here can make this kind of file	Nessuna macchina qui può produrre questo tipo di file
+Made for another model of machine	Fatto per un altro modello di macchina
+Its machine cannot make it	La sua macchina non può produrlo
+Too big for any machine here	Troppo grande per qualsiasi macchina qui
+Needs another nozzle	Serve un altro ugello
+Its layers are too thin for any machine here	I suoi strati sono troppo sottili per qualsiasi macchina qui
+Needs more heat than any machine here has	Serve più calore di quanto ne abbia qualsiasi macchina qui
+Sliced for a printer that is not here.	Preparato per una stampante che non è qui.
+Add the model again	Aggiungi di nuovo il modello
+a line of the file could not be read	una riga del file non è leggibile
+the file goes outside the machine	il file esce dai limiti della macchina
+the file moves before homing	il file si muove prima dell'azzeramento
+the file pushes filament through a cold nozzle	il file spinge filamento in un ugello freddo
+the file wants more heat than allowed	il file chiede più calore del consentito
+the file asks for something this machine cannot do	il file chiede qualcosa che questa macchina non sa fare
+the file pushes more filament at once than the settings allow	il file spinge più filamento alla volta di quanto permettano le impostazioni
+the bed's screws need a turn	le viti del piano vanno girate
+the motors that lift it could not put it straight	i motori che lo sollevano non sono riusciti a raddrizzarlo
+something that the machine itself has to work out did not come out	qualcosa che la macchina deve ricavare da sola non è riuscito
+its accelerometer says nothing that anything can be made of	il suo accelerometro non dice nulla di utilizzabile
+the nozzle came off its head	l'ugello si è staccato dalla testina
+That is up to an admin	Può farlo solo un amministratore
+There is no filament in it: put some in first	Non c'è filamento: prima mettilo
+It is not known any more	Non è più conosciuto
+It cannot be reached now	Ora non è raggiungibile
+Not while it is doing something else	Non mentre sta facendo altro
+Home the machine first	Prima azzera la macchina
+Push it to its place by hand first, and say so	Prima spingila a mano al suo posto e confermalo
+The nozzle is too cold	L'ugello è troppo freddo
+That is hotter than allowed	È più caldo del consentito
+That is outside the machine	È fuori dalla macchina
+There is no room for this file on the device	Sul dispositivo non c'è spazio per questo file
+The queue is full: remove something first	La coda è piena: prima togli qualcosa
+The shared queue is full: remove what is made first	La coda condivisa è piena: prima togli ciò che è fatto
+Not while more than half of the devices that share the queue cannot be reached	Non finché più della metà dei dispositivi che condividono la coda è irraggiungibile
+The SD card is not in	La scheda SD non è inserita
+This device cannot drive another machine	Questo dispositivo non può comandare un'altra macchina
+This machine cannot do that	Questa macchina non può farlo
+Somebody has to measure first how far its motors move it	Prima qualcuno deve misurare di quanto la muovono i suoi motori
+Say first whether the print goes on	Prima di' se la stampa continua
+It is open: shut the lid or the door first	È aperta: prima chiudi il coperchio o la porta
+One of its own boards does not answer yet	Una delle sue schede non risponde ancora
+Say how many mm that is	Indica quanti mm sono
+the board {1}	la scheda {1}
+Stopped	Fermo
+Everything is off.	Tutto è spento.
+Make sure that it is safe before going on.	Assicurati che non ci sia pericolo prima di continuare.
+The {1} sensor is not reading	Il sensore non dà letture: {1}
+Switch the machine off at the wall and check the sensor's wire.	Stacca la macchina dalla presa e controlla il filo del sensore.
+The {1} got too hot	Troppo caldo: {1}
+It was hotter than allowed, or its sensor is shorted.	Era più caldo del consentito, oppure il suo sensore è in corto.
+The {1} is not getting hotter	Non si scalda più: {1}
+The heater or its sensor may have come loose.	Il riscaldatore o il suo sensore potrebbe essersi staccato.
+The {1} lost its heat	Ha perso calore: {1}
+It did not find the bed	Non ha trovato il piano
+{1} did not find its switch	{1} non ha trovato il finecorsa
+Check that nothing is in the way and that the switch clicks.	Controlla che nulla sia d'intralcio e che l'interruttore scatti.
+{1} does not answer	Non risponde: {1}
+Check the cable to it.	Controlla il suo cavo.
+A sensor on {1} is not reading	Un sensore non dà letture: {1}
+Switch the machine off at the wall and check the wires of its sensors.	Stacca la macchina dalla presa e controlla i fili dei suoi sensori.
+{1} was told too late	Comandi arrivati troppo tardi: {1}
+What drives a motor on {1} does not answer	Un driver dei motori non risponde: {1}
+The nozzle's load cell on {1} is not right	La cella di carico dell'ugello non va bene: {1}
+It says nothing, or that the nozzle is pushed far too hard.	Non dice nulla, o dice che l'ugello è spinto troppo forte.
+Check that nothing pushes on the nozzle, and the cell's cable.	Controlla che nulla prema sull'ugello, e il cavo della cella.
+{1}: its switch closed at the wrong place	{1}: l'interruttore è scattato nel punto sbagliato
+It may be loose, or have been moved.	Potrebbe essere allentato o essere stato spostato.
+Look whether something is in its way, and at its cable.	Guarda se qualcosa lo intralcia, e il suo cavo.
+The door was opened while something moved	La porta è stata aperta mentre qualcosa si muoveva
+Shut it, and start again.	Chiudila e ricomincia.
+The head ran into something	La testina ha urtato qualcosa
+Take away what is in its way, and start the print again.	Togli ciò che è d'intralcio e ricomincia la stampa.
+The motors could not keep up	I motori non sono riusciti a stare al passo
+This is a fault in the software: please report it.	È un errore del software: per favore segnalalo.
+Switch the printer off at the wall.	Stacca la stampante dalla presa.
+The chamber's board does not answer	La scheda della camera non risponde
+Check the cable to it, and that it still has Prusa's firmware.	Controlla il suo cavo, e che abbia ancora il firmware di Prusa.
+The bed's own board waits for its firmware's name	La scheda del piano aspetta il nome del suo firmware
+It only listens to somebody who has the same Prusa firmware that this printer had last.	Ascolta solo chi ha lo stesso firmware Prusa che questa stampante aveva per ultimo.
+Put that file on the card as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	Metti quel file sulla scheda come PRUSA/FIRMWARE.BBF, poi spegni e riaccendi la stampante.
+The bed's board has switched the mains off	La scheda del piano ha tolto la tensione di rete
+Some of the current went elsewhere: the residual-current protection has tripped.	Parte della corrente è finita altrove: è scattata la protezione differenziale.
+Do not use the printer before somebody who knows about mains voltage has looked at it.	Non usare la stampante prima che l'abbia vista qualcuno esperto di tensione di rete.
+The mains went away	È mancata la tensione di rete
+The bed's board says that the power failed.	La scheda del piano dice che è mancata la corrente.
+The fan of the power supply does not turn	La ventola dell'alimentatore non gira
+Check that nothing is in its way.	Controlla che nulla la intralci.
+The bed's sensor is not reading	Il sensore del piano non dà letture
+Check its wire.	Controlla il suo filo.
+The bed's sensor is shorted	Il sensore del piano è in corto
+A fan under the bed does not turn	Una ventola sotto il piano non gira
+The other fan under the bed does not turn	L'altra ventola sotto il piano non gira
+The mains are not right	La tensione di rete non è giusta
+The bed's board says that their voltage or frequency is not what it should be.	La scheda del piano dice che la tensione o la frequenza non è quella che dovrebbe essere.
+The bed does not draw what it should	Il piano non assorbe quanto dovrebbe
+Its heater or the wire to that may be broken.	Il suo riscaldatore o il filo potrebbe essere rotto.
+The power supply is not right	L'alimentatore non va bene
+The bed is not getting hotter as it should	Il piano non si scalda come dovrebbe
+Its heater or its sensor may have come loose.	Il suo riscaldatore o il suo sensore potrebbe essersi staccato.
+The bed's board is too hot	La scheda del piano è troppo calda
+Let it cool down, and check its fan.	Lasciala raffreddare e controlla la sua ventola.
+The bed's board was told nothing for too long	La scheda del piano non ha ricevuto nulla per troppo tempo
+It switched the bed off by itself, as it should.	Ha spento il piano da sola, come deve fare.
+The print head does not answer	La testina di stampa non risponde
+Check the cable to the head.	Controlla il cavo della testina.
+The head does not see how hot the nozzle is	La testina non vede quanto è caldo l'ugello
+It has put far more heat into it than it sees.	Gli ha dato molto più calore di quanto ne veda.
+Let it cool down, and look whether the nozzle sits right and what looks at it is clean.	Lascialo raffreddare, e guarda se l'ugello è ben messo e se il suo sensore è pulito.
+The nozzle is colder than it can be	L'ugello risulta più freddo del possibile
+The head's sensor for the nozzle may be broken or dirty.	Il sensore dell'ugello nella testina potrebbe essere rotto o sporco.
+The head cannot read how hot the nozzle is	La testina non riesce a leggere quanto è caldo l'ugello
+Look whether what looks at the nozzle is clean.	Guarda se il sensore che osserva l'ugello è pulito.
+The nozzle got too hot	L'ugello si è scaldato troppo
+Let it cool down.	Lascialo raffreddare.
+If it happens again, the head needs a repair.	Se succede di nuovo, la testina va riparata.
+The head's load cell is not right	La cella di carico della testina non va bene
+What it says does not come through whole.	Ciò che dice non arriva intero.
+Check the head's cable.	Controlla il cavo della testina.
+The print head has started anew by itself	La testina di stampa si è riavviata da sola
+If it happens again, check the head's cable.	Se succede di nuovo, controlla il cavo della testina.
+The print head is too cold	La testina di stampa è troppo fredda
+It is made for a warmer room, or its sensor is broken.	È fatta per un ambiente più caldo, oppure il suo sensore è rotto.
+The print head is too hot	La testina di stampa è troppo calda
+Let it cool down, and check its fans.	Lasciala raffreddare e controlla le sue ventole.
+The chamber may be too warm.	La camera potrebbe essere troppo calda.
+The print head says that something is wrong	La testina di stampa dice che qualcosa non va
+It says number {1}.	Dice il numero {1}.
+The bed's board says that something is wrong	La scheda del piano dice che qualcosa non va
+The printer gave it up.	La stampante ci ha rinunciato.
+Its screen may say more	Il suo schermo potrebbe dire di più
+Looking for it	La sto cercando
+Not reached	Non raggiunta
+Sending the file · {1}%	Invio del file · {1}%
+Printing something that is not from here	Stampa qualcosa che non viene da qui
+Finding out how it shakes	Scopre come vibra
+Finding its place	Azzeramento
+Running a macro	Esegue una macro
+Warming up	Si scalda
+Letting the nozzle cool, so that it does not drip	Lascia raffreddare l'ugello, perché non goccioli
+Printing	Stampa
+Coming to a pause	Sta per andare in pausa
+Warming up again	Si riscalda di nuovo
+Going back to where it was	Torna dov'era
+The head hit something.	La testina ha urtato qualcosa.
+Finding its place again	Ripete l'azzeramento
+Reading how far it was	Legge fin dove era arrivata
+Stopping	Si ferma
+Waiting for you	Ti aspetta
+Changing material	Cambio di materiale
+Getting {1} · {2}%	Recupera {1} · {2}%
+Getting {1}	Recupera {1}
+Resting	A riposo
+Ready	Pronta
+Moving	In movimento
+The bed has gone off.	Il piano si è spento.
+See whether the print still sticks to it before it goes on.	Prima di continuare, guarda se la stampa è ancora attaccata.
+After 10 minutes the nozzle goes off.	Dopo 10 minuti l'ugello si spegne.
+The bed stays warm for 24 hours.	Il piano resta caldo per 24 ore.
+After 10 minutes the nozzle goes off, and the bed rests at {1} °C.	Dopo 10 minuti l'ugello si spegne, e il piano resta a {1} °C.
+After 10 minutes the nozzle goes off, and the bed with it.	Dopo 10 minuti l'ugello si spegne, e il piano con lui.
+, and the bed rests at {1} °C.	, e il piano resta a {1} °C.
+, and the bed with it.	, e il piano con lui.
+It cannot be reached	Non è raggiungibile
+What it prints goes on without this device.	Ciò che stampa continua senza questo dispositivo.
+Look at its settings	Guarda le sue impostazioni
+Give this job up	Abbandona questo lavoro
+The printer has stopped	La stampante si è fermata
+It is safe again	Non c'è più pericolo
+Not tried yet	Non ancora provata
+Somebody has to see that its motors and switches are right.	Qualcuno deve vedere se i suoi motori e interruttori sono a posto.
+It gets nothing to make before.	Prima di allora non riceve nulla da produrre.
+Go on	Continua
+Changing the material	Cambio del materiale
+Close	Chiudi
+The filament was taken out	Il filamento è stato tolto
+Write <1>{1}</1> on the roll.	Scrivi <1>{1}</1> sulla bobina.
+With that it is known again when you put it back on.	Così sarà riconosciuta quando la rimetti.
+With that it is known again when you put it back on, with {1}.	Così sarà riconosciuta quando la rimetti, con {1}.
+, with {1}	, con {1}
+It is on it	È scritto
+The roll is empty	La bobina è vuota
+Change the filament	Cambia il filamento
+Now {1}	Ora {1}
+The print goes on with that.	La stampa continua con quello.
+Change it	Cambialo
+Another roll	Altra bobina
+How high is it?	Quanto è alto?
+Bring the nozzle down, in mm, until the paper just drags.	Abbassa l'ugello, in mm, finché la carta striscia appena.
+It is hot.	È caldo.
+It drags	Striscia
+Stop here	Fermati qui
+There is no filament in it	Non c'è filamento
+The print waits for it, with the nozzle out of the way.	La stampa lo aspetta, con l'ugello in disparte.
+Carry on	Prosegui
+The filament does not move	Il filamento non si muove
+It has run out, hangs on its roll, or cannot get through the nozzle.	È finito, si impiglia sulla bobina o non passa nell'ugello.
+The print waits, with the nozzle out of the way.	La stampa aspetta, con l'ugello in disparte.
+It is free again: carry on	È di nuovo libero: prosegui
+Do not watch it in this print	Non controllarlo in questa stampa
+The filament has run out	Il filamento è finito
+It has not: carry on	Non è finito: prosegui
+The roll is nearly empty	La bobina è quasi vuota
+By the count, {1}.	Secondo il conteggio: {1}.
+By the count, hardly anything is left.	Secondo il conteggio non resta quasi nulla.
+hardly anything is left	non resta quasi nulla
+There is more on it: carry on	Ce n'è ancora: prosegui
+Time for another filament	È ora di un altro filamento
+The print asks for a change here.	La stampa chiede qui un cambio.
+Put in the {1}	Metti {1}
+Put in tool {1}	Metti l'utensile {1}
+Give up	Abbandona
+It needs your eyes	Serve un tuo sguardo
+A pause was planned here	Qui era prevista una pausa
+The print waits for you.	La stampa ti aspetta.
+Do what you want to do, then carry on.	Fai quello che devi fare, poi prosegui.
+The file asks you to have a look	Il file ti chiede di dare un'occhiata
+The door is open	La porta è aperta
+Shut it, and it carries on by itself.	Chiudila, e prosegue da sola.
+The power is going	La corrente sta andando via
+Its nozzle is off the print.	L'ugello è scostato dalla stampa.
+If the power stays after all, it goes on by itself in a few seconds.	Se alla fine la corrente resta, prosegue da sola tra pochi secondi.
+If not, it can go on once that is back.	Altrimenti potrà continuare quando torna.
+The nozzle did not find one.	L'ugello non ha trovato nessuna lastra.
+Put one on, all of the way to the back, then carry on: it looks again.	Mettine una, fino in fondo, poi prosegui: cerca di nuovo.
+The bed leans	Il piano è inclinato
+It is higher on one side than on the other by more than the nozzle should have to follow.	Un lato è più alto dell'altro, più di quanto l'ugello dovrebbe seguire.
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud, and is measured again.	Può raddrizzarsi da solo: scende fino in fondo finché i motori slittano, il che è rumoroso, e viene misurato di nuovo.
+Nothing may lie below it.	Sotto non deve esserci nulla.
+Hang it straight	Raddrizzalo
+Is there room above?	C'è spazio sopra?
+The bed goes far up again to make the next thing.	Il piano risale di molto per fare il pezzo successivo.
+What is made already may run into the lid or the filament's tube.	Ciò che è già fatto potrebbe urtare il coperchio o il tubo del filamento.
+If there is room, or the lid is off, carry on.	Se c'è spazio, o il coperchio è tolto, prosegui.
+The nozzle is not clean	L'ugello non è pulito
+It touched the bed again and again, and something still hangs on it.	Ha toccato il piano più e più volte, e vi è ancora appeso qualcosa.
+Wipe it with a brass brush, and mind that it is hot.	Puliscilo con una spazzola di ottone, e attenzione: è caldo.
+Then carry on.	Poi prosegui.
+The head has lost its nozzle	La testina ha perso il suo ugello
+Or it could not take the right one.	Oppure non è riuscita a prendere quello giusto.
+Look at the head and at the docks, and put the nozzle back into its own dock.	Guarda la testina e i dock, e rimetti l'ugello nel suo dock.
+It may be hot.	Potrebbe essere caldo.
+Then carry on: the head takes it again by itself.	Poi prosegui: la testina lo riprende da sola.
+The fan for the print does not turn	La ventola della stampa non gira
+It gets power, and says that it stands still.	Riceve corrente e dice di essere ferma.
+Look whether something holds it, then carry on.	Guarda se qualcosa la blocca, poi prosegui.
+The nozzle's own fan does not turn	La ventola dell'ugello non gira
+Without it the filament melts above the nozzle and blocks it, so the nozzle is off.	Senza di essa il filamento si scioglie sopra l'ugello e lo ottura, quindi l'ugello è spento.
+Look whether something holds the fan, then carry on.	Guarda se qualcosa blocca la ventola, poi prosegui.
+The head runs into something	La testina urta qualcosa
+Again and again.	Più e più volte.
+Take away what is in its way, such as a corner that has come up, then carry on.	Togli ciò che è d'intralcio, per esempio un angolo che si è sollevato, poi prosegui.
+Ready to go on	Pronta a continuare
+It knows where it was, and the nozzle is full again.	Sa dov'era, e l'ugello è di nuovo pieno.
+{1} has to come out of it.	Deve uscirne {1}.
+If the changer was at work when the power went, bring it back first: Macros, under ⋯.	Se il cambiatore stava lavorando quando è mancata la corrente, riportalo prima indietro: Macro, sotto ⋯.
+Wipe it clean, then carry on.	Puliscilo, poi prosegui.
+Paused	In pausa
+Is the {1} empty?	È vuoto? ({1})
+It has just been switched on.	È stata appena accesa.
+Take off anything that is on it.	Togli tutto quello che c'è sopra.
+It is empty	È vuoto
+It	Esso
+One moment	Un momento
+The nozzle is still hot, so the printer takes it off the print before it sticks.	L'ugello è ancora caldo, quindi la stampante lo scosta dalla stampa prima che si attacchi.
+Take off what there is	Togli quello che c'è
+It cannot go on afterwards.	Dopo non potrà più continuare.
+The bed is kept at {1} °C.	Il piano è tenuto a {1} °C.
+If the nozzle sticks to it, warm that up first, under ⋯.	Se l'ugello vi si attacca, scaldalo prima, sotto ⋯.
+Let the bed cool	Lascia raffreddare il piano
+Back	Indietro
+Go on with {1}?	Continuare con {1}?
+It was cut short at {1}%.	Si è interrotta al {1}%.
+Have a look first: does it still stick to the bed, is nothing in the way, and is there filament?	Prima guarda: è ancora attaccata al piano, nulla intralcia, e c'è filamento?
+Then it warms up and finds its place.	Poi si scalda e si azzera.
+The nozzle is off the print already.	L'ugello è già scostato dalla stampa.
+The bed is kept at {1} °C until then.	Fino ad allora il piano è tenuto a {1} °C.
+Give it up	Abbandonalo
+and put it with <1>{1} no. {2}{3}</1> of {4}	e mettilo con <1>{1} n. {2}{3}</1> di {4}
+{1} is done	{1} è finito
+How did it come out?	Come è venuto?
+Take it off the {1}{2}.	Toglilo dalla stampante ({1}{2}).
+It came out well	È venuto bene
+Make it again	Rifallo
+On line {1}, {2}: {3}.	Alla riga {1}, {2}: {3}.
+On line {1}, {2}.	Alla riga {1}, {2}.
+On line {1}, something was wrong: {2}.	Alla riga {1} qualcosa non andava: {2}.
+On line {1}, something was wrong.	Alla riga {1} qualcosa non andava.
+It was stopped before it was done.	È stato fermato prima della fine.
+something was wrong	qualcosa non andava
+{1} is not finished	{1} non è finito
+Take off what there is.	Togli quello che c'è.
+Take it away	Toglila
+Where is it?	Dov'è?
+It has no switches there to find out by itself.	Lì non ha interruttori per scoprirlo da sola.
+Its motors are off until you say that it is there.	I suoi motori sono spenti finché non dici che è lì.
+It is there	È lì
+Set up for {1}	Prepara per {1}
+the next job	il prossimo lavoro
+First let the machine find its place.	Prima l'azzeramento.
+Home	Azzera
+I am next to it: start	Sono qui accanto: avvia
+Start	Avvia
+Not enough on the roll	Non basta quello sulla bobina
+{1} takes about {2}, and the {3} in {4} ({5}) has {6}.	{1} usa circa {2}, e di {3} in {4} ({5}) restano {6}.
+The last {1} of a roll are not relied on.	Sugli ultimi {1} di una bobina non si fa conto.
+Put on another roll, or start with this one: when it is empty the print waits for the next.	Metti un'altra bobina, o comincia con questa: quando è vuota, la stampa aspetta la prossima.
+{1} takes about {2}, and the {3} in {4}.	{1} usa circa {2}, con {3} in {4}.
+{1} takes about {2}, and the {3} ({4}) has {5}.	{1} usa circa {2}, e di {3} ({4}) restano {5}.
+{1} takes about {2}, and the {3}.	{1} usa circa {2}, con {3}.
+{1} takes about {2}, and the roll in {3} ({4}) has {5}.	{1} usa circa {2}, e sulla bobina in {3} ({4}) restano {5}.
+{1} takes about {2}, and the roll in {3}.	{1} usa circa {2}, troppo per la bobina in {3}.
+{1} takes about {2}, and the roll ({3}) has {4}.	{1} usa circa {2}, e sulla bobina ({3}) restano {4}.
+{1} takes about {2}, and the roll.	{1} usa circa {2}, troppo per la bobina.
+The next part	Il prossimo pezzo
+Put on another roll	Metti un'altra bobina
+Start with this one	Comincia con questa
+Load {1}	Carica {1}
+{1} needs it, in <1>{2}</1>.	Serve a {1}, in <1>{2}</1>.
+{1} needs it.	Serve a {1}.
+Say what is in it	Di' che cosa c'è dentro
+Next: {1}	Prossimo: {1}
+what you added	ciò che hai aggiunto
+For {1}.	Per {1}.
+It takes about {1}.	Ci vogliono circa {1}.
+Print	Stampa
+Set it up	Preparalo
+There is filament in it	C'è del filamento
+Say what it is, and it can print with it.	Di' che cos'è, e potrà usarlo per stampare.
+Say what it is	Di' che cos'è
+About {1} short: it will wait for another roll.	Mancano circa {1}: aspetterà un'altra bobina.
+More about {1}	Altro su {1}
+Pause	Pausa
+Do not wait for that	Non aspettarlo
+· layer {1}	· strato {1}
+{1}% · {2} left{3}	{1}% · ancora {2}{3}
+{1}% · nearly done{2}	{1}% · quasi finito{2}
+{1} °C, cooling	{1} °C, si raffredda
+bed <1>{1} → {2} °C</1>	piano <1>{1} → {2} °C</1>
+bed <1>{1} °C</1>	piano <1>{1} °C</1>
+looking for {1}	cerco {1}
+the lid is open	il coperchio è aperto
+it is not cooled	senza raffreddamento
+the door is open: do not reach in, the nozzle burns badly	la porta è aperta: non infilare le mani, l'ugello provoca gravi ustioni
+the door is open	la porta è aperta
+: do not reach in, the nozzle burns badly	: non infilare le mani, l'ugello provoca gravi ustioni
+the chamber is far too hot: everything that heats is off	la camera è davvero troppo calda: tutto ciò che scalda è spento
+the chamber is too hot: its fans go as fast as they can	la camera è troppo calda: le sue ventole vanno al massimo
+{1} do not turn	non girano: {1}
+{1} does not turn	non gira: {1}
+the fan for the print	la ventola della stampa
+the nozzle's own fan	la ventola dell'ugello
+Make {1} next	Fai {1} per prossimo
+How each of them stands	A che punto è ciascuno
+No. {1}{2}: all made	N. {1}{2}: tutto fatto
+No. {1}{2}: {3} of {4} made	N. {1}{2}: {3} di {4} fatti
+{1} of {2} made	{1} di {2} fatti
+Did not come out.	Non è venuto bene.
+Try again	Riprova
+{1} had begun on it, and cannot be reached.	{1} l'aveva cominciato e non è raggiungibile.
+It is not being made	Non è in produzione
+No machine here can make it	Nessuna macchina qui può produrlo
+Waits for {1}	Aspetta {1}
+Waits for {1}.	Aspetta {1}.
+Waits until {1} is on a printer.	Aspetta che {1} sia su una stampante.
+Have one ask for it	Fallo chiedere a una
+, {1} given to other printers	, {1} dati ad altre stampanti
+All made · held back	Tutto fatto · messo da parte
+All made	Tutto fatto
+{1} · held back	{1} · messo da parte
+{1} of {2} complete · {3} of {4} · held back	{1} di {2} completi · {3} di {4} · messo da parte
+{1} of {2} complete · {3} of {4}	{1} di {2} completi · {3} di {4}
+{1} of {2} · held back	{1} di {2} · messo da parte
+· held back	· messo da parte
+Added on a printer further away.	Aggiunto su una stampante più lontana.
+The others do not know of it yet.	Le altre non lo sanno ancora.
+Build it	Montalo
+Instructions	Istruzioni
+one moment…	un momento…
+Some of it did not come out.	Una parte non è venuta bene.
+It waits for an answer on a printer next to the one that it was added on.	Aspetta una risposta su una stampante vicina a quella su cui è stato aggiunto.
+Show {1} more of {2}	Mostra altri {1} di {2}
+From the top down: each goes to the next free printer that has the right material on.	Dall'alto in basso: ognuno va alla prossima stampante libera con il materiale giusto.
+Show {1} more	Mostra altri {1}
+To make	Da fare
+Made	Fatto
+The SD card is gone	La scheda SD non c'è più
+It was taken out, or it failed.	È stata tolta, o si è guastata.
+Nothing can be made without it.	Senza di essa non si può produrre nulla.
+Put it back in, then switch the device off and on: the queue will still be there.	Rimettila, poi spegni e riaccendi il dispositivo: la coda ci sarà ancora.
+{1} in the queue is on it.	{1} della coda è lì sopra.
+Put it in, then switch the device off and on.	Inseriscila, poi spegni e riaccendi il dispositivo.
+What you add until then is forgotten when you do.	Ciò che aggiungi fino ad allora verrà dimenticato.
+{1} in the queue are on it.	{1} della coda sono lì sopra.
+Yes, forget it	Sì, dimentica
+Yes, forget all {1}	Sì, dimentica tutti e {1}
+I no longer have it	Non ce l'ho più
+{1} cannot be reached	{1} non è raggiungibile
+Some of the devices that share the queue cannot be reached	Alcuni dei dispositivi che condividono la coda non sono raggiungibili
+Nothing new is started from the shared queue	Dalla coda condivisa non parte nulla di nuovo
+{1}, and could be making the same thing.	{1}, e potrebbe star facendo la stessa cosa.
+Printers only start what more than half of the devices agree on.	Le stampanti cominciano solo ciò su cui concorda più della metà dei dispositivi.
+What is being made goes on, and what you add now is made by this device alone.	Ciò che è in produzione continua, e ciò che aggiungi ora lo fa solo questo dispositivo.
+Go on without them	Continua senza di loro
+If they stay away, you can have this one go on without them in a minute or two.	Se restano assenti, tra un minuto o due puoi far continuare questo senza di loro.
+The shared queue is full	La coda condivisa è piena
+Remove what is made, and there is room again.	Togli ciò che è fatto, e ci sarà di nuovo spazio.
+Until then this device makes by itself what you add.	Fino ad allora questo dispositivo fa da solo ciò che aggiungi.
+Update this printer.	Aggiorna questa stampante.
+Update {1}.	Aggiorna {1}.
+Which printer is it for?	Per quale stampante è?
+The printer keeps its own firmware.	La stampante mantiene il suo firmware.
+This device gives it what to print.	Questo dispositivo le dà ciò che deve stampare.
+Set up a printer	Configura una stampante
+Say which printer it is, and what is sliced here will suit it.	Di' quale stampante è, e ciò che viene preparato qui andrà bene per lei.
+What does this device drive?	Che cosa comanda questo dispositivo?
+Add a machine	Aggiungi una macchina
+This device has just enough power for one machine.	Questo dispositivo ha giusto la potenza per una macchina.
+The next one needs a device of its own, and can share this queue.	La prossima ha bisogno di un suo dispositivo, e può condividere questa coda.
+This device drives {1} machines at most.	Questo dispositivo comanda al massimo {1} macchine.
+This device has just enough power for one machine	Questo dispositivo ha giusto la potenza per una macchina
+This device drives {1} machines at most	Questo dispositivo comanda al massimo {1} macchine
+Nothing to make yet.	Ancora nulla da produrre.
+Add the sliced file from the slicer for your printer, as G-code, .bgcode or .gcode.3mf.	Aggiungi il file preparato dallo slicer per la tua stampante, come G-code, .bgcode o .gcode.3mf.
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code from your slicer or CAM, one file or a whole assembly.	Aggiungi un modello (STL, OBJ, 3MF o STEP), un assieme o del G-code dallo slicer o dal CAM, un file o un assieme intero.
+There is no SD card in the device, so this list is forgotten when it is switched off.	Nel dispositivo non c'è una scheda SD, quindi questo elenco viene dimenticato quando lo spegni.
+How many	Quanti
+Let it go ahead	Lascialo procedere
+Yes, remove it everywhere	Sì, toglilo ovunque
+Remove	Togli
+Hold it back	Mettilo da parte
+Make it first	Fallo per primo
+{1} not answering	{1} non rispondono
+All printers	Tutte le stampanti
+Asking them…	Le sto interrogando…
+Free	Libera
+{1} · {2} left	{1} · ancora {2}
+· {1} left	· ancora {1}
+{1} is done: take it off	{1} è finito: toglilo
+What it made is done: take it off	Ciò che ha fatto è finito: toglilo
+What it made	Ciò che ha fatto
+Needs filament for {1}	Serve filamento per {1}
+Needs filament	Serve filamento
+It has stopped	Si è fermata
+Needs you to have a look	Serve un tuo sguardo
+Find one by its name	Cercane una per nome
+Find a printer by its name	Cerca una stampante per nome
+Which ones	Quali
+1 printer does not answer.	1 stampante non risponde.
+It may be switched off, or out of reach of the network.	Potrebbe essere spenta o fuori dalla portata della rete.
+They may be switched off, or out of reach of the network.	Potrebbero essere spente o fuori dalla portata della rete.
+{1} printers do not answer.	{1} stampanti non rispondono.
+No printer is called that.	Nessuna stampante si chiama così.
+None needs you now.	Nessuna ha bisogno di te ora.
+None now.	Nessuna ora.
+Show more of {1}	Mostra altro di {1}
+‹ All printers	‹ Tutte le stampanti
+It cannot be reached now.	Ora non è raggiungibile.
+Whoever is near it can see whether it is on.	Chi è vicino può vedere se è accesa.
+One moment…	Un momento…
+Done	Fatto
+Fewer	Meno
+More	Più
+Changed for this printer	Modificato per questa stampante
+{1}'s own for this printer	Quello di {1} per questa stampante
+Not here yet	Non ancora qui
+is on its way	è in arrivo
+is there for it	è lì apposta
+{1} × {2} mm	{1} × {2} mm
+{1} mm round, {2} mm high	{1} mm di diametro, {2} mm di altezza
+It read nonsense {1} since the last job began, for a moment each time.	Ha letto valori assurdi {1} dall'inizio dell'ultimo lavoro, ogni volta per un momento.
+The heater was off for that moment, and nothing else happened.	In quel momento il riscaldatore era spento, e non è successo altro.
+A plug or a wire that moves with the machine is often loose: if it comes off, everything stops.	Spesso è un connettore o un filo allentato che si muove con la macchina: se si stacca, tutto si ferma.
+Set	Imposta
+Fan	Ventola
+Fan, goes by itself · {1}	Ventola, automatica · {1}
+Fan, goes by itself · off	Ventola, automatica · spenta
+{1}, cooled to {2} · fan {3}%	{1}, raffreddato a {2} · ventola {3}%
+{1}, cooled to {2} · fan off	{1}, raffreddato a {2} · ventola spenta
+Output	Uscita
+On	Acceso
+Off	Spento
+Light	Luce
+Colour of {1}	Colore di {1}
+{1}, set to {2}	{1}, impostato a {2}
+The bed is at {1}	Il piano è a {1}
+At X {1}, Y {2}	A X {1}, Y {2}
+From {1} to {2}, {3} on average	Da {1} a {2}, in media {3}
+The screws of its bed	Le viti del piano
+{1}: turn the others to this one	{1}: gira le altre in base a questa
+{1}: is right	{1}: va bene
+Screw {1}{2}	Vite {1}{2}
+turn the others to this one	gira le altre in base a questa
+Leave something out	Tralascia qualcosa
+{1} of {2} is left out	{1} di {2} è tralasciato
+{1} of {2} are left out	{1} di {2} sono tralasciati
+If one of the things on the bed has come off, the others go on	Se uno dei pezzi sul piano si è staccato, gli altri continuano
+The bed from above	Il piano dall'alto
+What is left out stops where it is, and the rest goes on.	Ciò che è tralasciato si ferma dov'è, e il resto continua.
+What the printer has read already is still made, which is up to ten seconds.	Ciò che la stampante ha già letto viene ancora fatto, fino a dieci secondi.
+Left out	Tralasciato
+Leave out	Tralascia
+Being made right now	In produzione proprio ora
+Goes on	Continua
+The head had to wait {1} for the next part of the file.	La testina ha dovuto aspettare {1} la parte successiva del file.
+The motors were {1} ms from running out of steps.	Ai motori mancavano {1} ms per restare senza passi.
+It could not keep up	Non è riuscita a stare al passo
+{1} {2} This can leave marks on the print.	{1} {2} Questo può lasciare segni sulla stampa.
+Change	Cambia
+Something nobody has said · {1}{2}	Qualcosa che nessuno ha indicato · {1}{2}
+Something nobody has said{1}	Qualcosa che nessuno ha indicato{1}
+Nothing · {1}{2}	Nulla · {1}{2}
+Nothing{1}	Nulla{1}
+Loaded	Caricato
+Something nobody has said	Qualcosa che nessuno ha indicato
+Nothing	Nulla
+· about {1} left	· ancora circa {1}
+Change {1}	Cambia {1}
+Starting the next print	Avvio della prossima stampa
+Rest	Riposo
+{1} · {2} · {3} mm nozzle · on the USB cable	{1} · {2} · ugello {3} mm · via cavo USB
+Rolls of filament	Bobine di filamento
+What is left on each	Quanto resta su ciascuna
+Gets nothing new to make	Non riceve nulla di nuovo da produrre
+{1} · {2} · {3} mm nozzle · over the network	{1} · {2} · ugello {3} mm · via rete
+on the USB cable	via cavo USB
+over the network	via rete
+By itself	Da sola
+When I press Print	Quando premo Stampa
+Nozzle	Ugello
+Bed	Piano
+Speed	Velocità
+Give up {1}	Abbandona {1}
+Settings	Impostazioni
+Its name, nozzle, and where it is	Il suo nome, l'ugello e dove si trova
+Yes, take {1} away	Sì, togli {1}
+Stop the print now	Ferma subito la stampa
+Stop everything now	Ferma subito tutto
+{1} °C, set to {2}	{1} °C, impostato a {2}
+{1} · {2} · {3} mm nozzle	{1} · {2} · ugello {3} mm
+3D printer	Stampante 3D
+It needs you for filament when a roll is empty, and if something goes wrong.	Ha bisogno di te per il filamento quando una bobina è vuota, e se qualcosa va storto.
+Every print waits for you.	Ogni stampa ti aspetta.
+The next one starts as soon as you say that the bed is empty.	La prossima comincia appena dici che il piano è vuoto.
+Change rolls in a print	Cambio di bobina durante la stampa
+Starts with what is on, and waits for the next roll when it is empty	Comincia con quello che c'è, e aspetta la prossima bobina quando è vuota
+Bed while a print waits	Piano mentre una stampa aspetta
+Other, °C	Altra, °C
+Bed while a print waits, °C	Piano mentre una stampa aspetta, °C
+As warm as for the print, so that it does not come loose, for up to 24 hours.	Caldo come durante la stampa, perché non si stacchi, fino a 24 ore.
+After a power cut it gets warm again by itself, until you say whether the print goes on.	Dopo un'interruzione di corrente si riscalda da solo, finché non dici se la stampa continua.
+Keep it at that	Tienilo così
+Rests at {1} °C after 10 minutes, for up to 24 hours.	Va a {1} °C dopo 10 minuti, fino a 24 ore.
+Goes off after 10 minutes, and stays off after a power cut until you say that the print goes on.	Si spegne dopo 10 minuti, e resta spento dopo un'interruzione di corrente finché non dici che la stampa continua.
+A print can come loose from a cold bed.	Una stampa può staccarsi da un piano freddo.
+Stays warm	Resta caldo
+Goes off	Si spegne
+As warm as for the print, so that it does not come loose,	Caldo come durante la stampa, perché non si stacchi,
+Rests at {1} °C after 10 minutes,	Va a {1} °C dopo 10 minuti,
+°C below	°C in meno
+Nozzle after a power cut, °C below the print's	Ugello dopo un'interruzione di corrente, °C in meno rispetto alla stampa
+Nozzle after a power cut	Ugello dopo un'interruzione di corrente
+If the power comes back in the middle of a print and the nozzle is at most {1} °C below the print's temperature, the printer takes it off the print and parks it, before it sticks.	Se la corrente torna nel mezzo di una stampa e l'ugello ha perso al massimo {1} °C, la stampante lo scosta dalla stampa e lo parcheggia prima che si attacchi.
+Nobody is asked first, so keep your hands away.	Non viene chiesto prima a nessuno: tieni lontane le mani.
+Park it	Parcheggialo
+It stays where it is until you say that the print goes on, and may stick to it.	Resta dov'è finché non dici che la stampa continua, e può attaccarsi.
+Leave it where it is	Lascialo dov'è
+Power	Potenza
+Of what the file says, from now on	Di quello che dice il file, da ora in poi
+Move	Muovi
+by {1} mm	di {1} mm
+It does not know where it is yet	Non sa ancora dov'è
+Let go	Rilascia
+Uneven by {1} mm.	Irregolare di {1} mm.
+The first layers follow it	I primi strati lo seguono
+Measure	Misura
+It is measured before the next print	Viene misurato prima della prossima stampa
+Go	Vai
+Buttons on its screen	Pulsanti sul suo schermo
+Whoever stands there can start, pause and stop it	Chi è davanti può avviarla, metterla in pausa e fermarla
+Whoever stands there can pause a print and change the filament	Chi è davanti può mettere in pausa e cambiare il filamento
+Only Stop works there	Lì funziona solo Stop
+The one plugged into it	Quella collegata
+None yet	Ancora nessuno
+Slicer	Slicer
+Printers and filaments	Stampanti e filamenti
+Macros	Macro
+Run one of its macros, or a line of G-code	Esegui una delle sue macro, o una riga di G-code
+Run a line of G-code	Esegui una riga di G-code
+Slicing profile	Profilo di slicing
+Name, size, nozzle, motors and heaters	Nome, dimensioni, ugello, motori e riscaldatori
+Name, size and motors	Nome, dimensioni e motori
+Check its motors and switches	Controlla i suoi motori e interruttori
+Needs an SD card in the printer	Serve una scheda SD nella stampante
+Check	Controlla
+A print	Una stampa
+{1} · {2} · on that printer	{1} · {2} · su quella stampante
+{1} · {2} · kept by other printers	{1} · {2} · conservato da altre stampanti
+The printer keeps its last 40.	La stampante conserva gli ultimi 40.
+Printers that share a queue keep copies of each other's.	Le stampanti che condividono una coda conservano copie l'una dell'altra.
+None yet.	Ancora nessuno.
+The next print will be the first.	La prossima stampa sarà la prima.
+Getting it · {1}%	Recupero · {1}%
+Getting it…	Recupero…
+Getting it	Recupero
+{1} · {2} · {3} MB	{1} · {2} · {3} MB
+Yes, delete it everywhere	Sì, eliminalo ovunque
+Delete	Elimina
+Yes, delete all of {1}'s	Sì, elimina tutti quelli di {1}
+Delete all of {1}'s	Elimina tutti quelli di {1}
+No printer that has it can be reached now	Nessuna stampante che ce l'ha è raggiungibile ora
+Getting it from another printer	Recupero da un'altra stampante
+It is gone	Non c'è più
+The printer cannot read it	La stampante non riesce a leggerlo
+What is on each is counted as it is used.	Quello che c'è su ciascuna viene contato man mano che si usa.
+Write its letters on a roll when you take it off, and it is known again.	Quando togli una bobina scrivici le sue lettere, e verrà riconosciuta.
+A roll is known from when it is put on.	Una bobina è conosciuta da quando viene messa la prima volta.
+Roll {1}	Bobina {1}
+Another {1}	Un'altra: {1}
+{1} when full	{1} piena
+Nobody has said how much is left	Nessuno ha detto quanto ne resta
+on a printer now	ora su una stampante
+What is left on it, in grams, if you know better	Quanto ne resta, in grammi, se lo sai meglio
+Save	Salva
+Forget it	Dimenticala
+No roll is known by {1}, or it is on a printer.	Nessuna bobina è conosciuta come {1}, oppure è su una stampante.
+There is a tag in front of the printer's reader that says nothing about filament.	Davanti al lettore della stampante c'è un tag che non dice nulla di un filamento.
+{1} · {2}<1/>That is what the tag of the spool in front of the printer says.	{1} · {2}<1/>Lo dice il tag della bobina davanti alla stampante.
+What is used is counted on it, too.	Il consumo viene contato anche su di esso.
+{1}<1/>That is what the tag of the spool in front of the printer says.	{1}<1/>Lo dice il tag della bobina davanti alla stampante.
+It is this one	È questa
+There is another {1} here.	Qui c'è un'altra bobina {1}.
+Write {1} on this one instead	Scrivi invece {1} su questa
+Scan again	Scansiona di nuovo
+Scan the barcode on the spool	Scansiona il codice a barre sulla bobina
+It is 2.85 mm thick.	È spesso 2,85 mm.
+Most printers, and the slicer here, take 1.75 mm.	La maggior parte delle stampanti, e lo slicer qui, usano 1,75 mm.
+A new one	Una nuova
+No list has {1}.	Nessun elenco contiene {1}.
+Say below what it is, and it will be known here from now on.	Di' qui sotto che cos'è, e da ora in poi sarà conosciuto qui.
+No roll is known by {1}.	Nessuna bobina è conosciuta come {1}.
+It may be known to a printer that cannot be reached now.	Potrebbe conoscerla una stampante che ora non è raggiungibile.
+How much is on it?	Quanto ce n'è?
+It is counted from then on.	Da lì in poi viene contato.
+All {1}	Tutti i {1}
+All	Tutti
+Not all of it	Non tutto
+Another amount	Un'altra quantità
+What is on it, in grams	Quanto ce n'è, in grammi
+Or what a scale says for the whole roll, in grams.	Oppure quanto segna una bilancia per la bobina intera, in grammi.
+{1} is loaded	{1} è caricato
+It is out	È fuori
+It is in there already	È già dentro
+What is in {1}?	Che cosa c'è in {1}?
+What is in it?	Che cosa c'è dentro?
+What goes into {1}?	Che cosa va in {1}?
+What are you loading?	Che cosa carichi?
+Cancel	Annulla
+A roll that was on before: the letters on it	Una bobina già usata: le lettere scritte sopra
+Or a new one	Oppure una nuova
+It is another	È un altro
+Colour	Colore
+How it looks	Aspetto
+Plain	Semplice
+{1} is in it	{1} è dentro
+Nothing is in it	Dentro non c'è nulla
+Only take out the {1}	Togli soltanto {1}
+{1} of {2} °C	{1} di {2} °C
+Write this on it.	Scrivici questo.
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>	Inseriscilo quando rimetti la bobina, e si saprà ancora quanto ne resta.<1>{1}</1>
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>{2}, {3}.	Inseriscilo quando rimetti la bobina, e si saprà ancora quanto ne resta.<1>{1}</1>{2}, {3}.
+There is some left	Ne resta un po'
+Warming the nozzle	Scalda l'ugello
+So that it lets go of what is in it.	Perché lasci andare quello che contiene.
+Pushing the old filament out	Spinge fuori il vecchio filamento
+Keep a hand on the spool so that it does not tangle.	Tieni una mano sulla bobina perché non si aggrovigli.
+Take the old spool away	Togli la vecchia bobina
+Pull out the piece that is left in the machine.	Estrai il pezzo rimasto nella macchina.
+Is anything left on the spool?	Resta qualcosa sulla bobina?
+Pull the filament the rest of the way out, and fix its end so that it does not tangle.	Estrai del tutto il filamento e fissa la sua estremità perché non si aggrovigli.
+Getting ready for {1}	Si prepara per {1}
+Push the {1} in	Inserisci {1}
+Cut the end at a slant, and push until the machine grips it or it stops.	Taglia l'estremità in diagonale e spingi finché la macchina la afferra o si ferma.
+Its switch does not feel it yet.	Il suo interruttore non lo sente ancora.
+It is in	È dentro
+Loading the {1}	Carica {1}
+It comes out of the nozzle in a moment.	Tra un momento esce dall'ugello.
+Mind your fingers: it is hot.	Attenzione alle dita: è caldo.
+Is it coming out clean?	Esce pulito?
+It should be {1} all through, with nothing of the last one.	Deve essere tutto {1}, senza nulla di quello precedente.
+Then pull off what hangs from the nozzle: it goes straight back to the print.	Poi togli ciò che pende dall'ugello: torna subito alla stampa.
+It is clean	È pulito
+Leave it	Lascialo
+Push more through	Spingine ancora
+Somebody added this on a printer further away, and that one keeps count of it.	Qualcuno l'ha aggiunto su una stampante più lontana, ed è quella a tenere il conto.
+If you remove it here, others make it.	Se lo togli qui, lo fanno altre.
+Its colours	I suoi colori
+Any colour	Qualsiasi colore
+{1} given to other printers	{1} dati ad altre stampanti
+Take them back only if those printers are gone for good.	Riprendili solo se quelle stampanti non torneranno più.
+What they have begun would be made twice.	Ciò che hanno cominciato verrebbe fatto due volte.
+Take back	Riprendi
+If those printers are gone for good, an admin can take them back.	Se quelle stampanti non torneranno più, un amministratore può riprenderli.
+{1} of {2} given to other printers	{1} di {2} dati ad altre stampanti
+Let somebody watch	Lascia guardare qualcuno
+All of it is made.	È tutto fatto.
+{1} of {2} made.	{1} di {2} fatti.
+{1} made, {2} being made on {3}	{1} fatti, {2} in produzione su {3}
+{1} made, {2} being made	{1} fatti, {2} in produzione
+{1} made, being made on {2}	{1} fatti, in produzione su {2}
+{1} made, being made	{1} fatti, in produzione
+{1} made, still to come	{1} fatti, il resto deve ancora venire
+{1} being made on {2}	{1} in produzione su {2}
+{1} being made	{1} in produzione
+being made on {1}	in produzione su {1}
+still to come	ancora da fare
+Yes, make another	Sì, fanne un altro
+It is no good	Non va bene
+Print it in	Stampalo in
+{1}: colours	{1}: colori
+Any	Qualsiasi
+{1}: colour	{1}: colore
+{1} from {2}, {3}	{1} di {2}, {3}
+Filament from {1}, {2}	Filamento di {1}, {2}
+Filament	Filamento
+{1} mm layers	strati da {1} mm
+It is not here any more	Non è più qui
+The printer's SD card cannot be read	La scheda SD della stampante non è leggibile
+Others	Altre
+Use it	Usalo
+The file is damaged	Il file è danneggiato
+There is no room for it on this printer	Su questa stampante non c'è spazio
+The slicer is at work on an assembly	Lo slicer sta lavorando a un assieme
+The slicer is at work on something else	Lo slicer sta lavorando ad altro
+It was left	È stato abbandonato
+There is no such machine	Questa macchina non esiste
+That is not a file	Questo non è un file
+There is no room for this on the device: it is {1} MB.	Sul dispositivo non c'è spazio per questo: sono {1} MB.
+Thicker layers make it smaller.	Strati più spessi lo rendono più piccolo.
+There is no such file	Questo file non esiste
+The app does not know what that is	L'app non sa che cosa sia
+How is it made?	Come si produce?
+Print it	Stampalo
+More files	Altri file
+Make {1} · {2}	Fai {1} · {2}
+Make {1}	Fai {1}
+Sending…	Invio…
+Add to the queue	Aggiungi alla coda
+Parts of one thing	Pezzi di un'unica cosa
+Each one is finished before the next is begun	Ognuno è finito prima che cominci il successivo
+Yes	Sì
+No	No
+What is it?	Che cos'è?
+Undo	Annulla
+{1} is next	{1} è il prossimo
+{1} is removed	{1} è tolto
+It is counted from there	Si conta da lì
+Another is made	Ne viene fatto un altro
+The machine says: {1}	La macchina dice: {1}
+Nobody has tried this on a real printer	Nessuno l'ha provato su una stampante vera
+All of it was tried in a simulation only.	È stato tutto provato solo in una simulazione.
+This device takes the place of Prusa's firmware on the main board.	Questo dispositivo prende il posto del firmware di Prusa sulla scheda madre.
+For that a seal on the board is broken, for good.	Per farlo si rompe un sigillo sulla scheda, definitivamente.
+Prusa's firmware can be put back from a USB stick.	Il firmware di Prusa si può rimettere da una chiavetta USB.
+If you want to keep it, take a device that adds the printer as it is.	Se vuoi tenerlo, usa un dispositivo che aggiunge la stampante così com'è.
+What do you call it?	Come la chiami?
+Add it	Aggiungila
+A Prusa CORE One, driven by this device	Una Prusa CORE One, comandata da questo dispositivo
+Is it a One+ Gen 2?	È una One+ Gen 2?
+What changes its filament?	Che cosa cambia il suo filamento?
+The main board gets its new firmware from a USB stick.	La scheda madre riceve il nuovo firmware da una chiavetta USB.
+PrintSpool's docs/prusa.md says how to make that file, and how to put it on.	Il file docs/prusa.md di PrintSpool spiega come creare quel file e come installarlo.
+Put Prusa's own firmware file, of the version that the printer had last, on this device's card as PRUSA/FIRMWARE.BBF.	Metti il file del firmware di Prusa, della versione che la stampante aveva per ultima, sulla scheda di questo dispositivo come PRUSA/FIRMWARE.BBF.
+Some of its boards only listen to somebody who has it.	Alcune delle sue schede ascoltano solo chi ce l'ha.
+Connect this device to the printer's USB socket.	Collega questo dispositivo alla presa USB della stampante.
+Its bed is on mains power.	Il suo piano funziona a tensione di rete.
+Before anything else, heat it to 40 °C, pull the USB cable next to the plug, and see that the bed goes off within some seconds.	Prima di tutto scaldalo a 40 °C, stacca il cavo USB accanto alla spina, e verifica che il piano si spenga entro pochi secondi.
+If it does not, switch the printer off and do not use it like this.	Se non lo fa, spegni la stampante e non usarla così.
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>, <3>Indx dock find</3>, <4>Indx bin find</4> and <5>Measure nozzles</5>.	Sotto Macro: <1>Self test</1>, poi <2>Corexy home calibrate</2>, <3>Indx dock find</3>, <4>Indx bin find</4> e <5>Measure nozzles</5>.
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>.	Sotto Macro: <1>Self test</1>, poi <2>Corexy home calibrate</2>.
+, <1>Indx dock find</1>, <2>Indx bin find</2> and <3>Measure nozzles</3>	, <1>Indx dock find</1>, <2>Indx bin find</2> e <3>Measure nozzles</3>
+Stay beside its first prints.	Resta accanto durante le sue prime stampe.
+What comes next	Che cosa viene ora
+What was measured on it is in here, too.	Qui c'è anche ciò che è stato misurato su di essa.
+If something was added to the printer, or taken off, remove it here and add it again.	Se alla stampante è stato aggiunto o tolto qualcosa, toglila qui e aggiungila di nuovo.
+Saved	Salvato
+upper	superiore
+lower	inferiore
+loose	lente
+tight	tese
+loosen	allentarle
+tighten	tenderle
+Put it back	Rimettilo
+The nozzle	L'ugello
+The bed	Il piano
+Which printer is this?	Che stampante è questa?
+Set this printer up with your phone	Configura questa stampante con il telefono
+Say so in the app on your phone.	Dillo nell'app sul telefono.
+It then goes through everything with you.	Poi ti guida attraverso tutto.
+Scan the code that came with it, and say in the app which printer it is.	Scansiona il codice fornito con essa, e di' nell'app quale stampante è.
+Give up {1}?	Abbandonare {1}?
+this job	questo lavoro
+You can still have it go on after that.	Dopo potrà ancora continuare.
+A nozzle that sticks to it has to be warmed up first, in the app.	Un ugello attaccato va prima riscaldato, nell'app.
+Stop	Stop
+Next machine	Macchina successiva
+{1} bed {2} °C	{1} piano {2} °C
+The lid is open	Il coperchio è aperto
+It is not cooled	Senza raffreddamento
+Its buttons are locked.	I suoi pulsanti sono bloccati.
+Use the app.	Usa l'app.
+No filament in it	Non c'è filamento
+Put it back in, then switch the printer off and on: the queue will still be there.	Rimettila, poi spegni e riaccendi la stampante: la coda ci sarà ancora.
+Its motors and switches have to be tried first.	Prima vanno provati i suoi motori e interruttori.
+Go on in the app.	Continua nell'app.
+Write {1} on the roll.	Scrivi {1} sulla bobina.
+The nozzle is still hot, so it goes off the print before it sticks.	L'ugello è ancora caldo, quindi si scosta dalla stampa prima di attaccarsi.
+Look first: does it still stick to the bed, is nothing in the way, is there filament?	Guarda prima: attaccata, nulla intralcia, c'è filamento?
+It comes from another printer.	Arriva da un'altra stampante.
+, and this roll has {1}	, e su questa bobina restano {1}
+{1} takes about {2}{3}.	{1} usa circa {2}{3}.
+The last {1} are not relied on.	Sugli ultimi {1} non si fa conto.
+Start with this	Usa questa
+It goes into {1}.	Va in {1}.
+what was added	ciò che è stato aggiunto
+It gets nothing new to make.	Non riceve nulla di nuovo da produrre.
+Nothing to make.	Nulla da produrre.
+Add something in the app.	Aggiungi qualcosa nell'app.
+One thing in the queue waits for something.	Una cosa nella coda aspetta qualcosa.
+{1} things in the queue wait for something.	{1} cose nella coda aspettano qualcosa.
+Put filament in	Metti il filamento
+This job	Questo lavoro
+{1} left	ancora {1}
+nearly done	quasi finito
+Going back to it	Ci torna
+Going back	Ci torna
+Cooling the nozzle	Raffredda l'ugello
+Printing layer {1}	Stampa lo strato {1}
+About {1} short: it will wait for more	Mancano circa {1}: ne aspetterà altro
+Does the print still stick to it?	La stampa è ancora attaccata?
+New filament	Nuovo filamento
+Down 1 mm	Giù 1 mm
+Down 0.05 mm	Giù 0,05 mm
+Up 0.05 mm	Su 0,05 mm
+Lay paper on the print.	Metti della carta sulla stampa.
+Go down until the nozzle just drags on it.	Scendi finché l'ugello vi striscia appena.
+The print waits for it.	La stampa lo aspetta.
+It is free again	È di nuovo libero
+Do not watch it	Non controllarlo
+The print waits.	La stampa aspetta.
+It has not	Non è finito
+hardly anything left	quasi più nulla
+By the count there is {1}.	Secondo il conteggio: {1}.
+There is more	Ce n'è ancora
+The print waits for you	La stampa ti aspetta
+It goes on by itself if the power stays.	Prosegue da sola se la corrente resta.
+Put one on, all of the way to the back.	Mettine una, fino in fondo.
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud.	Può raddrizzarsi da solo: scende fino in fondo finché i motori slittano, il che è rumoroso.
+The bed goes far up again.	Il piano risale di molto.
+What is made already may run into the lid.	Ciò che è già fatto potrebbe urtare il coperchio.
+If there is room, carry on.	Se c'è spazio, prosegui.
+It could not get rid of what hangs on it.	Non è riuscito a liberarsi di ciò che vi è appeso.
+Wipe it with a brass brush.	Puliscilo con una spazzola di ottone.
+Put it back into its dock.	Rimettilo nel suo dock.
+The head takes it again by itself.	La testina lo riprende da sola.
+There is no right nozzle in the head	Nella testina non c'è l'ugello giusto
+Look whether something holds it.	Guarda se qualcosa la blocca.
+The nozzle is off, so that nothing melts above it.	L'ugello è spento, perché nulla si sciolga sopra di esso.
+Look whether something holds the fan.	Guarda se qualcosa blocca la ventola.
+Take away what is in its way, then carry on.	Togli ciò che è d'intralcio, poi prosegui.
+It knows where it was.	Sa dov'era.
+Wipe the nozzle clean, then carry on.	Pulisci l'ugello, poi prosegui.
+{1}, {2}% done.	{1}, fatto al {2}%.
+, for no. {1} of {2}	, per il n. {1} di {2}
+It is good	Va bene
+Write {1} on it: it is known by that.	Scrivici {1}: è così che viene riconosciuta.
+Pull the filament the rest of the way out, and fix its end.	Estrai del tutto il filamento e fissa la sua estremità.
+It should be {1} all through.	Deve essere tutto {1}.
+Push more	Spingi ancora
+Which one?	Quale?
+empty	vuoto
+What goes in?	Che cosa ci va?
+{1}, for {2}	{1}, per {2}
+the next part	il prossimo pezzo
+More {1}	Altro {1}
+A roll that was on before	Una bobina già usata
+Another: say what it is	Altro: di' che cos'è
+Which roll?	Quale bobina?
+Which colour?	Quale colore?
+push the head to the {1} {2} corner	spingi la testina nell'angolo: {1}, {2}
+push the head all the way to the {1}	spingi la testina fino in fondo: {1}
+turn Z down to 0	porta Z giù fino a 0
+turn Z all the way up	porta Z tutta su
+By hand, {1}{2}{3}.	A mano, {1}{2}{3}.
+printer's own	scheda interna
+extra	aggiuntiva
+An axis	Un asse
+If it is where it belongs, find its phase out anew.	Se è al suo posto, ricava di nuovo la sua fase.
+Check the cables to the printer's own boards.	Controlla i cavi delle schede interne della stampante.
+A board does not answer	Una scheda non risponde
+A sensor is not reading	Un sensore non dà letture
+Switch the machine off at the wall and check the sensors' wires.	Stacca la macchina dalla presa e controlla i fili dei sensori.
+A board was told too late	A una scheda i comandi sono arrivati troppo tardi
+A board stopped	Una scheda si è fermata
+A motor's driver does not answer	Un driver dei motori non risponde
+Check the drivers on the printer's own boards.	Controlla i driver sulle schede interne della stampante.
+The bed's own board waits	La scheda del piano aspetta
+Put the file of the Prusa firmware that this printer had last on the card, as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	Metti sulla scheda SD il file del firmware Prusa che questa stampante aveva per ultimo, come PRUSA/FIRMWARE.BBF, poi spegni e riaccendi la stampante.
+Switch the printer off at the wall and check the cable to that board.	Stacca la stampante dalla presa e controlla il cavo di quella scheda.
+Switch the printer off at the wall and check the cable to the head.	Stacca la stampante dalla presa e controlla il cavo della testina.
+Look whether the nozzle sits right and its sensor is clean.	Guarda se l'ugello è ben messo e se il suo sensore è pulito.
+The app says what it is.	L'app dice che cos'è.
+The bed's own board says that something is wrong	La scheda del piano dice che qualcosa non va
+The nozzle's load cell is not right	La cella di carico dell'ugello non va bene
+The door was opened	La porta è stata aperta
+Everything is off, as something moved.	Tutto è spento, perché qualcosa si muoveva.
+it pushes more filament at once than the settings allow	spinge più filamento alla volta di quanto permettano le impostazioni
+a macro went wrong	una macro non è andata a buon fine
+the accelerometer says nothing	l'accelerometro non dice nulla
+the printer gave it up	la stampante ci ha rinunciato
+the nozzle came off	l'ugello si è staccato
+It has to find its place first	Prima deve azzerarsi
+The queue is full: remove something in the app first	La coda è piena: prima togli qualcosa nell'app
+It has to be measured in the app first	Prima va misurato nell'app
+That cannot be done now	Ora non si può fare
+Set me up	Configurami
+Scan this with your phone's camera.	Scansiona questo con la fotocamera del telefono.
+I hear your phone	Sento il tuo telefono
+Keep it close until the music ends.	Tienilo vicino finché finisce la musica.
+Joining the Wi-Fi	Connessione al Wi-Fi
+This takes a moment.	Ci vuole un momento.
+Wrong Wi-Fi password	Password del Wi-Fi sbagliata
+Try again on your phone.	Riprova sul telefono.
+No such Wi-Fi here	Qui non c'è questo Wi-Fi
+Check its name on your phone.	Controlla il suo nome sul telefono.
+I could not hear that	Non sono riuscita a sentirlo
+Turn your phone up and try again.	Alza il volume del telefono e riprova.
+That was for another device	Era per un altro dispositivo
+Scan the code on this screen.	Scansiona il codice su questo schermo.
+The chamber's filter has 100 hours left	Al filtro della camera restano 100 ore
+The chamber's filter has had its 600 hours: put in a new one, then FILTER_CHANGED	Il filtro della camera ha fatto le sue 600 ore: mettine uno nuovo, poi FILTER_CHANGED
+The chamber's filter is new	Il filtro della camera è nuovo
+Which hotend is it?	Quale hotend è?
+Is this the hotend for 400 °C?	È questo l'hotend per 400 °C?
+Its sensor is another one than that of the usual hotend, so the settings go by the one for 400 °C now.	Il suo sensore non è quello dell'hotend solito, quindi ora valgono le impostazioni di quello per 400 °C.
+The usual one, and it was hot	Quello solito, ed era caldo
+Then the sensor of the nozzle is broken, or it is another hotend.	Allora il sensore dell'ugello è rotto, oppure è un altro hotend.
+Nothing heats like this	Nulla scalda così
+Dock {1}	Dock {1}
+Tighten its silver screws.	Stringi le sue viti argentate.
+Then push the head into it by hand until it stops.	Poi spingici dentro la testina a mano finché si ferma.
+It is in it	È dentro
+Nothing is changed	Non è cambiato nulla
+Pull the head out of the docks, to the middle of the bed, before it homes.	Estrai la testina dai dock, fino al centro del piano, prima che si azzeri.
+That was not in the dock.	Quello non era nel dock.
+Push the head into it until it stops.	Spingici dentro la testina finché si ferma.
+Dock {1} is found	Il dock {1} è trovato
+It is at {1}, {2}.	È a {1}, {2}.
+On to dock {1}	Al dock {1}
+Once all are found, loosen each of their bolts by exactly one turn.	Quando sono tutti trovati, allenta ciascuno dei loro bulloni di un giro esatto.
+The cleaner is {1}, {2} mm from where it usually is	Il pulitore è a {1}, {2} mm da dove sta di solito
+Is the gantry square?	Il portale è in squadra?
+Take the nozzles out of the first dock and out of the last.	Togli gli ugelli dal primo dock e dall'ultimo.
+The head puts away its own first.	La testina mette via prima il suo.
+They are empty	Sono vuoti
+It did not get into both docks	Non è entrata in entrambi i dock
+Look at the first dock and at the last.	Guarda il primo dock e l'ultimo.
+Both have to be empty.	Entrambi devono essere vuoti.
+Again	Di nuovo
+The gantry is not square	Il portale non è in squadra
+The last dock is {1} mm from where the first is, and it should be less than 0.5 mm.	L'ultimo dock è spostato di {1} mm rispetto al primo, e dovrebbero essere meno di 0,5 mm.
+X and Y are off: loosen the belts, push the gantry against its ends on both sides, and tighten them again.	X e Y sono spenti: allenta le cinghie, spingi il portale contro i fermi su entrambi i lati, e tendile di nuovo.
+Look again	Guarda di nuovo
+The gantry is square	Il portale è in squadra
+The docks are {1} mm apart.	I dock sono spostati di {1} mm.
+Put the nozzles back into their docks.	Rimetti gli ugelli nei loro dock.
+It could not be found out where nozzle {1} is.	Non è stato possibile scoprire dov'è l'ugello {1}.
+Clean it, and look at the sensor beside the bed.	Puliscilo, e guarda il sensore accanto al piano.
+It is tried again when the print goes on	Si riprova quando la stampa continua
+The nozzles are too far apart: {1} mm, and {2} mm in height.	Gli ugelli sono troppo distanti: {1} mm, e {2} mm in altezza.
+Look whether they are clean, and sit right in the head and the docks.	Guarda se sono puliti e ben messi nella testina e nei dock.
+All are measured again when the print goes on	Vengono misurati tutti di nuovo quando la stampa continua
+There is no nozzle in the head any more.	Nella testina non c'è più nessun ugello.
+It was that of tool {1}	Era quello dell'utensile {1}
+Tool {1} did not stay in its dock	L'utensile {1} non è rimasto nel suo dock
+Tool {1} was not taken	L'utensile {1} non è stato preso
+Look at that dock and at the head.	Guarda quel dock e la testina.
+The bin is full.	Il contenitore è pieno.
+The bin is nearly full	Il contenitore è quasi pieno
+It has firmware {1}, and needs 3.0.4 or a newer one of version 3.	Ha il firmware {1}, e serve la 3.0.4 o una versione 3 più recente.
+It does not answer.	Non risponde.
+Look at its cable and its power.	Guarda il suo cavo e la sua alimentazione.
+Something is wrong with it, by its number {1}	Segnala un problema, numero {1}
+The MMU needs somebody	L'MMU ha bisogno di qualcuno
+Are the screws of the bed out?	Le viti del piano sono state tolte?
+The heated bed is held by screws while it is carried about.	Il piano riscaldato è fissato con viti durante il trasporto.
+They are marked with a sticker.	Sono segnate con un adesivo.
+Take all of them out before you use the printer, or it breaks something.	Toglile tutte prima di usare la stampante, altrimenti si rompe qualcosa.
+They are out	Sono state tolte
+Now the fans	Ora le ventole
+How far the head gets.	Fin dove arriva la testina.
+Keep the door shut	Tieni chiusa la porta
+Now the heaters.	Ora i riscaldatori.
+That takes some minutes	Ci vogliono alcuni minuti
+Something is not as it should be	Qualcosa non è come dovrebbe
+Look at how it is plugged in.	Guarda come è collegato.
+All is as it should be	Tutto è come dovrebbe
+Nothing is left to do.	Non resta nulla da fare.
+A cold pull	Pulizia a freddo
+Load PLA, and see that some of it comes out of the nozzle, if it does at all.	Carica del PLA e guarda se ne esce un po' dall'ugello, se esce.
+It is left to cool down in the nozzle, warmed a little, and then pulled out with what clogs it.	Lo si lascia raffreddare nell'ugello, lo si scalda un po' e poi lo si estrae con ciò che lo ottura.
+That takes some 10 minutes.	Ci vogliono circa 10 minuti.
+PLA is in it	Il PLA è dentro
+It cools down now	Ora si raffredda
+Pull it out	Estrailo
+Take the filament out by hand, also what is still in the extruder.	Togli il filamento a mano, anche quello rimasto nell'estrusore.
+Its end should have the shape of the inside of the nozzle, with what clogged it.	La sua estremità dovrebbe avere la forma dell'interno dell'ugello, con ciò che lo otturava.
+If it does not, do it again.	Se non ce l'ha, rifallo.
+Once more	Ancora una volta
+The gears of the extruder	Gli ingranaggi dell'estrusore
+There may be no filament in it.	Non deve esserci filamento dentro.
+Open its cover, and loosen the three screws of the gearbox by one and a half turns.	Apri il suo coperchio e allenta le tre viti del riduttore di un giro e mezzo.
+Then it turns by itself for 20 seconds.	Poi gira da solo per 20 secondi.
+They are loose	Sono allentate
+Tighten the screws	Stringi le viti
+Tighten all three a little, one after the other in the shape of a star, while it turns.	Stringile un poco tutte e tre, una dopo l'altra a stella, mentre gira.
+Then tighten them firmly.	Poi stringile bene.
+Turn on	Fai girare ancora
+They are tight	Sono strette
+The belts	Le cinghie
+Take out what is on the bed, leave the door open, and make it dark.	Togli ciò che è sul piano, lascia aperta la porta e fai buio.
+Look at the long free part of the upper belt, at the {1}.	Guarda il tratto lungo e libero della cinghia superiore: {1}.
+Go there	Vai lì
+The {1} belt at {2} Hz	La cinghia {1} a {2} Hz
+Try others until it swings the widest.	Prova finché oscilla al massimo.
+It swings the widest now	Ora oscilla al massimo
+The upper belt swings at {1} Hz and the lower one at {2} Hz: that is too far apart.	La cinghia superiore oscilla a {1} Hz e quella inferiore a {2} Hz: sono troppo distanti.
+Loosen both, push the gantry against its ends until it is square, and begin again.	Allentale entrambe, spingi il portale contro i fermi finché è in squadra, e ricomincia.
+Begin again	Ricomincia
+The belts are too {1}	Le cinghie sono troppo {1}
+{1} and {2} N, and it should be {3} N.	{1} e {2} N, e dovrebbero essere {3} N.
+Turn both of their screws by {1} eighths of a turn, to {2} them.	Gira entrambe le viti di {1} ottavi di giro, per {2}.
+Leave it so	Lascia così
+The belts are right	Le cinghie vanno bene
+Language	Lingua
+Of this app, and of the screen on the printer	Di questa app e dello schermo della stampante
+This translation was made by a machine, and nobody has checked it.	Questa traduzione è stata fatta da una macchina, e nessuno l'ha controllata.
+Where it matters, as with heat, mains power and what moves, go by the English.	Dove conta, come con il calore, la tensione di rete e ciò che si muove, vale l'inglese.
+What is not translated yet is in English.	Ciò che non è ancora tradotto è in inglese.
+Show it in English	Mostra in inglese
+I understand	Ho capito
+This app can be in {1}, too.	Questa app c'è anche in {1}.
+No, thanks	No, grazie
+Only a part of it has been checked by people.	Solo una parte è stata controllata da persone.
+Back to English	Torna all'inglese
+nothing loaded	nulla di caricato
+all made	tutto fatto
+held back	messo da parte
+the head	la testina
+the tool	l'utensile
+the mainboard	la scheda madre
+the table	la tavola
+the bed	il piano
+being made	in produzione
+need you	hanno bisogno di te
+needs you	ha bisogno di te
+at work	al lavoro
+free	libere
+resting	a riposo
+not answering	non rispondono
+this printer	questa stampante
+1 part	1 pezzo
+{1} parts	{1} pezzi
+1 thing	1 cosa
+{1} things	{1} cose
+1 print	1 stampa
+{1} prints	{1} stampe
+1 time	1 volta
+{1} times	{1} volte
+{1} of {2}	{1} di {2}
+Share the queue with another printer	Condividi la coda con un'altra stampante
+Who shares the queue	Chi condivide la coda
+{1} has to come out of the nozzle.	Dall'ugello deve uscire {1}.
+, and	, e
+Empty it, then INDX_BIN_EMPTY, and have the print go on	Svuotalo, poi INDX_BIN_EMPTY, e fai continuare la stampa
+{1}: it {2}, and should after {3} to {4} mm	{1}: {2}, e dovrebbero essere da {3} a {4} mm
+stops after {1} mm	si ferma dopo {1} mm
+does not stop at its end	non si ferma alla sua estremità
+{1}: it does not say how fast it turns	{1}: non dice a che velocità gira
+{1}: {2} turns a minute, and not {3} to {4}	{1}: {2} giri al minuto, e non da {3} a {4}
+{1}: {2} °C, and not {3} to {4}	{1}: {2} °C, e non da {3} a {4}
+the nozzle	l'ugello
+the probe touched nothing	la sonda non ha toccato nulla
+something pushed the probe before it went down	qualcosa ha premuto la sonda prima che scendesse
+the probe's pin does not move	l'astina della sonda non si muove
+Z would have to go faster than max_z_accel and max_z_velocity allow	Z dovrebbe andare più veloce di max_z_accel e max_z_velocity
+the bed is too uneven for fade_end or fade_target	il piano è troppo irregolare per fade_end o fade_target
+the probe is not steady	la sonda non è costante
+Free the nozzle if something sticks to it.	Libera l'ugello se vi è attaccato qualcosa.
+Then the belt takes away what there is.	Poi il nastro porta via quello che c'è.
+Translated by a machine	Tradotto da una macchina
+Nobody has checked it.	Nessuno l'ha controllato.
+bed {1} °C	piano {1} °C

@@ -18,6 +18,7 @@ mod front;
 mod panel;
 mod scene;
 mod strokes;
+mod tongue;
 mod words;
 
 pub use font::Size;

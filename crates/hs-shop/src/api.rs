@@ -499,6 +499,16 @@ impl<F: Files> Shop<F> {
                 self.changed();
                 Some(Ok(DONE))
             }
+            What::Tongue(w::Tongue { code, seen }) => {
+                // One that this software does not know is English on the screen.
+                let is_code = code.len() <= 8 && code.bytes().all(|b| b.is_ascii_lowercase());
+                if !is_code {
+                    return Some(Err("cannot"));
+                }
+                (self.tongue, self.tongue_seen) = (code, seen);
+                self.changed();
+                Some(Ok(DONE))
+            }
             What::Label(label) => {
                 let label = [label.width, label.height].map(wire::u8_of);
                 if label != [0; 2] && !label.iter().all(|mm| (10..=200).contains(mm)) {
@@ -870,6 +880,9 @@ impl<F: Files> Shop<F> {
             if self.has_screen {
                 let locked = self.screen_locked;
                 j.text("screen", if locked { "locked" } else { "open" });
+            }
+            if !self.tongue.is_empty() {
+                j.text("tongue", &self.tongue);
             }
             if let Some(camera) = self.camera {
                 j.object("camera", |j| {

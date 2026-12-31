@@ -1,0 +1,1150 @@
+nozzle	сопло
+bed	стіл
+chamber	камера
+belt	стрічка
+table	стільниця
+print	друк
+head	голова
+left	ліворуч
+right	праворуч
+front	спереду
+back	ззаду
+white	білий
+black	чорний
+grey	сірий
+red	червоний
+orange	помаранчевий
+yellow	жовтий
+green	зелений
+blue	синій
+purple	фіолетовий
+pink	рожевий
+brown	коричневий
+clear	прозорий
+silk	шовковистий
+matte	матовий
+minutes	хвилин
+{1} min	{1} хв
+the filament	філамент
+the print	друк
+the file	файл
+off	вимк.
+on	увімк.
+Add something to make	Додати щось для виготовлення
+Could not reach the device: {1}	Не вдалося зв'язатися з пристроєм: {1}
+It is not in the queue any more: done, or taken out.	Цього вже немає в черзі: готово або вилучено.
+It is done.	Готово.
+Being printed on {1}	Друкується на: {1}
+Waiting on {1}	Чекає на: {1}
+It is held back for now.	Поки що відкладено.
+It waits its turn.	Чекає своєї черги.
+Being printed	Друкується
+Waiting	Чекає
+{1} of {2} done	готово {1} з {2}
+about {1} left	ще приблизно {1}
+{1} h {2} min	{1} год {2} хв
+Empty	Порожньо
+Prints with more filaments than a printer here has room for	Друкує більшою кількістю філаментів, ніж вміщує тутешній принтер
+No machine here can make this kind of file	Жодна машина тут не може виготовити такий файл
+Made for another model of machine	Зроблено для іншої моделі машини
+Its machine cannot make it	Його машина не може це виготовити
+Too big for any machine here	Завелике для всіх машин тут
+Needs another nozzle	Потрібне інше сопло
+Its layers are too thin for any machine here	Шари затонкі для всіх машин тут
+Needs more heat than any machine here has	Потрібно більше тепла, ніж має будь-яка машина тут
+Sliced for a printer that is not here.	Нарізано для принтера, якого тут немає.
+Add the model again	Додайте модель ще раз
+a line of the file could not be read	не вдалося прочитати рядок файлу
+the file goes outside the machine	файл виходить за межі машини
+the file moves before homing	файл рухається до пошуку початкового положення
+the file pushes filament through a cold nozzle	файл проштовхує філамент крізь холодне сопло
+the file wants more heat than allowed	файл хоче більше тепла, ніж дозволено
+the file asks for something this machine cannot do	файл просить те, чого ця машина не вміє
+the file pushes more filament at once than the settings allow	файл подає за раз більше філаменту, ніж дозволяють налаштування
+the bed's screws need a turn	треба підкрутити гвинти столу
+the motors that lift it could not put it straight	двигуни, що його піднімають, не змогли його вирівняти
+something that the machine itself has to work out did not come out	те, що машина має визначити сама, не вдалося
+its accelerometer says nothing that anything can be made of	її акселерометр не дає нічого придатного
+the nozzle came off its head	сопло відпало від голови
+That is up to an admin	Це може лише адміністратор
+There is no filament in it: put some in first	У ньому немає філаменту: спершу вставте
+It is not known any more	Це вже невідоме
+It cannot be reached now	Зараз недоступно
+Not while it is doing something else	Не тоді, коли він робить щось інше
+Home the machine first	Спершу знайдіть початкове положення машини
+Push it to its place by hand first, and say so	Спершу посуньте її рукою на місце і підтвердьте це
+The nozzle is too cold	Сопло захолодне
+That is hotter than allowed	Це гарячіше, ніж дозволено
+That is outside the machine	Це поза межами машини
+There is no room for this file on the device	На пристрої немає місця для цього файлу
+The queue is full: remove something first	Черга повна: спершу щось вилучіть
+The shared queue is full: remove what is made first	Спільна черга повна: спершу вилучіть готове
+Not while more than half of the devices that share the queue cannot be reached	Ні, доки недоступна більш як половина пристроїв зі спільною чергою
+The SD card is not in	SD-картку не вставлено
+This device cannot drive another machine	Цей пристрій не може керувати ще однією машиною
+This machine cannot do that	Ця машина такого не вміє
+Somebody has to measure first how far its motors move it	Спершу хтось має виміряти, наскільки її зсувають двигуни
+Say first whether the print goes on	Спершу скажіть, чи друк триває далі
+It is open: shut the lid or the door first	Відчинено: спершу закрийте кришку або дверцята
+One of its own boards does not answer yet	Одна з його власних плат ще не відповідає
+Say how many mm that is	Вкажіть, скільки це мм
+the board {1}	плата {1}
+Stopped	Зупинено
+Everything is off.	Усе вимкнено.
+Make sure that it is safe before going on.	Перш ніж продовжити, переконайтеся, що це безпечно.
+The {1} sensor is not reading	Датчик не дає показів: {1}
+Switch the machine off at the wall and check the sensor's wire.	Вимкніть машину з розетки й перевірте дріт датчика.
+The {1} got too hot	Перегрів: {1}
+It was hotter than allowed, or its sensor is shorted.	Було гарячіше, ніж дозволено, або датчик закоротило.
+The {1} is not getting hotter	Не нагрівається далі: {1}
+The heater or its sensor may have come loose.	Можливо, від'єднався нагрівач або його датчик.
+The {1} lost its heat	Втрата тепла: {1}
+It did not find the bed	Стіл не знайдено
+{1} did not find its switch	{1}: кінцевий вимикач не знайдено
+Check that nothing is in the way and that the switch clicks.	Перевірте, що нічого не заважає і що вимикач клацає.
+{1} does not answer	Не відповідає: {1}
+Check the cable to it.	Перевірте кабель до нього.
+A sensor on {1} is not reading	Датчик не дає показів: {1}
+Switch the machine off at the wall and check the wires of its sensors.	Вимкніть машину з розетки й перевірте дроти її датчиків.
+{1} was told too late	Команди надійшли запізно: {1}
+What drives a motor on {1} does not answer	Не відповідає драйвер двигуна: {1}
+The nozzle's load cell on {1} is not right	Несправний тензодатчик сопла: {1}
+It says nothing, or that the nozzle is pushed far too hard.	Він нічого не показує або показує, що на сопло тиснуть занадто сильно.
+Check that nothing pushes on the nozzle, and the cell's cable.	Перевірте, що на сопло нічого не тисне, і кабель тензодатчика.
+{1}: its switch closed at the wrong place	{1}: вимикач спрацював не в тому місці
+It may be loose, or have been moved.	Можливо, він розхитався або зсунувся.
+Look whether something is in its way, and at its cable.	Погляньте, чи йому щось не заважає, і на його кабель.
+The door was opened while something moved	Дверцята відчинили, коли щось рухалося
+Shut it, and start again.	Зачиніть їх і почніть знову.
+The head ran into something	Голова на щось наштовхнулася
+Take away what is in its way, and start the print again.	Приберіть перешкоду й почніть друк знову.
+The motors could not keep up	Двигуни не встигали
+This is a fault in the software: please report it.	Це помилка в програмі: будь ласка, повідомте про неї.
+Switch the printer off at the wall.	Вимкніть принтер із розетки.
+The chamber's board does not answer	Плата камери не відповідає
+Check the cable to it, and that it still has Prusa's firmware.	Перевірте її кабель і чи на ній досі прошивка Prusa.
+The bed's own board waits for its firmware's name	Плата столу чекає на назву своєї прошивки
+It only listens to somebody who has the same Prusa firmware that this printer had last.	Вона слухає лише того, хто має ту саму прошивку Prusa, яка була в цьому принтері востаннє.
+Put that file on the card as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	Покладіть цей файл на картку як PRUSA/FIRMWARE.BBF, а тоді вимкніть і ввімкніть принтер.
+The bed's board has switched the mains off	Плата столу вимкнула мережеву напругу
+Some of the current went elsewhere: the residual-current protection has tripped.	Частина струму пішла деінде: спрацював захист від витоку струму.
+Do not use the printer before somebody who knows about mains voltage has looked at it.	Не користуйтеся принтером, доки його не огляне той, хто знається на мережевій напрузі.
+The mains went away	Мережева напруга зникла
+The bed's board says that the power failed.	Плата столу повідомляє про зникнення живлення.
+The fan of the power supply does not turn	Вентилятор блока живлення не обертається
+Check that nothing is in its way.	Перевірте, що йому нічого не заважає.
+The bed's sensor is not reading	Датчик столу не дає показів
+Check its wire.	Перевірте його дріт.
+The bed's sensor is shorted	Датчик столу закоротило
+A fan under the bed does not turn	Вентилятор під столом не обертається
+The other fan under the bed does not turn	Інший вентилятор під столом не обертається
+The mains are not right	Мережева напруга неправильна
+The bed's board says that their voltage or frequency is not what it should be.	Плата столу повідомляє, що напруга або частота не такі, як мають бути.
+The bed does not draw what it should	Стіл споживає не стільки, скільки мав би
+Its heater or the wire to that may be broken.	Можливо, несправний його нагрівач або дріт до нього.
+The power supply is not right	Блок живлення працює неправильно
+The bed is not getting hotter as it should	Стіл нагрівається не так, як мав би
+Its heater or its sensor may have come loose.	Можливо, від'єднався його нагрівач або датчик.
+The bed's board is too hot	Плата столу загаряча
+Let it cool down, and check its fan.	Дайте їй охолонути й перевірте її вентилятор.
+The bed's board was told nothing for too long	Плата столу задовго нічого не отримувала
+It switched the bed off by itself, as it should.	Вона сама вимкнула стіл, як і має бути.
+The print head does not answer	Друкувальна голова не відповідає
+Check the cable to the head.	Перевірте кабель голови.
+The head does not see how hot the nozzle is	Голова не бачить, наскільки гаряче сопло
+It has put far more heat into it than it sees.	Вона дала йому значно більше тепла, ніж бачить.
+Let it cool down, and look whether the nozzle sits right and what looks at it is clean.	Дайте охолонути й погляньте, чи сопло добре сидить і чи чистий його датчик.
+The nozzle is colder than it can be	Сопло холодніше, ніж може бути
+The head's sensor for the nozzle may be broken or dirty.	Датчик сопла в голові, можливо, несправний або брудний.
+The head cannot read how hot the nozzle is	Голова не може визначити, наскільки гаряче сопло
+Look whether what looks at the nozzle is clean.	Погляньте, чи чистий датчик, що дивиться на сопло.
+The nozzle got too hot	Сопло перегрілося
+Let it cool down.	Дайте йому охолонути.
+If it happens again, the head needs a repair.	Якщо це повториться, голова потребує ремонту.
+The head's load cell is not right	Несправний тензодатчик голови
+What it says does not come through whole.	Його покази надходять не повністю.
+Check the head's cable.	Перевірте кабель голови.
+The print head has started anew by itself	Друкувальна голова сама перезапустилася
+If it happens again, check the head's cable.	Якщо це повториться, перевірте кабель голови.
+The print head is too cold	Друкувальна голова захолодна
+It is made for a warmer room, or its sensor is broken.	Вона розрахована на тепліше приміщення, або її датчик несправний.
+The print head is too hot	Друкувальна голова загаряча
+Let it cool down, and check its fans.	Дайте їй охолонути й перевірте її вентилятори.
+The chamber may be too warm.	Можливо, у камері зажарко.
+The print head says that something is wrong	Друкувальна голова повідомляє про несправність
+It says number {1}.	Вона показує номер {1}.
+The bed's board says that something is wrong	Плата столу повідомляє про несправність
+The printer gave it up.	Принтер здався.
+Its screen may say more	Можливо, на його екрані сказано більше
+Looking for it	Шукаю його
+Not reached	Недосяжний
+Sending the file · {1}%	Надсилання файлу · {1}%
+Printing something that is not from here	Друкує щось не звідси
+Finding out how it shakes	З'ясовує, як він вібрує
+Finding its place	Шукає початок
+Running a macro	Виконує макрос
+Warming up	Нагрівається
+Letting the nozzle cool, so that it does not drip	Дає соплу охолонути, щоб не крапало
+Printing	Друкує
+Coming to a pause	Зараз призупиниться
+Warming up again	Знову нагрівається
+Going back to where it was	Повертається туди, де був
+The head hit something.	Голова на щось наштовхнулася.
+Finding its place again	Знову шукає початкове положення
+Reading how far it was	Читає, докуди дійшов
+Stopping	Зупиняється
+Waiting for you	Чекає на вас
+Changing material	Заміна матеріалу
+Getting {1} · {2}%	Отримує {1} · {2}%
+Getting {1}	Отримує {1}
+Resting	Відпочиває
+Ready	Готовий
+Moving	Рухається
+The bed has gone off.	Стіл вимкнувся.
+See whether the print still sticks to it before it goes on.	Перш ніж продовжити, погляньте, чи виріб іще тримається.
+After 10 minutes the nozzle goes off.	Через 10 хвилин сопло вимикається.
+The bed stays warm for 24 hours.	Стіл лишається теплим 24 години.
+After 10 minutes the nozzle goes off, and the bed rests at {1} °C.	Через 10 хвилин сопло вимикається, а стіл лишається на {1} °C.
+After 10 minutes the nozzle goes off, and the bed with it.	Через 10 хвилин сопло вимикається, і стіл разом із ним.
+, and the bed rests at {1} °C.	, а стіл лишається на {1} °C.
+, and the bed with it.	, і стіл разом із ним.
+It cannot be reached	Він недоступний
+What it prints goes on without this device.	Те, що він друкує, триває без цього пристрою.
+Look at its settings	Переглянути його налаштування
+Give this job up	Відмовитися від цього завдання
+The printer has stopped	Принтер зупинився
+It is safe again	Уже безпечно
+Not tried yet	Ще не випробувано
+Somebody has to see that its motors and switches are right.	Хтось має перевірити, що його двигуни й вимикачі працюють правильно.
+It gets nothing to make before.	До того він не отримає нічого для виготовлення.
+Go on	Далі
+Changing the material	Заміна матеріалу
+Close	Закрити
+The filament was taken out	Філамент вийняли
+Write <1>{1}</1> on the roll.	Напишіть <1>{1}</1> на котушці.
+With that it is known again when you put it back on.	За цим її впізнають, коли ви знову її поставите.
+With that it is known again when you put it back on, with {1}.	За цим її впізнають, коли ви знову її поставите, разом із: {1}.
+, with {1}	, з: {1}
+It is on it	Написано
+The roll is empty	Котушка порожня
+Change the filament	Замінити філамент
+Now {1}	Тепер {1}
+The print goes on with that.	Друк триває з ним.
+Change it	Замінити
+Another roll	Інша котушка
+How high is it?	Яка висота?
+Bring the nozzle down, in mm, until the paper just drags.	Опускайте сопло, у мм, доки папір ледь не почне чіплятися.
+It is hot.	Воно гаряче.
+It drags	Чіпляється
+Stop here	Досить
+There is no filament in it	У ньому немає філаменту
+The print waits for it, with the nozzle out of the way.	Друк чекає на нього, сопло відведене вбік.
+Carry on	Продовжити
+The filament does not move	Філамент не рухається
+It has run out, hangs on its roll, or cannot get through the nozzle.	Він закінчився, зачепився на котушці або не проходить крізь сопло.
+The print waits, with the nozzle out of the way.	Друк чекає, сопло відведене вбік.
+It is free again: carry on	Він знову вільний: продовжити
+Do not watch it in this print	Не стежити за ним у цьому друці
+The filament has run out	Філамент закінчився
+It has not: carry on	Не закінчився: продовжити
+The roll is nearly empty	Котушка майже порожня
+By the count, {1}.	За підрахунком: {1}.
+By the count, hardly anything is left.	За підрахунком, майже нічого не лишилося.
+hardly anything is left	майже нічого не лишилося
+There is more on it: carry on	На ній є ще: продовжити
+Time for another filament	Час для іншого філаменту
+The print asks for a change here.	Друк просить тут заміни.
+Put in the {1}	Вставте {1}
+Put in tool {1}	Вставте інструмент {1}
+Give up	Відмовитися
+It needs your eyes	Треба поглянути
+A pause was planned here	Тут запланована пауза
+The print waits for you.	Друк чекає на вас.
+Do what you want to do, then carry on.	Зробіть, що потрібно, а тоді продовжте.
+The file asks you to have a look	Файл просить вас поглянути
+The door is open	Дверцята відчинені
+Shut it, and it carries on by itself.	Зачиніть їх, і він продовжить сам.
+The power is going	Зникає живлення
+Its nozzle is off the print.	Сопло відведене від виробу.
+If the power stays after all, it goes on by itself in a few seconds.	Якщо живлення все ж лишиться, за кілька секунд він продовжить сам.
+If not, it can go on once that is back.	Якщо ні, зможе продовжити, коли воно повернеться.
+The nozzle did not find one.	Сопло не знайшло пластини.
+Put one on, all of the way to the back, then carry on: it looks again.	Покладіть пластину, до самого кінця назад, і продовжте: воно пошукає ще раз.
+The bed leans	Стіл перекошений
+It is higher on one side than on the other by more than the nozzle should have to follow.	З одного боку він вищий, ніж з іншого, і більше, ніж сопло мало б вирівнювати.
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud, and is measured again.	Він може вирівнятися сам: опускається до самого низу, доки двигуни не почнуть прослизати, що гучно, і вимірюється знову.
+Nothing may lie below it.	Під ним нічого не має лежати.
+Hang it straight	Вирівняти
+Is there room above?	Чи є місце вгорі?
+The bed goes far up again to make the next thing.	Стіл знову піднімається високо, щоб зробити наступну річ.
+What is made already may run into the lid or the filament's tube.	Те, що вже готове, може вдаритися об кришку або трубку філаменту.
+If there is room, or the lid is off, carry on.	Якщо місце є або кришку знято, продовжте.
+The nozzle is not clean	Сопло не чисте
+It touched the bed again and again, and something still hangs on it.	Воно знову й знову торкалося столу, але на ньому досі щось висить.
+Wipe it with a brass brush, and mind that it is hot.	Витріть його латунною щіткою й пам'ятайте, що воно гаряче.
+Then carry on.	Тоді продовжте.
+The head has lost its nozzle	Голова загубила сопло
+Or it could not take the right one.	Або не змогла взяти потрібне.
+Look at the head and at the docks, and put the nozzle back into its own dock.	Огляньте голову й доки та поверніть сопло до його власного дока.
+It may be hot.	Воно може бути гарячим.
+Then carry on: the head takes it again by itself.	Тоді продовжте: голова сама візьме його знову.
+The fan for the print does not turn	Вентилятор виробу не обертається
+It gets power, and says that it stands still.	Він отримує живлення й повідомляє, що стоїть.
+Look whether something holds it, then carry on.	Погляньте, чи його щось не тримає, а тоді продовжте.
+The nozzle's own fan does not turn	Вентилятор сопла не обертається
+Without it the filament melts above the nozzle and blocks it, so the nozzle is off.	Без нього філамент плавиться над соплом і забиває його, тому сопло вимкнене.
+Look whether something holds the fan, then carry on.	Погляньте, чи щось не тримає вентилятор, а тоді продовжте.
+The head runs into something	Голова на щось натикається
+Again and again.	Знову й знову.
+Take away what is in its way, such as a corner that has come up, then carry on.	Приберіть перешкоду, наприклад кут, що відклеївся, а тоді продовжте.
+Ready to go on	Готовий продовжити
+It knows where it was, and the nozzle is full again.	Він знає, де був, і сопло знову повне.
+{1} has to come out of it.	З нього має вийти {1}.
+If the changer was at work when the power went, bring it back first: Macros, under ⋯.	Якщо в мить зникнення живлення працював змінювач, спершу поверніть його: Макроси, під ⋯.
+Wipe it clean, then carry on.	Витріть його начисто, а тоді продовжте.
+Paused	Призупинено
+Is the {1} empty?	Чи порожньо? ({1})
+It has just been switched on.	Його щойно ввімкнули.
+Take off anything that is on it.	Зніміть усе, що на ньому є.
+It is empty	Порожньо
+It	Це
+One moment	Хвилинку
+The nozzle is still hot, so the printer takes it off the print before it sticks.	Сопло ще гаряче, тому принтер відводить його від виробу, перш ніж воно прилипне.
+Take off what there is	Зніміть те, що є
+It cannot go on afterwards.	Після цього продовжити не вийде.
+The bed is kept at {1} °C.	Стіл тримають на {1} °C.
+If the nozzle sticks to it, warm that up first, under ⋯.	Якщо до нього прилипло сопло, спершу нагрійте його, під ⋯.
+Let the bed cool	Дати столу охолонути
+Back	Назад
+Go on with {1}?	Продовжити {1}?
+It was cut short at {1}%.	Перервано на {1}%.
+Have a look first: does it still stick to the bed, is nothing in the way, and is there filament?	Спершу погляньте: чи виріб іще тримається столу, чи нічого не заважає і чи є філамент?
+Then it warms up and finds its place.	Тоді він нагріється й знайде початкове положення.
+The nozzle is off the print already.	Сопло вже відведене від виробу.
+The bed is kept at {1} °C until then.	До того стіл тримають на {1} °C.
+Give it up	Відмовитися
+and put it with <1>{1} no. {2}{3}</1> of {4}	і покладіть до <1>{1} № {2}{3}</1> з {4}
+{1} is done	{1}: готово
+How did it come out?	Як вийшло?
+Take it off the {1}{2}.	Зніміть це з принтера ({1}{2}).
+It came out well	Вийшло добре
+Make it again	Зробити ще раз
+On line {1}, {2}: {3}.	У рядку {1}, {2}: {3}.
+On line {1}, {2}.	У рядку {1}, {2}.
+On line {1}, something was wrong: {2}.	У рядку {1} щось було не так: {2}.
+On line {1}, something was wrong.	У рядку {1} щось було не так.
+It was stopped before it was done.	Зупинено, перш ніж було готово.
+something was wrong	щось було не так
+{1} is not finished	{1}: не завершено
+Take off what there is.	Зніміть те, що є.
+Take it away	Прибрати
+Where is it?	Де він?
+It has no switches there to find out by itself.	Там немає вимикачів, щоб він з'ясував це сам.
+Its motors are off until you say that it is there.	Його двигуни вимкнені, доки ви не скажете, що він там.
+It is there	Він там
+Set up for {1}	Підготувати до: {1}
+the next job	наступне завдання
+First let the machine find its place.	Спершу пошук початку.
+Home	Додому
+I am next to it: start	Я поруч: почати
+Start	Почати
+Not enough on the roll	На котушці замало
+{1} takes about {2}, and the {3} in {4} ({5}) has {6}.	{1} потребує приблизно {2}, а {3} у {4} ({5}) має {6}.
+The last {1} of a roll are not relied on.	На останні {1} котушки не розраховують.
+Put on another roll, or start with this one: when it is empty the print waits for the next.	Поставте іншу котушку або почніть із цією: коли вона спорожніє, друк чекатиме на наступну.
+{1} takes about {2}, and the {3} in {4}.	{1} потребує приблизно {2}, стоїть {3} у {4}.
+{1} takes about {2}, and the {3} ({4}) has {5}.	{1} потребує приблизно {2}, а {3} ({4}) має {5}.
+{1} takes about {2}, and the {3}.	{1} потребує приблизно {2}, стоїть {3}.
+{1} takes about {2}, and the roll in {3} ({4}) has {5}.	{1} потребує приблизно {2}, а на котушці в {3} ({4}) є {5}.
+{1} takes about {2}, and the roll in {3}.	{1} потребує приблизно {2}, забагато для котушки в {3}.
+{1} takes about {2}, and the roll ({3}) has {4}.	{1} потребує приблизно {2}, а на котушці ({3}) є {4}.
+{1} takes about {2}, and the roll.	{1} потребує приблизно {2}, забагато для котушки.
+The next part	Наступна частина
+Put on another roll	Поставити іншу котушку
+Start with this one	Почати з цією
+Load {1}	Завантажте {1}
+{1} needs it, in <1>{2}</1>.	Це потрібно для {1}, у <1>{2}</1>.
+{1} needs it.	Це потрібно для {1}.
+Say what is in it	Сказати, що в ньому
+Next: {1}	Далі: {1}
+what you added	те, що ви додали
+For {1}.	Для {1}.
+It takes about {1}.	Це триватиме приблизно {1}.
+Print	Друкувати
+Set it up	Підготувати
+There is filament in it	У ньому є філамент
+Say what it is, and it can print with it.	Скажіть, що це, і він зможе ним друкувати.
+Say what it is	Сказати, що це
+About {1} short: it will wait for another roll.	Забракне приблизно {1}: чекатиме на іншу котушку.
+More about {1}	Більше: {1}
+Pause	Пауза
+Do not wait for that	Не чекати на це
+· layer {1}	· шар {1}
+{1}% · {2} left{3}	{1}% · ще {2}{3}
+{1}% · nearly done{2}	{1}% · майже готово{2}
+{1} °C, cooling	{1} °C, холоне
+bed <1>{1} → {2} °C</1>	стіл <1>{1} → {2} °C</1>
+bed <1>{1} °C</1>	стіл <1>{1} °C</1>
+looking for {1}	шукаю {1}
+the lid is open	кришка відкрита
+it is not cooled	немає охолодження
+the door is open: do not reach in, the nozzle burns badly	дверцята відчинені: не лізьте руками, сопло сильно обпікає
+the door is open	дверцята відчинені
+: do not reach in, the nozzle burns badly	: не лізьте руками, сопло сильно обпікає
+the chamber is far too hot: everything that heats is off	у камері надто жарко: усе, що гріє, вимкнено
+the chamber is too hot: its fans go as fast as they can	у камері зажарко: її вентилятори працюють на повну
+{1} do not turn	{1}: не обертаються
+{1} does not turn	{1}: не обертається
+the fan for the print	вентилятор виробу
+the nozzle's own fan	вентилятор сопла
+Make {1} next	Зробити {1} наступним
+How each of them stands	Як справи з кожним
+No. {1}{2}: all made	№ {1}{2}: усе готово
+No. {1}{2}: {3} of {4} made	№ {1}{2}: готово {3} з {4}
+{1} of {2} made	готово {1} з {2}
+Did not come out.	Не вийшло.
+Try again	Спробувати ще раз
+{1} had begun on it, and cannot be reached.	{1} почав це, і він недоступний.
+It is not being made	Зараз не виготовляється
+No machine here can make it	Жодна машина тут не може це виготовити
+Waits for {1}	Чекає на {1}
+Waits for {1}.	Чекає на {1}.
+Waits until {1} is on a printer.	Чекає, доки {1} буде на принтері.
+Have one ask for it	Хай якийсь попросить
+, {1} given to other printers	, {1} віддано іншим принтерам
+All made · held back	Усе готово · відкладено
+All made	Усе готово
+{1} · held back	{1} · відкладено
+{1} of {2} complete · {3} of {4} · held back	цілих {1} з {2} · {3} з {4} · відкладено
+{1} of {2} complete · {3} of {4}	цілих {1} з {2} · {3} з {4}
+{1} of {2} · held back	{1} з {2} · відкладено
+· held back	· відкладено
+Added on a printer further away.	Додано на дальшому принтері.
+The others do not know of it yet.	Інші про це ще не знають.
+Build it	Скласти
+Instructions	Інструкція
+one moment…	хвилинку…
+Some of it did not come out.	Дещо не вийшло.
+It waits for an answer on a printer next to the one that it was added on.	Чекає на відповідь на принтері поруч із тим, на якому його додали.
+Show {1} more of {2}	Показати ще {1} з {2}
+From the top down: each goes to the next free printer that has the right material on.	Згори вниз: кожне йде на наступний вільний принтер із потрібним матеріалом.
+Show {1} more	Показати ще {1}
+To make	Зробити
+Made	Готово
+The SD card is gone	SD-картки немає
+It was taken out, or it failed.	Її вийняли, або вона вийшла з ладу.
+Nothing can be made without it.	Без неї нічого не можна виготовити.
+Put it back in, then switch the device off and on: the queue will still be there.	Вставте її назад, а тоді вимкніть і ввімкніть пристрій: черга лишиться.
+{1} in the queue is on it.	На ній є {1} з черги.
+Put it in, then switch the device off and on.	Вставте її, а тоді вимкніть і ввімкніть пристрій.
+What you add until then is forgotten when you do.	Те, що додасте до того, після цього забудеться.
+{1} in the queue are on it.	На ній є {1} з черги.
+Yes, forget it	Так, забути
+Yes, forget all {1}	Так, забути всі {1}
+I no longer have it	Її в мене вже немає
+{1} cannot be reached	{1} недоступний
+Some of the devices that share the queue cannot be reached	Деякі пристрої зі спільною чергою недоступні
+Nothing new is started from the shared queue	Зі спільної черги нічого нового не починається
+{1}, and could be making the same thing.	{1}, і, можливо, він робить те саме.
+Printers only start what more than half of the devices agree on.	Принтери починають лише те, на що згодна більш як половина пристроїв.
+What is being made goes on, and what you add now is made by this device alone.	Те, що виготовляється, триває, а те, що додасте зараз, зробить лише цей пристрій.
+Go on without them	Продовжити без них
+If they stay away, you can have this one go on without them in a minute or two.	Якщо вони не з'являться, за хвилину-дві цей зможе продовжити без них.
+The shared queue is full	Спільна черга повна
+Remove what is made, and there is room again.	Вилучіть готове, і знову буде місце.
+Until then this device makes by itself what you add.	До того цей пристрій сам робить те, що ви додаєте.
+Update this printer.	Оновіть цей принтер.
+Update {1}.	Оновіть {1}.
+Which printer is it for?	Для якого це принтера?
+The printer keeps its own firmware.	Принтер зберігає власну прошивку.
+This device gives it what to print.	Цей пристрій дає йому те, що друкувати.
+Set up a printer	Налаштувати принтер
+Say which printer it is, and what is sliced here will suit it.	Скажіть, який це принтер, і те, що тут нарізають, йому підійде.
+What does this device drive?	Чим керує цей пристрій?
+Add a machine	Додати машину
+This device has just enough power for one machine.	Потужності цього пристрою вистачає якраз на одну машину.
+The next one needs a device of its own, and can share this queue.	Наступна потребує власного пристрою і може ділити цю чергу.
+This device drives {1} machines at most.	Цей пристрій керує щонайбільше {1} машинами.
+This device has just enough power for one machine	Потужності цього пристрою вистачає якраз на одну машину
+This device drives {1} machines at most	Цей пристрій керує щонайбільше {1} машинами
+Nothing to make yet.	Поки що нічого виготовляти.
+Add the sliced file from the slicer for your printer, as G-code, .bgcode or .gcode.3mf.	Додайте файл, нарізаний слайсером для вашого принтера, як G-code, .bgcode або .gcode.3mf.
+Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code from your slicer or CAM, one file or a whole assembly.	Додайте модель (STL, OBJ, 3MF або STEP), збірку або G-code зі слайсера чи CAM, один файл або цілу збірку.
+There is no SD card in the device, so this list is forgotten when it is switched off.	У пристрої немає SD-картки, тому цей список забудеться, коли його вимкнуть.
+How many	Скільки
+Let it go ahead	Пустити далі
+Yes, remove it everywhere	Так, вилучити всюди
+Remove	Вилучити
+Hold it back	Відкласти
+Make it first	Зробити першим
+{1} not answering	{1} не відповідають
+All printers	Усі принтери
+Asking them…	Питаю їх…
+Free	Вільний
+{1} · {2} left	{1} · ще {2}
+· {1} left	· ще {1}
+{1} is done: take it off	{1}: готово, зніміть
+What it made is done: take it off	Те, що він зробив, готове: зніміть
+What it made	Те, що він зробив
+Needs filament for {1}	Потрібен філамент для {1}
+Needs filament	Потрібен філамент
+It has stopped	Він зупинився
+Needs you to have a look	Треба поглянути
+Find one by its name	Знайти за назвою
+Find a printer by its name	Знайти принтер за назвою
+Which ones	Які
+1 printer does not answer.	1 принтер не відповідає.
+It may be switched off, or out of reach of the network.	Можливо, він вимкнений або поза досяжністю мережі.
+They may be switched off, or out of reach of the network.	Можливо, вони вимкнені або поза досяжністю мережі.
+{1} printers do not answer.	Принтери, що не відповідають: {1}.
+No printer is called that.	Жоден принтер так не називається.
+None needs you now.	Жоден вас зараз не потребує.
+None now.	Зараз жодного.
+Show more of {1}	Показати більше з {1}
+‹ All printers	‹ Усі принтери
+It cannot be reached now.	Зараз він недоступний.
+Whoever is near it can see whether it is on.	Хто поруч, може поглянути, чи він увімкнений.
+One moment…	Хвилинку…
+Done	Готово
+Fewer	Менше
+More	Більше
+Changed for this printer	Змінено для цього принтера
+{1}'s own for this printer	Власний від {1} для цього принтера
+Not here yet	Ще не тут
+is on its way	у дорозі
+is there for it	є для цього
+{1} × {2} mm	{1} × {2} мм
+{1} mm round, {2} mm high	діаметр {1} мм, висота {2} мм
+It read nonsense {1} since the last job began, for a moment each time.	Від початку останнього завдання безглузді покази були {1}, щоразу на мить.
+The heater was off for that moment, and nothing else happened.	У ту мить нагрівач був вимкнений, і більше нічого не сталося.
+A plug or a wire that moves with the machine is often loose: if it comes off, everything stops.	Часто це розхитаний роз'єм або дріт, що рухається з машиною: якщо він від'єднається, усе зупиниться.
+Set	Задати
+Fan	Вентилятор
+Fan, goes by itself · {1}	Вентилятор, працює сам · {1}
+Fan, goes by itself · off	Вентилятор, працює сам · вимк.
+{1}, cooled to {2} · fan {3}%	{1}, охолоджується до {2} · вентилятор {3}%
+{1}, cooled to {2} · fan off	{1}, охолоджується до {2} · вентилятор вимк.
+Output	Вихід
+On	Увімк.
+Off	Вимк.
+Light	Світло
+Colour of {1}	Колір: {1}
+{1}, set to {2}	{1}, задано {2}
+The bed is at {1}	Стіл на {1}
+At X {1}, Y {2}	На X {1}, Y {2}
+From {1} to {2}, {3} on average	Від {1} до {2}, у середньому {3}
+The screws of its bed	Гвинти столу
+{1}: turn the others to this one	{1}: решту крутіть за цим
+{1}: is right	{1}: правильно
+Screw {1}{2}	Гвинт {1}{2}
+turn the others to this one	решту крутіть за цим
+Leave something out	Пропустити щось
+{1} of {2} is left out	{1} з {2} пропущено
+{1} of {2} are left out	{1} з {2} пропущено
+If one of the things on the bed has come off, the others go on	Якщо одна з речей на столі відклеїлася, інші тривають далі
+The bed from above	Стіл згори
+What is left out stops where it is, and the rest goes on.	Те, що пропущено, лишається як є, а решта триває.
+What the printer has read already is still made, which is up to ten seconds.	Те, що принтер уже прочитав, ще зробиться, тобто до десяти секунд.
+Left out	Пропущено
+Leave out	Пропустити
+Being made right now	Зараз виготовляється
+Goes on	Триває
+The head had to wait {1} for the next part of the file.	Голова мусила чекати {1} на наступну частину файлу.
+The motors were {1} ms from running out of steps.	До вичерпання кроків двигунам бракувало {1} мс.
+It could not keep up	Він не встигав
+{1} {2} This can leave marks on the print.	{1} {2} Це може лишити сліди на виробі.
+Change	Змінити
+Something nobody has said · {1}{2}	Щось, чого ніхто не вказав · {1}{2}
+Something nobody has said{1}	Щось, чого ніхто не вказав{1}
+Nothing · {1}{2}	Нічого · {1}{2}
+Nothing{1}	Нічого{1}
+Loaded	Завантажено
+Something nobody has said	Щось, чого ніхто не вказав
+Nothing	Нічого
+· about {1} left	· ще приблизно {1}
+Change {1}	Замінити {1}
+Starting the next print	Початок наступного друку
+Rest	Відпочинок
+{1} · {2} · {3} mm nozzle · on the USB cable	{1} · {2} · сопло {3} мм · через USB-кабель
+Rolls of filament	Котушки філаменту
+What is left on each	Скільки лишилося на кожній
+Gets nothing new to make	Не отримує нічого нового для виготовлення
+{1} · {2} · {3} mm nozzle · over the network	{1} · {2} · сопло {3} мм · через мережу
+on the USB cable	через USB-кабель
+over the network	через мережу
+By itself	Сам
+When I press Print	Коли я натисну «Друкувати»
+Nozzle	Сопло
+Bed	Стіл
+Speed	Швидкість
+Give up {1}	Відмовитися від {1}
+Settings	Налаштування
+Its name, nozzle, and where it is	Назва, сопло і де він стоїть
+Yes, take {1} away	Так, прибрати {1}
+Stop the print now	Зупинити друк зараз
+Stop everything now	Зупинити все зараз
+{1} °C, set to {2}	{1} °C, задано {2}
+{1} · {2} · {3} mm nozzle	{1} · {2} · сопло {3} мм
+3D printer	3D-принтер
+It needs you for filament when a roll is empty, and if something goes wrong.	Ви потрібні йому для філаменту, коли котушка порожня, і якщо щось піде не так.
+Every print waits for you.	Кожен виріб чекає на вас.
+The next one starts as soon as you say that the bed is empty.	Наступний починається, щойно ви скажете, що стіл порожній.
+Change rolls in a print	Заміна котушок під час друку
+Starts with what is on, and waits for the next roll when it is empty	Починає з тим, що є, і чекає на наступну котушку, коли ця спорожніє
+Bed while a print waits	Стіл, поки друк чекає
+Other, °C	Інша, °C
+Bed while a print waits, °C	Стіл, поки друк чекає, °C
+As warm as for the print, so that it does not come loose, for up to 24 hours.	Теплий, як під час друку, щоб виріб не відклеївся, до 24 годин.
+After a power cut it gets warm again by itself, until you say whether the print goes on.	Після зникнення живлення він знову сам нагрівається, доки ви не скажете, чи друк триває далі.
+Keep it at that	Тримати так
+Rests at {1} °C after 10 minutes, for up to 24 hours.	Через 10 хвилин переходить на {1} °C, до 24 годин.
+Goes off after 10 minutes, and stays off after a power cut until you say that the print goes on.	Через 10 хвилин вимикається й після зникнення живлення лишається вимкненим, доки ви не скажете, що друк триває далі.
+A print can come loose from a cold bed.	Виріб може відклеїтися від холодного столу.
+Stays warm	Лишається теплим
+Goes off	Вимикається
+As warm as for the print, so that it does not come loose,	Теплий, як під час друку, щоб виріб не відклеївся,
+Rests at {1} °C after 10 minutes,	Через 10 хвилин переходить на {1} °C,
+°C below	°C менше
+Nozzle after a power cut, °C below the print's	Сопло після зникнення живлення, °C нижче, ніж під час друку
+Nozzle after a power cut	Сопло після зникнення живлення
+If the power comes back in the middle of a print and the nozzle is at most {1} °C below the print's temperature, the printer takes it off the print and parks it, before it sticks.	Якщо живлення повернеться посеред друку, а сопло охолоне щонайбільше на {1} °C від температури друку, принтер відведе його від виробу й запаркує, перш ніж воно прилипне.
+Nobody is asked first, so keep your hands away.	Наперед нікого не питають, тож тримайте руки подалі.
+Park it	Запаркувати
+It stays where it is until you say that the print goes on, and may stick to it.	Воно лишається на місці, доки ви не скажете, що друк триває далі, і може прилипнути.
+Leave it where it is	Лишити на місці
+Power	Потужність
+Of what the file says, from now on	Відтепер, від того, що каже файл
+Move	Рух
+by {1} mm	на {1} мм
+It does not know where it is yet	Він ще не знає, де він
+Let go	Відпустити
+Uneven by {1} mm.	Нерівність {1} мм.
+The first layers follow it	Перші шари її повторюють
+Measure	Виміряти
+It is measured before the next print	Його виміряють перед наступним друком
+Go	Уперед
+Buttons on its screen	Кнопки на його екрані
+Whoever stands there can start, pause and stop it	Хто стоїть поруч, може почати, призупинити й зупинити
+Whoever stands there can pause a print and change the filament	Хто стоїть поруч, може призупинити друк і замінити філамент
+Only Stop works there	Там працює лише «Стоп»
+The one plugged into it	Та, що до нього під'єднана
+None yet	Ще немає
+Slicer	Слайсер
+Printers and filaments	Принтери й філаменти
+Macros	Макроси
+Run one of its macros, or a line of G-code	Виконати один із його макросів або рядок G-code
+Run a line of G-code	Виконати рядок G-code
+Slicing profile	Профіль нарізання
+Name, size, nozzle, motors and heaters	Назва, розміри, сопло, двигуни й нагрівачі
+Name, size and motors	Назва, розміри й двигуни
+Check its motors and switches	Перевірити його двигуни й вимикачі
+Needs an SD card in the printer	Потрібна SD-картка в принтері
+Check	Перевірити
+A print	Друк
+{1} · {2} · on that printer	{1} · {2} · на тому принтері
+{1} · {2} · kept by other printers	{1} · {2} · зберігають інші принтери
+The printer keeps its last 40.	Принтер зберігає останні 40.
+Printers that share a queue keep copies of each other's.	Принтери зі спільною чергою зберігають копії одне одного.
+None yet.	Ще немає.
+The next print will be the first.	Наступний друк буде першим.
+Getting it · {1}%	Отримання · {1}%
+Getting it…	Отримання…
+Getting it	Отримання
+{1} · {2} · {3} MB	{1} · {2} · {3} МБ
+Yes, delete it everywhere	Так, видалити всюди
+Delete	Видалити
+Yes, delete all of {1}'s	Так, видалити всі з {1}
+Delete all of {1}'s	Видалити всі з {1}
+No printer that has it can be reached now	Жоден принтер, який це має, зараз недоступний
+Getting it from another printer	Отримання з іншого принтера
+It is gone	Цього вже немає
+The printer cannot read it	Принтер не може це прочитати
+What is on each is counted as it is used.	Скільки на кожній, рахується в міру використання.
+Write its letters on a roll when you take it off, and it is known again.	Знімаючи котушку, напишіть на ній її літери, і її знову впізнають.
+A roll is known from when it is put on.	Котушка відома відтоді, як її поставили.
+Roll {1}	Котушка {1}
+Another {1}	Ще одна: {1}
+{1} when full	повна {1}
+Nobody has said how much is left	Ніхто не сказав, скільки лишилося
+on a printer now	зараз на принтері
+What is left on it, in grams, if you know better	Скільки на ній лишилося, у грамах, якщо ви знаєте краще
+Save	Зберегти
+Forget it	Забути
+No roll is known by {1}, or it is on a printer.	Жодна котушка не відома як {1}, або вона на принтері.
+There is a tag in front of the printer's reader that says nothing about filament.	Перед зчитувачем принтера є мітка, яка нічого не каже про філамент.
+{1} · {2}<1/>That is what the tag of the spool in front of the printer says.	{1} · {2}<1/>Так каже мітка котушки перед принтером.
+What is used is counted on it, too.	Витрачене рахується й на ній.
+{1}<1/>That is what the tag of the spool in front of the printer says.	{1}<1/>Так каже мітка котушки перед принтером.
+It is this one	Це вона
+There is another {1} here.	Тут є інша котушка {1}.
+Write {1} on this one instead	Натомість напишіть на цій {1}
+Scan again	Сканувати ще раз
+Scan the barcode on the spool	Сканувати штрихкод на котушці
+It is 2.85 mm thick.	Його товщина 2,85 мм.
+Most printers, and the slicer here, take 1.75 mm.	Більшість принтерів, як і тутешній слайсер, використовують 1,75 мм.
+A new one	Нова
+No list has {1}.	{1} немає в жодному списку.
+Say below what it is, and it will be known here from now on.	Скажіть нижче, що це, і відтепер тут це знатимуть.
+No roll is known by {1}.	Жодна котушка не відома як {1}.
+It may be known to a printer that cannot be reached now.	Можливо, її знає принтер, який зараз недоступний.
+How much is on it?	Скільки на ній є?
+It is counted from then on.	Відтоді це рахується.
+All {1}	Усі {1}
+All	Усі
+Not all of it	Не все
+Another amount	Інша кількість
+What is on it, in grams	Скільки на ній, у грамах
+Or what a scale says for the whole roll, in grams.	Або скільки показують ваги для всієї котушки, у грамах.
+{1} is loaded	{1}: завантажено
+It is out	Він назовні
+It is in there already	Він уже всередині
+What is in {1}?	Що в {1}?
+What is in it?	Що в ньому?
+What goes into {1}?	Що йде в {1}?
+What are you loading?	Що ви завантажуєте?
+Cancel	Скасувати
+A roll that was on before: the letters on it	Котушка, яка вже стояла: літери на ній
+Or a new one	Або нова
+It is another	Це інший
+Colour	Колір
+How it looks	Вигляд
+Plain	Звичайний
+{1} is in it	{1} усередині
+Nothing is in it	Усередині нічого немає
+Only take out the {1}	Лише вийняти {1}
+{1} of {2} °C	{1} з {2} °C
+Write this on it.	Напишіть на ній це.
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>	Введіть це, коли знову поставите котушку, і буде відомо, скільки лишилося.<1>{1}</1>
+Type it in when you put the roll back on, and what is left is still known.<1>{1}</1>{2}, {3}.	Введіть це, коли знову поставите котушку, і буде відомо, скільки лишилося.<1>{1}</1>{2}, {3}.
+There is some left	Трохи лишилося
+Warming the nozzle	Нагріває сопло
+So that it lets go of what is in it.	Щоб воно відпустило те, що в ньому.
+Pushing the old filament out	Виштовхує старий філамент
+Keep a hand on the spool so that it does not tangle.	Тримайте руку на котушці, щоб вона не заплуталася.
+Take the old spool away	Заберіть стару котушку
+Pull out the piece that is left in the machine.	Витягніть шматок, що лишився в машині.
+Is anything left on the spool?	Чи щось лишилося на котушці?
+Pull the filament the rest of the way out, and fix its end so that it does not tangle.	Витягніть філамент до кінця і закріпіть його кінець, щоб він не заплутався.
+Getting ready for {1}	Готується до: {1}
+Push the {1} in	Вставте {1}
+Cut the end at a slant, and push until the machine grips it or it stops.	Відріжте кінець навскоси і штовхайте, доки машина його не захопить або він не зупиниться.
+Its switch does not feel it yet.	Його датчик ще не відчуває.
+It is in	Він усередині
+Loading the {1}	Завантажує {1}
+It comes out of the nozzle in a moment.	За мить він вийде із сопла.
+Mind your fingers: it is hot.	Бережіть пальці: гаряче.
+Is it coming out clean?	Чи виходить чистим?
+It should be {1} all through, with nothing of the last one.	Має бути весь {1}, без решток попереднього.
+Then pull off what hangs from the nozzle: it goes straight back to the print.	Тоді зніміть те, що висить із сопла: воно одразу повертається до друку.
+It is clean	Чистий
+Leave it	Лишити
+Push more through	Проштовхнути більше
+Somebody added this on a printer further away, and that one keeps count of it.	Хтось додав це на дальшому принтері, і рахунок веде він.
+If you remove it here, others make it.	Якщо вилучити це тут, його зроблять інші.
+Its colours	Його кольори
+Any colour	Будь-який колір
+{1} given to other printers	{1} віддано іншим принтерам
+Take them back only if those printers are gone for good.	Забирайте їх назад, лише якщо тих принтерів більше не буде.
+What they have begun would be made twice.	Те, що вони почали, зробиться двічі.
+Take back	Забрати назад
+If those printers are gone for good, an admin can take them back.	Якщо тих принтерів більше не буде, адміністратор може забрати їх назад.
+{1} of {2} given to other printers	{1} з {2} віддано іншим принтерам
+Let somebody watch	Дати комусь дивитися
+All of it is made.	Усе готово.
+{1} of {2} made.	Готово {1} з {2}.
+{1} made, {2} being made on {3}	готово {1}, {2} робиться на {3}
+{1} made, {2} being made	готово {1}, {2} робиться
+{1} made, being made on {2}	готово {1}, робиться на {2}
+{1} made, being made	готово {1}, робиться
+{1} made, still to come	готово {1}, решта ще попереду
+{1} being made on {2}	{1} робиться на {2}
+{1} being made	{1} робиться
+being made on {1}	робиться на {1}
+still to come	ще попереду
+Yes, make another	Так, зробити ще один
+It is no good	Він не годиться
+Print it in	Друкувати кольором
+{1}: colours	{1}: кольори
+Any	Будь-який
+{1}: colour	{1}: колір
+{1} from {2}, {3}	{1} від {2}, {3}
+Filament from {1}, {2}	Філамент від {1}, {2}
+Filament	Філамент
+{1} mm layers	шари {1} мм
+It is not here any more	Його тут більше немає
+The printer's SD card cannot be read	SD-картку принтера не вдається прочитати
+Others	Інші
+Use it	Використати
+The file is damaged	Файл пошкоджений
+There is no room for it on this printer	На цьому принтері немає для нього місця
+The slicer is at work on an assembly	Слайсер працює над збіркою
+The slicer is at work on something else	Слайсер працює над чимось іншим
+It was left	Це залишили
+There is no such machine	Такої машини немає
+That is not a file	Це не файл
+There is no room for this on the device: it is {1} MB.	На пристрої немає для цього місця: це {1} МБ.
+Thicker layers make it smaller.	Товщі шари зменшать його.
+There is no such file	Такого файлу немає
+The app does not know what that is	Застосунок не знає, що це
+How is it made?	Як це виготовити?
+Print it	Надрукувати
+More files	Більше файлів
+Make {1} · {2}	Зробити {1} · {2}
+Make {1}	Зробити {1}
+Sending…	Надсилання…
+Add to the queue	Додати до черги
+Parts of one thing	Частини однієї речі
+Each one is finished before the next is begun	Кожна завершується, перш ніж починається наступна
+Yes	Так
+No	Ні
+What is it?	Що це?
+Undo	Скасувати
+{1} is next	{1} буде наступним
+{1} is removed	{1}: вилучено
+It is counted from there	Рахується звідси
+Another is made	Робиться ще один
+The machine says: {1}	Машина каже: {1}
+Nobody has tried this on a real printer	Ніхто не пробував це на справжньому принтері
+All of it was tried in a simulation only.	Усе перевіряли лише в симуляції.
+This device takes the place of Prusa's firmware on the main board.	Цей пристрій заміняє прошивку Prusa на головній платі.
+For that a seal on the board is broken, for good.	Для цього назавжди зламують пломбу на платі.
+Prusa's firmware can be put back from a USB stick.	Прошивку Prusa можна повернути з USB-накопичувача.
+If you want to keep it, take a device that adds the printer as it is.	Якщо хочете її зберегти, візьміть пристрій, який додає принтер таким, як він є.
+What do you call it?	Як його назвати?
+Add it	Додати його
+A Prusa CORE One, driven by this device	Prusa CORE One під керуванням цього пристрою
+Is it a One+ Gen 2?	Це One+ Gen 2?
+What changes its filament?	Що змінює в ньому філамент?
+The main board gets its new firmware from a USB stick.	Головна плата отримує нову прошивку з USB-накопичувача.
+PrintSpool's docs/prusa.md says how to make that file, and how to put it on.	У docs/prusa.md від PrintSpool сказано, як зробити цей файл і як його встановити.
+Put Prusa's own firmware file, of the version that the printer had last, on this device's card as PRUSA/FIRMWARE.BBF.	Покладіть файл прошивки Prusa тієї версії, яка була в принтері востаннє, на картку цього пристрою як PRUSA/FIRMWARE.BBF.
+Some of its boards only listen to somebody who has it.	Деякі з його плат слухають лише того, хто його має.
+Connect this device to the printer's USB socket.	Під'єднайте цей пристрій до USB-роз'єму принтера.
+Its bed is on mains power.	Його стіл працює від мережевої напруги.
+Before anything else, heat it to 40 °C, pull the USB cable next to the plug, and see that the bed goes off within some seconds.	Перш за все нагрійте його до 40 °C, витягніть USB-кабель біля штекера й переконайтеся, що стіл вимкнеться за кілька секунд.
+If it does not, switch the printer off and do not use it like this.	Якщо ні, вимкніть принтер і не користуйтеся ним так.
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>, <3>Indx dock find</3>, <4>Indx bin find</4> and <5>Measure nozzles</5>.	У Макросах: <1>Self test</1>, потім <2>Corexy home calibrate</2>, <3>Indx dock find</3>, <4>Indx bin find</4> і <5>Measure nozzles</5>.
+Under Macros: <1>Self test</1>, then <2>Corexy home calibrate</2>.	У Макросах: <1>Self test</1>, потім <2>Corexy home calibrate</2>.
+, <1>Indx dock find</1>, <2>Indx bin find</2> and <3>Measure nozzles</3>	, <1>Indx dock find</1>, <2>Indx bin find</2> і <3>Measure nozzles</3>
+Stay beside its first prints.	Будьте поруч під час перших друків.
+What comes next	Що далі
+What was measured on it is in here, too.	Тут є й те, що на ньому виміряли.
+If something was added to the printer, or taken off, remove it here and add it again.	Якщо до принтера щось додали або з нього зняли, вилучіть його тут і додайте знову.
+Saved	Збережено
+upper	верхній
+lower	нижній
+loose	слабкі
+tight	тугі
+loosen	послабити
+tighten	натягнути
+Put it back	Повернути
+The nozzle	Сопло
+The bed	Стіл
+Which printer is this?	Який це принтер?
+Set this printer up with your phone	Налаштуйте цей принтер телефоном
+Say so in the app on your phone.	Скажіть це в застосунку на телефоні.
+It then goes through everything with you.	Далі він пройде все разом з вами.
+Scan the code that came with it, and say in the app which printer it is.	Відскануйте код, що був у комплекті, і скажіть у застосунку, який це принтер.
+Give up {1}?	Відмовитися від {1}?
+this job	цього завдання
+You can still have it go on after that.	Після цього він ще зможе продовжити.
+A nozzle that sticks to it has to be warmed up first, in the app.	Прилипле сопло треба спершу нагріти, у застосунку.
+Stop	Стоп
+Next machine	Наступна машина
+{1} bed {2} °C	{1} стіл {2} °C
+The lid is open	Кришка відкрита
+It is not cooled	Немає охолодження
+Its buttons are locked.	Його кнопки заблоковані.
+Use the app.	Користуйтеся застосунком.
+No filament in it	Філаменту немає
+Put it back in, then switch the printer off and on: the queue will still be there.	Вставте її назад, а тоді вимкніть і ввімкніть принтер: черга лишиться.
+Its motors and switches have to be tried first.	Спершу треба випробувати його двигуни й вимикачі.
+Go on in the app.	Далі в застосунку.
+Write {1} on the roll.	Напишіть {1} на котушці.
+The nozzle is still hot, so it goes off the print before it sticks.	Сопло ще гаряче, тому воно відходить від виробу, перш ніж прилипне.
+Look first: does it still stick to the bed, is nothing in the way, is there filament?	Погляньте: тримається, нічого не заважає, є філамент?
+It comes from another printer.	Надходить з іншого принтера.
+, and this roll has {1}	, а на цій котушці є {1}
+{1} takes about {2}{3}.	{1} потребує приблизно {2}{3}.
+The last {1} are not relied on.	На останні {1} не розраховують.
+Start with this	Почати з цією
+It goes into {1}.	Іде в {1}.
+what was added	те, що додали
+It gets nothing new to make.	Не отримує нічого нового для виготовлення.
+Nothing to make.	Нічого виготовляти.
+Add something in the app.	Додайте щось у застосунку.
+One thing in the queue waits for something.	Одна річ у черзі на щось чекає.
+{1} things in the queue wait for something.	Речі в черзі, що на щось чекають: {1}.
+Put filament in	Вставити філамент
+This job	Це завдання
+{1} left	ще {1}
+nearly done	майже готово
+Going back to it	Повертається туди
+Going back	Повертається туди
+Cooling the nozzle	Охолоджує сопло
+Printing layer {1}	Друкує шар {1}
+About {1} short: it will wait for more	Забракне приблизно {1}: чекатиме
+Does the print still stick to it?	Чи виріб іще тримається на ньому?
+New filament	Новий філамент
+Down 1 mm	Нижче 1 мм
+Down 0.05 mm	Нижче 0,05 мм
+Up 0.05 mm	Вище 0,05 мм
+Lay paper on the print.	Покладіть на виріб папір.
+Go down until the nozzle just drags on it.	Опускайте, доки сопло ледь не почне за нього чіплятися.
+The print waits for it.	Друк чекає на нього.
+It is free again	Він знову вільний
+Do not watch it	Не стежити
+The print waits.	Друк чекає.
+It has not	Не закінчився
+hardly anything left	майже нічого
+By the count there is {1}.	За підрахунком: {1}.
+There is more	Є ще
+The print waits for you	Друк чекає на вас
+It goes on by itself if the power stays.	Він продовжить сам, якщо живлення лишиться.
+Put one on, all of the way to the back.	Покладіть пластину, до самого кінця назад.
+It can hang itself straight: it goes all of the way down until its motors slip, which is loud.	Він може вирівнятися сам: опускається до самого низу, доки двигуни не почнуть прослизати, що гучно.
+The bed goes far up again.	Стіл знову піднімається високо.
+What is made already may run into the lid.	Те, що вже готове, може вдаритися об кришку.
+If there is room, carry on.	Якщо місце є, продовжте.
+It could not get rid of what hangs on it.	Воно не змогло позбутися того, що на ньому висить.
+Wipe it with a brass brush.	Витріть його латунною щіткою.
+Put it back into its dock.	Поверніть його до дока.
+The head takes it again by itself.	Голова сама візьме його знову.
+There is no right nozzle in the head	У голові немає потрібного сопла
+Look whether something holds it.	Погляньте, чи його щось не тримає.
+The nozzle is off, so that nothing melts above it.	Сопло вимкнене, щоб над ним нічого не плавилося.
+Look whether something holds the fan.	Погляньте, чи щось не тримає вентилятор.
+Take away what is in its way, then carry on.	Приберіть перешкоду, а тоді продовжте.
+It knows where it was.	Він знає, де був.
+Wipe the nozzle clean, then carry on.	Витріть сопло начисто, а тоді продовжте.
+{1}, {2}% done.	{1}, готово {2}%.
+, for no. {1} of {2}	, для № {1} з {2}
+It is good	Добре
+Write {1} on it: it is known by that.	Напишіть на ній {1}: за цим її впізнають.
+Pull the filament the rest of the way out, and fix its end.	Витягніть філамент до кінця і закріпіть його кінець.
+It should be {1} all through.	Має бути весь {1}.
+Push more	Ще
+Which one?	Яка?
+empty	порожньо
+What goes in?	Що вставляєте?
+{1}, for {2}	{1}, для {2}
+the next part	наступна частина
+More {1}	Більше {1}
+A roll that was on before	Котушка, яка вже стояла
+Another: say what it is	Інший: сказати, що це
+Which roll?	Яка котушка?
+Which colour?	Який колір?
+push the head to the {1} {2} corner	посуньте голову в кут: {1}, {2}
+push the head all the way to the {1}	посуньте голову до упору: {1}
+turn Z down to 0	опустіть Z до 0
+turn Z all the way up	підніміть Z до самого верху
+By hand, {1}{2}{3}.	Рукою: {1}{2}{3}.
+printer's own	плата принтера
+extra	додаткова
+An axis	Вісь
+If it is where it belongs, find its phase out anew.	Якщо він на своєму місці, визначте його фазу знову.
+Check the cables to the printer's own boards.	Перевірте кабелі до власних плат принтера.
+A board does not answer	Плата не відповідає
+A sensor is not reading	Датчик не дає показів
+Switch the machine off at the wall and check the sensors' wires.	Вимкніть машину з розетки й перевірте дроти датчиків.
+A board was told too late	Команди надійшли до плати запізно
+A board stopped	Плата зупинилася
+A motor's driver does not answer	Драйвер двигуна не відповідає
+Check the drivers on the printer's own boards.	Перевірте драйвери на власних платах принтера.
+The bed's own board waits	Плата столу чекає
+Put the file of the Prusa firmware that this printer had last on the card, as PRUSA/FIRMWARE.BBF, and switch the printer off and on.	Покладіть файл прошивки Prusa, яка була в цьому принтері востаннє, на картку як PRUSA/FIRMWARE.BBF, а тоді вимкніть і ввімкніть принтер.
+Switch the printer off at the wall and check the cable to that board.	Вимкніть принтер із розетки й перевірте кабель до цієї плати.
+Switch the printer off at the wall and check the cable to the head.	Вимкніть принтер із розетки й перевірте кабель до голови.
+Look whether the nozzle sits right and its sensor is clean.	Погляньте, чи сопло добре сидить і чи чистий його датчик.
+The app says what it is.	Що це, скаже застосунок.
+The bed's own board says that something is wrong	Плата столу повідомляє про несправність
+The nozzle's load cell is not right	Несправний тензодатчик сопла
+The door was opened	Дверцята відчинили
+Everything is off, as something moved.	Усе вимкнено, бо щось рухалося.
+it pushes more filament at once than the settings allow	подає за раз більше філаменту, ніж дозволяють налаштування
+a macro went wrong	макрос не вдався
+the accelerometer says nothing	акселерометр нічого не показує
+the printer gave it up	принтер здався
+the nozzle came off	сопло відпало
+It has to find its place first	Спершу він має знайти початкове положення
+The queue is full: remove something in the app first	Черга повна: спершу щось вилучіть у застосунку
+It has to be measured in the app first	Спершу це треба виміряти в застосунку
+That cannot be done now	Зараз це неможливо
+Set me up	Налаштуйте мене
+Scan this with your phone's camera.	Відскануйте це камерою телефона.
+I hear your phone	Я чую ваш телефон
+Keep it close until the music ends.	Тримайте його близько, доки не закінчиться музика.
+Joining the Wi-Fi	Підключення до Wi-Fi
+This takes a moment.	Це триватиме хвилинку.
+Wrong Wi-Fi password	Неправильний пароль Wi-Fi
+Try again on your phone.	Спробуйте ще раз на телефоні.
+No such Wi-Fi here	Тут немає такого Wi-Fi
+Check its name on your phone.	Перевірте його назву на телефоні.
+I could not hear that	Не вдалося це розчути
+Turn your phone up and try again.	Зробіть телефон гучнішим і спробуйте ще раз.
+That was for another device	Це було для іншого пристрою
+Scan the code on this screen.	Відскануйте код на цьому екрані.
+The chamber's filter has 100 hours left	Фільтру камери лишилося 100 годин
+The chamber's filter has had its 600 hours: put in a new one, then FILTER_CHANGED	Фільтр камери відпрацював свої 600 годин: поставте новий, а тоді FILTER_CHANGED
+The chamber's filter is new	Фільтр камери новий
+Which hotend is it?	Який це хотенд?
+Is this the hotend for 400 °C?	Це хотенд на 400 °C?
+Its sensor is another one than that of the usual hotend, so the settings go by the one for 400 °C now.	Його датчик не такий, як у звичайного хотенда, тому зараз діють налаштування для того, що на 400 °C.
+The usual one, and it was hot	Звичайний, і він був гарячий
+Then the sensor of the nozzle is broken, or it is another hotend.	Тоді датчик сопла несправний, або це інший хотенд.
+Nothing heats like this	Ніщо так не гріється
+Dock {1}	Док {1}
+Tighten its silver screws.	Затягніть його сріблясті гвинти.
+Then push the head into it by hand until it stops.	Тоді рукою вштовхніть у нього голову до упору.
+It is in it	Вона всередині
+Nothing is changed	Нічого не змінено
+Pull the head out of the docks, to the middle of the bed, before it homes.	Витягніть голову з доків на середину столу, перш ніж вона шукатиме початкове положення.
+That was not in the dock.	Це було не в доку.
+Push the head into it until it stops.	Вштовхніть у нього голову до упору.
+Dock {1} is found	Док {1} знайдено
+It is at {1}, {2}.	Він на {1}, {2}.
+On to dock {1}	Далі до дока {1}
+Once all are found, loosen each of their bolts by exactly one turn.	Коли всі знайдено, послабте кожен з їхніх болтів рівно на один оберт.
+The cleaner is {1}, {2} mm from where it usually is	Очищувач за {1}, {2} мм від звичного місця
+Is the gantry square?	Чи портал прямокутний?
+Take the nozzles out of the first dock and out of the last.	Вийміть сопла з першого дока і з останнього.
+The head puts away its own first.	Голова спершу відкладе своє.
+They are empty	Вони порожні
+It did not get into both docks	Вона не ввійшла в обидва доки
+Look at the first dock and at the last.	Огляньте перший док і останній.
+Both have to be empty.	Обидва мають бути порожні.
+Again	Ще раз
+The gantry is not square	Портал не прямокутний
+The last dock is {1} mm from where the first is, and it should be less than 0.5 mm.	Останній док зсунутий на {1} мм відносно першого, а має бути менше ніж 0,5 мм.
+X and Y are off: loosen the belts, push the gantry against its ends on both sides, and tighten them again.	X і Y вимкнені: послабте ремені, притисніть портал до упорів з обох боків і натягніть їх знову.
+Look again	Поглянути ще раз
+The gantry is square	Портал прямокутний
+The docks are {1} mm apart.	Доки зсунуті на {1} мм.
+Put the nozzles back into their docks.	Поверніть сопла до їхніх доків.
+It could not be found out where nozzle {1} is.	Не вдалося з'ясувати, де сопло {1}.
+Clean it, and look at the sensor beside the bed.	Очистьте його й огляньте датчик біля столу.
+It is tried again when the print goes on	Нова спроба буде, коли друк продовжиться
+The nozzles are too far apart: {1} mm, and {2} mm in height.	Сопла задалеко одне від одного: {1} мм і {2} мм за висотою.
+Look whether they are clean, and sit right in the head and the docks.	Погляньте, чи вони чисті й чи добре сидять у голові та доках.
+All are measured again when the print goes on	Усі виміряють знову, коли друк продовжиться
+There is no nozzle in the head any more.	У голові вже немає сопла.
+It was that of tool {1}	Це було сопло інструмента {1}
+Tool {1} did not stay in its dock	Інструмент {1} не лишився у своєму доку
+Tool {1} was not taken	Інструмент {1} не взято
+Look at that dock and at the head.	Огляньте цей док і голову.
+The bin is full.	Контейнер повний.
+The bin is nearly full	Контейнер майже повний
+It has firmware {1}, and needs 3.0.4 or a newer one of version 3.	Він має прошивку {1}, а потрібна 3.0.4 або новіша з версії 3.
+It does not answer.	Він не відповідає.
+Look at its cable and its power.	Огляньте його кабель і живлення.
+Something is wrong with it, by its number {1}	Він повідомляє про несправність номер {1}
+The MMU needs somebody	MMU потребує когось
+Are the screws of the bed out?	Чи гвинти столу вийняті?
+The heated bed is held by screws while it is carried about.	Під час перевезення стіл із підігрівом тримають гвинти.
+They are marked with a sticker.	Їх позначено наліпкою.
+Take all of them out before you use the printer, or it breaks something.	Вийміть їх усі, перш ніж користуватися принтером, інакше щось зламається.
+They are out	Вони вийняті
+Now the fans	Тепер вентилятори
+How far the head gets.	Докуди дістає голова.
+Keep the door shut	Тримайте дверцята зачиненими
+Now the heaters.	Тепер нагрівачі.
+That takes some minutes	Це триватиме кілька хвилин
+Something is not as it should be	Щось не так, як має бути
+Look at how it is plugged in.	Погляньте, як це під'єднано.
+All is as it should be	Усе так, як має бути
+Nothing is left to do.	Більше нічого робити не треба.
+A cold pull	Холодне витягування
+Load PLA, and see that some of it comes out of the nozzle, if it does at all.	Завантажте PLA й погляньте, чи хоч трохи виходить із сопла.
+It is left to cool down in the nozzle, warmed a little, and then pulled out with what clogs it.	Він холоне в соплі, трохи нагрівається, а тоді його витягують разом із тим, що забиває сопло.
+That takes some 10 minutes.	Це триватиме близько 10 хвилин.
+PLA is in it	PLA всередині
+It cools down now	Тепер він холоне
+Pull it out	Витягніть його
+Take the filament out by hand, also what is still in the extruder.	Вийміть філамент рукою, також те, що лишилося в екструдері.
+Its end should have the shape of the inside of the nozzle, with what clogged it.	Його кінець має мати форму нутра сопла, з тим, що його забивало.
+If it does not, do it again.	Якщо не має, зробіть це ще раз.
+Once more	Ще раз
+The gears of the extruder	Шестерні екструдера
+There may be no filament in it.	У ньому не має бути філаменту.
+Open its cover, and loosen the three screws of the gearbox by one and a half turns.	Відкрийте його кришку й послабте три гвинти редуктора на півтора оберту.
+Then it turns by itself for 20 seconds.	Тоді він сам обертається 20 секунд.
+They are loose	Вони послаблені
+Tighten the screws	Затягніть гвинти
+Tighten all three a little, one after the other in the shape of a star, while it turns.	Затягніть усі три трохи, один за одним у формі зірки, поки він обертається.
+Then tighten them firmly.	Тоді затягніть їх міцно.
+Turn on	Крутити далі
+They are tight	Вони затягнуті
+The belts	Ремені
+Take out what is on the bed, leave the door open, and make it dark.	Зніміть усе зі столу, лишіть дверцята відчиненими й зробіть темно.
+Look at the long free part of the upper belt, at the {1}.	Дивіться на довгу вільну частину верхнього ременя: {1}.
+Go there	Їхати туди
+The {1} belt at {2} Hz	{1} ремінь на {2} Гц
+Try others until it swings the widest.	Шукайте найширше коливання.
+It swings the widest now	Тепер він коливається найширше
+The upper belt swings at {1} Hz and the lower one at {2} Hz: that is too far apart.	Верхній ремінь коливається на {1} Гц, а нижній на {2} Гц: це завелика різниця.
+Loosen both, push the gantry against its ends until it is square, and begin again.	Послабте обидва, притискайте портал до упорів, доки він не стане прямокутним, і почніть знову.
+Begin again	Почати знову
+The belts are too {1}	Ремені занадто {1}
+{1} and {2} N, and it should be {3} N.	{1} і {2} Н, а має бути {3} Н.
+Turn both of their screws by {1} eighths of a turn, to {2} them.	Поверніть обидва їхні гвинти на {1}/8 оберту, щоб їх {2}.
+Leave it so	Лишити так
+The belts are right	Ремені в порядку
+Language	Мова
+Of this app, and of the screen on the printer	Цього застосунку й екрана на принтері
+This translation was made by a machine, and nobody has checked it.	Цей переклад зробила машина, і ніхто його не перевіряв.
+Where it matters, as with heat, mains power and what moves, go by the English.	Де це важливо (тепло, мережева напруга, рухомі частини), зважайте на англійський текст.
+What is not translated yet is in English.	Те, що ще не перекладено, англійською.
+Show it in English	Показати англійською
+I understand	Зрозуміло
+This app can be in {1}, too.	Цей застосунок є й такою мовою: {1}.
+No, thanks	Ні, дякую
+Only a part of it has been checked by people.	Люди перевірили лише частину.
+Back to English	Англійською
+nothing loaded	нічого не завантажено
+all made	усе готово
+held back	відкладено
+the head	голова
+the tool	інструмент
+the mainboard	головна плата
+the table	стільниця
+the bed	стіл
+being made	робиться
+need you	потребують вас
+needs you	потребує вас
+at work	працює
+free	вільно
+resting	відпочиває
+not answering	не відповідає
+this printer	цей принтер
+1 part	1 частина
+{1} parts	частин: {1}
+1 thing	1 річ
+{1} things	речей: {1}
+1 print	1 друк
+{1} prints	друків: {1}
+1 time	один раз
+{1} times	{1}×
+{1} of {2}	{1} з {2}
+Share the queue with another printer	Поділитися чергою з іншим принтером
+Who shares the queue	Хто ділить чергу
+{1} has to come out of the nozzle.	Із сопла має вийти {1}.
+, and	, і
+Empty it, then INDX_BIN_EMPTY, and have the print go on	Спорожніть його, тоді INDX_BIN_EMPTY, і хай друк триває далі
+{1}: it {2}, and should after {3} to {4} mm	{1}: {2}, а має бути від {3} до {4} мм
+stops after {1} mm	зупиняється через {1} мм
+does not stop at its end	не зупиняється в кінці
+{1}: it does not say how fast it turns	{1}: не каже, як швидко обертається
+{1}: {2} turns a minute, and not {3} to {4}	{1}: {2} обертів на хвилину, а не від {3} до {4}
+{1}: {2} °C, and not {3} to {4}	{1}: {2} °C, а не від {3} до {4}
+the nozzle	сопло
+the probe touched nothing	зонд нічого не торкнувся
+something pushed the probe before it went down	щось натиснуло на зонд, перш ніж він опустився
+the probe's pin does not move	штифт зонда не рухається
+Z would have to go faster than max_z_accel and max_z_velocity allow	Z перевищує max_z_accel або max_z_velocity
+the bed is too uneven for fade_end or fade_target	стіл занадто нерівний для fade_end або fade_target
+the probe is not steady	покази зонда нестійкі
+Free the nozzle if something sticks to it.	Звільніть сопло, якщо до нього щось прилипло.
+Then the belt takes away what there is.	Тоді стрічка забере те, що є.
+Translated by a machine	Переклала машина
+Nobody has checked it.	Ніхто цього не перевіряв.
+bed {1} °C	стіл {1} °C
