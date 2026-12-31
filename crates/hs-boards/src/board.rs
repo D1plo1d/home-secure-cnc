@@ -9,6 +9,7 @@ use crate::chore::{self, Asked, Chore};
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
 use crate::fans::{self, Counter};
+use crate::front::{Display, Next as Draws};
 use crate::head::{self, Head, Tells};
 use crate::lights::Tell;
 use crate::line::Line;
@@ -512,6 +513,9 @@ impl Board {
         for cell in program.cell.iter_mut().chain(&mut program.balances) {
             cell.forget();
         }
+        if let Some(front) = &mut program.front {
+            front.forget();
+        }
         if let Some(behind) = &mut program.behind {
             behind.forget();
         }
@@ -999,6 +1003,79 @@ impl Board {
         self.see_to_arms(now);
         self.see_to_shakes(now);
         self.see_to_chore(now);
+        self.see_to_front(now);
+    }
+
+    /// Draws, looks at the knob and for a finger, one thing at a time and only if there is nothing else to say. A board that
+    /// is about to stop its motors by itself is left alone.
+    fn see_to_front(&mut self, now: u64) {
+        if self.step != Step::Ready || self.armed || !self.line.is_free() {
+            return;
+        }
+        let ticks = [self.at(now + 2 * self.ahead()) as u32, self.ticks(0.002)];
+        let Some(front) = self.front_mut() else {
+            return;
+        };
+        let oid = (P::Oid, front.oid);
+        if let Some(knob) = front
+            .knob
+            .filter(|_| !core::mem::replace(&mut front.looks, true))
+        {
+            let parts = [
+                (P::Oid, knob),
+                (P::Clock, ticks[0]),
+                (P::Rest, ticks[1]),
+                (P::Again, 50),
+                // All of them high.
+                (P::Inverts, 7),
+            ];
+            return self.tell(Say::Knob, &parts, &[]);
+        }
+        if let Some((oid, says, bytes)) = front.ask(now) {
+            let parts = [(P::Oid, oid), (P::ReadLen, bytes)];
+            return self.tell(Say::PairSend, &parts, says.bytes());
+        }
+        let place = |[x, y, wide, high]: [u16; 4]| {
+            let all = [(P::X, x), (P::Y, y), (P::Wide, wide), (P::High, high)];
+            all.map(|(part, value)| (part, u32::from(value)))
+        };
+        let reset = front.reset;
+        match front.next(now) {
+            None => {}
+            Some(Draws::Reset(is_high)) => {
+                self.tell(
+                    Say::Set,
+                    &[(P::Oid, reset), (P::Value, is_high.into())],
+                    &[],
+                );
+            }
+            Some(Draws::Bytes(is_on, is_data, bytes)) => {
+                let flags = u32::from(!is_on) | u32::from(is_data) << 1;
+                self.tell(Say::Display, &[oid, (P::Flags, flags)], bytes.bytes());
+            }
+            Some(Draws::Fill(at, colour)) => {
+                let [x, y, wide, high] = place(at);
+                let parts = [oid, x, y, wide, high, (P::Colour, colour)];
+                self.tell(Say::Fill, &parts, &[]);
+            }
+            Some(Draws::Letters(at, [ground, ink])) => {
+                let [x, y, wide, high] = place(at);
+                let colours = [(P::Ground, ground), (P::Ink, ink)];
+                let parts = [oid, x, y, wide, high, colours[0], colours[1]];
+                self.tell(Say::Letters, &parts, &[]);
+            }
+            Some(Draws::More(bytes)) => self.tell(Say::MoreLetters, &[oid], bytes.bytes()),
+        }
+    }
+
+    /// What it has at its front.
+    pub(crate) fn front(&self) -> Option<&Display> {
+        self.program.as_ref()?.front.as_ref()
+    }
+
+    /// See [`Self::front`].
+    pub(crate) fn front_mut(&mut self) -> Option<&mut Display> {
+        self.program.as_mut()?.front.as_mut()
     }
 
     /// Whether a job waits for an MMU. It feels for nothing meanwhile, however low the nozzle is.
@@ -2837,8 +2914,22 @@ impl Board {
                     shakes.hear(now, sequence, bytes);
                 }
             }
+            Hear::Knob => {
+                let known = part(P::Known) as u8;
+                if let Some(front) = self.front_mut().filter(|front| front.knob == Some(oid)) {
+                    let new = front.hear_knob(known, bytes);
+                    if new > 0 {
+                        let parts = [(P::Oid, oid), (P::Count, new.into())];
+                        self.tell(Say::KnobHeard, &parts, &[]);
+                    }
+                }
+            }
             Hear::Pair | Hear::OldPair => {
                 let is_there = part(P::WiresSay) == 0;
+                let front = self.program.as_mut().and_then(|p| p.front.as_mut());
+                if front.is_some_and(|front| front.hear_finger(now, oid, is_there, bytes)) {
+                    return;
+                }
                 if is_there && self.is_answer(oid, true, bytes) {
                     return;
                 }

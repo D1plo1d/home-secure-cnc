@@ -3,7 +3,7 @@
 //! Which screen there is now, and what a finger on it does.
 
 use crate::code::Code;
-use crate::font::Font;
+use crate::font::{Font, Size};
 use crate::scene::{Colour, Look, Rect, Scene, colour};
 use crate::words;
 use alloc::format;
@@ -85,15 +85,21 @@ const SAYS: u32 = 5_000;
 /// was not there yet when they began to.
 const SETTLES: u32 = 350;
 
+/// The most answers that there is room for.
+const MANY: usize = 7;
+
 /// The space at the sides.
 const SIDE: i32 = 12;
-const FULL: i32 = 320 - 2 * SIDE;
 /// Where what is below the machine's name begins.
 const TOP: i32 = 52;
 
 /// The screen of a machine.
 #[derive(Debug, Default)]
 pub struct Panel {
+    size: Size,
+    /// What pressing the knob would press, if somebody uses that and not a finger.
+    focus: Option<Act>,
+    by_knob: bool,
     page: Page,
     /// Which of the machines it shows, and where in it somebody puts filament.
     machine: usize,
@@ -129,6 +135,14 @@ fn past(now: u32, since: u32, than: u32) -> bool {
 }
 
 impl Panel {
+    /// One that has so many pixels.
+    pub fn new(size: Size) -> Self {
+        Self {
+            size,
+            ..Self::default()
+        }
+    }
+
     /// A dark screen is off: nothing is made, and nobody has touched it for ten minutes.
     pub fn is_dark(&self) -> bool {
         self.dark
@@ -165,6 +179,7 @@ impl Panel {
             return;
         };
         self.used = now;
+        self.by_knob = false;
         match &mut self.finger {
             Some(finger) => finger.at = (x, y),
             None => {
@@ -174,6 +189,64 @@ impl Panel {
                 self.finger = Some(Finger { on, at: (x, y) });
             }
         }
+    }
+
+    /// Somebody has turned a knob, by so many clicks to the right, or pressed it. What it presses has a frame. To be called
+    /// before [`Self::look`].
+    pub fn knob<F: Files>(
+        &mut self,
+        now: u32,
+        turned: i32,
+        pressed: bool,
+        shop: &mut Shop<F>,
+        drives: &mut [&mut dyn Drive],
+    ) {
+        if turned == 0 && !pressed {
+            return;
+        }
+        self.used = now;
+        // At first it only shows where it is.
+        if core::mem::take(&mut self.dark) || !core::mem::replace(&mut self.by_knob, true) {
+            return;
+        }
+        if turned != 0 {
+            let all = self.in_order();
+            let is = all
+                .iter()
+                .position(|act| Some(act) == self.focus.as_ref())
+                .unwrap_or(0) as i32;
+            // It ends at both ends, so that nobody gets to what stops everything by turning too far.
+            let to = (is + turned).clamp(0, (all.len() as i32 - 1).max(0));
+            self.focus = all.into_iter().nth(to as usize);
+        } else if past(now, self.settled, SETTLES)
+            && let Some(act) = self.focus.clone()
+            && self.scene.buttons.iter().any(|button| button.act == act)
+        {
+            self.press(now, act, shop, drives);
+        }
+    }
+
+    /// What can be pressed, as one reads.
+    fn in_order(&self) -> Vec<Act> {
+        let mut all: Vec<_> = self.scene.buttons.iter().collect();
+        all.sort_by_key(|button| (button.at.y, button.at.x));
+        all.into_iter().map(|button| button.act.clone()).collect()
+    }
+
+    /// Where a knob begins: at what one most likely wants, and never at what stops everything.
+    fn first(scene: &Scene) -> Option<Act> {
+        let top = scene.size.at(TOP - 8);
+        let is = |button: &&crate::scene::Button| match button.look {
+            Some(Look::Main) => Some(0),
+            // The way back is at the top.
+            Some(Look::Side) if button.at.y > top => Some(1),
+            None if button.at.y > top => Some(2),
+            Some(Look::Side) | None => Some(3),
+            Some(Look::Stop) => None,
+        };
+        let all = scene.buttons.iter().filter(|button| is(button).is_some());
+        let first = all.min_by_key(is);
+        first.map(|button| button.act.clone())
     }
 
     fn under(&self, (x, y): (i32, i32)) -> Option<Act> {
@@ -221,8 +294,40 @@ impl Panel {
             let here = self.under(finger.at);
             finger.on.clone().filter(|on| here.as_ref() == Some(on))
         });
+        let mut scene = self.compose(now, shop, drives, pressed.clone());
+        if self.by_knob {
+            let is_there = |button: &crate::scene::Button| Some(&button.act) == self.focus.as_ref();
+            if !scene.buttons.iter().any(is_there) {
+                self.focus = Self::first(&scene);
+                scene = self.compose(now, shop, drives, pressed);
+            }
+        }
+        self.dark = past(now, self.used, SLEEPS) && past(now, self.busy, SLEEPS);
+        let places = |scene: &Scene| -> Vec<(Rect, Act)> {
+            let all = scene.buttons.iter();
+            all.map(|b| (b.at, b.act.clone())).collect()
+        };
+        if places(&scene) != places(&self.scene) {
+            self.settled = now;
+        }
+        let changed = scene != self.scene;
+        self.scene = scene;
+        changed
+    }
+
+    /// Everything that there is to see now.
+    fn compose<F: Files>(
+        &mut self,
+        now: u32,
+        shop: &Shop<F>,
+        drives: &[&mut dyn Drive],
+        pressed: Option<Act>,
+    ) -> Scene {
+        let count = shop.stations.len().min(drives.len());
         let mut scene = Scene {
             pressed,
+            focus: self.focus.clone().filter(|_| self.by_knob),
+            size: self.size,
             ..Scene::default()
         };
         match shop.stations.get(self.machine).filter(|_| count > 0) {
@@ -270,25 +375,16 @@ impl Panel {
                 None => empty(&mut scene, self.is_owned),
             },
         }
-        self.dark = past(now, self.used, SLEEPS) && past(now, self.busy, SLEEPS);
-        let places = |scene: &Scene| -> Vec<(Rect, Act)> {
-            let all = scene.buttons.iter();
-            all.map(|b| (b.at, b.act.clone())).collect()
-        };
-        if places(&scene) != places(&self.scene) {
-            self.settled = now;
-        }
-        let changed = scene != self.scene;
-        self.scene = scene;
-        changed
+        scene
     }
 }
 
 /// Nobody has said yet what it drives.
 fn empty(scene: &mut Scene, is_owned: bool) {
+    let full = scene.wide() - 2 * SIDE;
     let y = scene.lines(
         (SIDE, 70),
-        FULL,
+        full,
         2,
         Font::Strong,
         colour::INK,
@@ -301,20 +397,21 @@ fn empty(scene: &mut Scene, is_owned: bool) {
         true => "Say so in the app on your phone. It then goes through everything with you.",
         false => "Scan the code that came with it, and say in the app which printer it is.",
     };
-    scene.lines((SIDE, y + 6), FULL, 4, Font::Small, colour::MUTED, how);
+    scene.lines((SIDE, y + 6), full, 4, Font::Small, colour::MUTED, how);
 }
 
 /// Has somebody set it up: the code for their phone, and beside it how that goes.
 fn invite(scene: &mut Scene, code: Arc<Code>, stands: Setup) {
-    let side = (240 - code.wide()) / 2;
-    let x = side + code.wide() + 10;
+    let across = scene.size.takes(code.wide(scene.size));
+    let side = (240 - across) / 2;
+    let x = side + across + 10;
     scene.code(side, side, code);
     let (title, text) = words::setting_up(stands);
     let colour = match stands {
         Setup::Waiting | Setup::Hearing | Setup::Joining => colour::INK,
         _ => colour::BRICK,
     };
-    let wide = 320 - x - 6;
+    let wide = scene.wide() - x - 6;
     let y = scene.lines((x, side + 8), wide, 4, Font::Small, colour, title);
     scene.lines((x, y + 10), wide, 5, Font::Small, colour::MUTED, text);
 }
@@ -335,6 +432,11 @@ struct On<'a, F> {
 }
 
 impl<F: Files> On<'_, F> {
+    /// How wide all is that is below each other.
+    fn full(&self) -> i32 {
+        self.scene.wide() - 2 * SIDE
+    }
+
     fn on(&self) -> &Spot {
         &self.station.spots[self.spot]
     }
@@ -453,15 +555,17 @@ impl<F: Files> On<'_, F> {
         if self.is_on() {
             // This one works at once, whatever else there is, and also if the rest is locked.
             let act = self.command(CommandWhat::Stop);
+            let right = self.scene.wide();
             self.scene
-                .button(Rect::new(240, 4, 72, 40), Look::Stop, "Stop", act);
+                .button(Rect::new(right - 80, 4, 72, 40), Look::Stop, "Stop", act);
         }
     }
 
     /// The machine's name and how hot it is, and the button that stops everything.
     fn top(&mut self) {
+        let full = self.full();
         self.stop();
-        let wide = if self.is_on() { 220 } else { FULL };
+        let wide = if self.is_on() { full - 76 } else { full };
         if let Some(why) = self.says {
             self.scene
                 .lines((SIDE, 6), wide, 2, Font::Small, colour::BRICK, why);
@@ -472,7 +576,7 @@ impl<F: Files> On<'_, F> {
         if several {
             name.push_str("  ›");
             self.scene
-                .press(Rect::new(0, 0, 232, 46), "Next machine", Act::Next);
+                .press(Rect::new(0, 0, full - 64, 46), "Next machine", Act::Next);
         }
         self.scene
             .text(SIDE, 6, wide, Font::Small, colour::INK, &name);
@@ -501,13 +605,35 @@ impl<F: Files> On<'_, F> {
     /// Buttons at the bottom: one, two next to each other, or more in two rows. Returns where
     /// they begin.
     fn choices(&mut self, choices: &[Choice<'_>]) -> i32 {
+        let full = self.full();
         const HIGH: i32 = 46;
-        let half = (FULL - 8) / 2;
+        let half = (full - 8) / 2;
         if self.shop.screen_locked && !choices.is_empty() {
             let words = "Its buttons are locked. Use the app.";
             self.scene
-                .text(SIDE, 212, FULL, Font::Small, colour::MUTED, words);
+                .text(SIDE, 212, full, Font::Small, colour::MUTED, words);
             return 206;
+        }
+        if let [_, others @ ..] = choices
+            && others.len() > 3
+        {
+            // Many short ones: three next to each other, below the first.
+            let rows = others.len().div_ceil(3) as i32;
+            let top = 232 - (rows + 1) * (HIGH + 2);
+            let wide = (full - 12) / 3;
+            for (k, (look, label, act)) in choices.iter().enumerate() {
+                let at = match (k as i32 - 1).max(0) {
+                    _ if k == 0 => Rect::new(SIDE, top, full, HIGH),
+                    k => Rect::new(
+                        SIDE + k % 3 * (wide + 6),
+                        top + (1 + k / 3) * (HIGH + 2),
+                        wide,
+                        HIGH,
+                    ),
+                };
+                self.scene.button(at, *look, label, act.clone());
+            }
+            return top;
         }
         let (upper, lower) = choices.split_at(match choices.len() {
             0..=2 => 0,
@@ -517,7 +643,7 @@ impl<F: Files> On<'_, F> {
         let mut top = 232;
         for row in [lower, upper].into_iter().filter(|row| !row.is_empty()) {
             top -= HIGH;
-            let wide = if row.len() == 1 { FULL } else { half };
+            let wide = if row.len() == 1 { full } else { half };
             for (k, (look, label, act)) in row.iter().enumerate() {
                 let x = SIDE + k as i32 * (half + 8);
                 self.scene
@@ -530,15 +656,16 @@ impl<F: Files> On<'_, F> {
 
     /// One thing to say, and what can be done about it.
     fn say(&mut self, title: &str, text: &str, bad: bool, choices: &[Choice<'_>]) {
+        let full = self.full();
         let below = self.choices(choices);
         let ink = if bad { colour::BRICK } else { colour::INK };
         let y = self
             .scene
-            .lines((SIDE, TOP), FULL, 2, Font::Strong, ink, title)
+            .lines((SIDE, TOP), full, 2, Font::Strong, ink, title)
             + 3;
         let most = ((below - y) / Font::Small.line()).max(0) as usize;
         self.scene
-            .lines((SIDE, y), FULL, most, Font::Small, colour::MUTED, text);
+            .lines((SIDE, y), full, most, Font::Small, colour::MUTED, text);
     }
 
     // ---- How it stands ----
@@ -568,6 +695,7 @@ impl<F: Files> On<'_, F> {
     /// What is loaded: a dot of its colour and its name. If there are several places, a dot for
     /// each, unless it is at work and uses one.
     fn loaded(&mut self, y: i32) {
+        let full = self.full();
         let station = self.station;
         if station.spots.len() > 1 && !self.status.job {
             for (k, spot) in station.spots.iter().enumerate() {
@@ -581,7 +709,7 @@ impl<F: Files> On<'_, F> {
             self.scene.text(
                 SIDE,
                 y,
-                FULL,
+                full,
                 Font::Small,
                 colour::MUTED,
                 "No filament in it",
@@ -597,12 +725,13 @@ impl<F: Files> On<'_, F> {
         if let Some(left) = self.roll().and_then(words::left) {
             words = format!("{words}, {left}");
         }
-        let wide = SIDE + FULL - x;
+        let wide = SIDE + full - x;
         self.scene
             .text(x, y, wide, Font::Small, colour::INK, &words);
     }
 
     fn home(&mut self) {
+        let full = self.full();
         let (station, status) = (self.station, self.status);
         let is_belt = matches!(station.config.can.shape, Shape::Belt(_));
         let cuts = !station.config.can.tools.has(Kind::Printer);
@@ -631,6 +760,9 @@ impl<F: Files> On<'_, F> {
         }
         if station.guide.is_some() {
             return self.guide();
+        }
+        if let Some(asks) = station.prompt() {
+            return self.prompt(asks);
         }
         if let Some(off) = station.off.and_then(|id| self.shop.roll(id)) {
             let name = roll_name(&off.id);
@@ -730,11 +862,38 @@ impl<F: Files> On<'_, F> {
                 self.say(&title, "It comes from another printer.", false, &[]);
                 if let Some((got, len)) = self.shop.fetch_stands(self.i) {
                     let done = got as f32 / len.max(1) as f32;
-                    self.scene.bar(Rect::new(SIDE, 142, FULL, 8), done);
+                    self.scene.bar(Rect::new(SIDE, 142, full, 8), done);
                 }
             }
             Work::Clear | Work::Making(_) => self.ready(),
         }
+    }
+
+    /// What a macro of the printer's own asks somebody. While the printer is still at the last answer there is nothing to press.
+    fn prompt(&mut self, asks: &hs_macro::Prompt) {
+        let is_at_it = self.status.state == State::Errand;
+        let text = match is_at_it {
+            true => "One moment".into(),
+            false => asks.texts.join(" "),
+        };
+        let first = asks.buttons.iter().position(|b| b.style == "primary");
+        let mut choices: Vec<Choice<'_>> = Vec::new();
+        for (k, button) in asks.buttons.iter().enumerate().take(MANY) {
+            let look = match k == first.unwrap_or(0) {
+                true => Look::Main,
+                false => Look::Side,
+            };
+            let act = self.command(CommandWhat::Say(button.does.clone()));
+            choices.push((look, &button.label, act));
+        }
+        if asks.buttons.is_empty() {
+            let act = self.command(CommandWhat::Say(
+                "RESPOND TYPE=command MSG=action:prompt_end".into(),
+            ));
+            choices.push((Look::Side, "Close", act));
+        }
+        let choices = if is_at_it { &[][..] } else { &choices };
+        self.say(&asks.title, &text, false, choices);
     }
 
     /// Some of its axes have no switch, and it does not know where they are.
@@ -857,12 +1016,13 @@ impl<F: Files> On<'_, F> {
 
     /// Something is being made.
     fn progress(&mut self) {
+        let full = self.full();
         let (station, status) = (self.station, self.status);
         let name = self.making();
         self.scene.text(
             SIDE,
             TOP,
-            FULL,
+            full,
             Font::Strong,
             colour::INK,
             or(&name, "This job"),
@@ -871,7 +1031,7 @@ impl<F: Files> On<'_, F> {
         let whole = format!("{}%", (done * 100.0) as u32);
         let wide = self
             .scene
-            .text(SIDE, 76, FULL, Font::Large, colour::INK, &whole);
+            .text(SIDE, 76, full, Font::Large, colour::INK, &whole);
         let seconds = station.work.job().map_or(0, |job| self.names(&job).seconds);
         let left = match status.minutes_left {
             Some(minutes) if minutes > 0 => f32::from(minutes) * 60.0,
@@ -902,19 +1062,19 @@ impl<F: Files> On<'_, F> {
             _ => doing.into(),
         };
         let x = SIDE + wide + 16;
-        let room = SIDE + FULL - x;
+        let room = SIDE + full - x;
         self.scene
             .text(x, 90, room, Font::Small, colour::INK, &time);
         self.scene
             .text(x, 109, room, Font::Small, colour::MUTED, &doing);
-        self.scene.bar(Rect::new(SIDE, 140, FULL, 8), done);
+        self.scene.bar(Rect::new(SIDE, 140, full, 8), done);
         let short = self.short();
         if short > 0.0 {
             let roll = self.roll();
             let short = words::amount(short, roll.map_or(0.0, |roll| roll.size.weight));
             let text = format!("About {short} short: it will wait for more");
             self.scene
-                .text(SIDE, 158, FULL, Font::Small, colour::BRASS, &text);
+                .text(SIDE, 158, full, Font::Small, colour::BRASS, &text);
         } else if !cuts {
             self.loaded(158);
         }
@@ -1262,7 +1422,7 @@ impl<F: Files> On<'_, F> {
     fn tag(&mut self, roll: &hs_shop::Roll) {
         let font = Font::Strong;
         let name = roll_name(&roll.id);
-        let at = Rect::new(SIDE, 146, font.wide(name) + 20, 32);
+        let at = Rect::new(SIDE, 146, self.scene.measure(font, name) + 20, 32);
         self.scene.block(at, 6, colour::SUNK);
         self.scene
             .text(at.x + 10, at.y + 4, 200, font, colour::BRASS, name);
@@ -1271,6 +1431,7 @@ impl<F: Files> On<'_, F> {
     // ---- Changing the filament ----
 
     fn guide(&mut self) {
+        let full = self.full();
         let Some(guide) = &self.station.guide else {
             return;
         };
@@ -1381,7 +1542,7 @@ impl<F: Files> On<'_, F> {
             }
         }
         if let Some(done) = warming {
-            self.scene.bar(Rect::new(SIDE, 142, FULL, 8), done);
+            self.scene.bar(Rect::new(SIDE, 142, full, 8), done);
         }
     }
 
@@ -1390,7 +1551,7 @@ impl<F: Files> On<'_, F> {
         self.stop();
         self.scene
             .button(Rect::new(8, 4, 68, 40), Look::Side, "Back", Act::Show(back));
-        let wide = if self.is_on() { 144 } else { 224 };
+        let wide = self.full() - if self.is_on() { 152 } else { 72 };
         let y = 4 + (40 - Font::Strong.line()) / 2;
         self.scene
             .text(88, y, wide, Font::Strong, colour::INK, title);
@@ -1429,7 +1590,7 @@ impl<F: Files> On<'_, F> {
     fn rows(&mut self, rows: Vec<(String, Act)>) {
         const HIGH: i32 = 36;
         for (k, (label, act)) in rows.into_iter().enumerate() {
-            let at = Rect::new(8, 48 + k as i32 * (HIGH + 2), 304, HIGH);
+            let at = Rect::new(8, 48 + k as i32 * (HIGH + 2), self.scene.wide() - 16, HIGH);
             let pressed = self.scene.pressed.as_ref() == Some(&act);
             let ground = if pressed {
                 colour::PRESSED
@@ -1583,7 +1744,8 @@ impl<F: Files> On<'_, F> {
         self.heading(back, "What is it?");
         for (k, kind) in words::KINDS.iter().enumerate() {
             let (column, row) = ((k % 2) as i32, (k / 2) as i32);
-            let at = Rect::new(8 + column * 154, 48 + row * 48, 150, 44);
+            let wide = (self.scene.wide() - 12) / 2;
+            let at = Rect::new(8 + column * wide, 48 + row * 48, wide - 4, 44);
             let act = Act::Show(Page::Colours(k));
             self.scene.button(at, Look::Side, kind, act);
         }
@@ -1594,7 +1756,8 @@ impl<F: Files> On<'_, F> {
         let kind = words::KINDS.get(kind).copied().unwrap_or("PLA");
         for (k, (hex, name)) in words::COLOURS.iter().enumerate() {
             let (column, row) = ((k % 4) as i32, (k / 4) as i32);
-            let at = Rect::new(8 + column * 77, 50 + row * 63, 73, 58);
+            let wide = (self.scene.wide() - 12) / 4;
+            let at = Rect::new(8 + column * wide, 50 + row * 63, wide - 4, 58);
             let material = Material {
                 kind: kind.into(),
                 colour: (*hex).into(),

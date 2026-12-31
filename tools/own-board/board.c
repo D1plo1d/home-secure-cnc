@@ -18,7 +18,8 @@
 // `cell=KIND,DOUT,SCLK,HERTZ,INPUTS` for what reads a load cell: an HX717 (0), a CS1237, an ADS1220, for which these are
 // the pins that say that it has something new and that pick it out, or an ADS131M0x with so many
 // inputs, up to four of them, or `coil=ADDRESS[,INTB]` for an LDC1612 with
-// a coil on two wires. Pins are by their numbers.
+// a coil on two wires, or `front=CS,DC,RESET,SCL,SDA,FILE` for the display of one of Prusa's, what feels a finger, and
+// where that shows and is told what it does (`struct front_shows`). Pins are by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
@@ -36,6 +37,7 @@
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -495,10 +497,19 @@ static void cell_clock(struct cell *c, uint8_t value);
 static uint8_t cell_read(struct cell *c);
 static struct cell *cell_of(uint8_t pin, uint8_t is_clock);
 
+static void front_starts(void);
+static void finger_wires(uint8_t pin, uint8_t is);
+static uint8_t has_front, front_reset;
+
 static void
 set(uint8_t pin, uint8_t value)
 {
     value = !!value;
+    if (has_front) {
+        finger_wires(pin, value);
+        if (pin == front_reset && !value)
+            front_starts();
+    }
     struct wire *w = wire_of(pin);
     if (w)
         wire_is(w, value, now);
@@ -534,6 +545,306 @@ set(uint8_t pin, uint8_t value)
     outputs[pin] = value;
 }
 
+/****************************************************************
+ * What is at the front of one of Prusa's
+ ****************************************************************/
+
+// A display and what feels a finger. How it is told is as with src/stm32/display_dma.c of github.com/hyiger/coreone-indx-klipper,
+// which has a chip send it on: here so much is only on its way for as long. What it shows is in a file that the other end reads
+#define FRONT_WIDE 480
+#define FRONT_HIGH 320
+#define FRONT_ROOM 512
+#define FRONT_PIECE 48
+static struct {
+    uint8_t is_there, cs, dc, reset, scl, sda;
+    // When each piece that is on its way is through, and where in that the next one goes
+    uint64_t through[FRONT_ROOM], last;
+    uint32_t at;
+    // How long a byte takes
+    uint32_t byte;
+    // The display: the command it is told, how many bytes of that, and where it draws
+    uint8_t command, is_awake, colours, way;
+    uint32_t count;
+    uint16_t from[2], to[2], x, y;
+    uint8_t place[4], pixel[3];
+    // Letters: how many pixels are still to come, and the colours between both
+    uint32_t left;
+    uint8_t mixes[16][3];
+    // What feels a finger: what is on both wires, and what it is told or says, bit by bit
+    uint8_t clock, data, holds, state, bits, byte_is, is_new;
+    uint16_t place_is, places;
+} front;
+static struct front_shows {
+    uint8_t picture[FRONT_WIDE * FRONT_HIGH * 3];
+    // Whether it is on, how bright, and what somebody did wrong with it; how much was on its way at most
+    uint8_t is_on, light;
+    uint16_t wrong, most;
+    // Where a finger is, and whether anything feels one
+    uint16_t finger, x, y, has_touch;
+} *shows;
+
+#if CONFIG_HAVE_PUPPYBUS || HAS_LONG
+static void
+front_starts(void)
+{
+    front.is_awake = front.colours = front.way = front.command = 0;
+    shows->is_on = 0;
+}
+
+// The display gets a byte
+static void
+front_hears(uint8_t is_data, uint8_t byte)
+{
+    if (!outputs[front.reset]) {
+        shows->wrong |= 1;
+        return;
+    }
+    if (!is_data) {
+        front.command = byte;
+        front.count = 0;
+        if (byte == 0x11)
+            front.is_awake = 1;
+        else if (byte == 0x29 || byte == 0x28)
+            shows->is_on = byte == 0x29 && front.is_awake;
+        else if (byte == 0x2c) {
+            front.x = front.from[0];
+            front.y = front.from[1];
+        }
+        return;
+    }
+    uint32_t i = front.count++;
+    switch (front.command) {
+    case 0x36: front.way = byte; break;
+    case 0x3a: front.colours = byte; break;
+    case 0x51: shows->light = byte; break;
+    case 0x2a:
+    case 0x2b:
+        if (i < 4)
+            front.place[i] = byte;
+        if (i == 3) {
+            int k = front.command - 0x2a;
+            front.from[k] = front.place[0] << 8 | front.place[1];
+            front.to[k] = front.place[2] << 8 | front.place[3];
+            if (front.to[k] >= (k ? FRONT_HIGH : FRONT_WIDE) || front.from[k] > front.to[k])
+                shows->wrong |= 2;
+        }
+        break;
+    case 0x2c:
+        // Three bytes a pixel, blue first, landscape
+        if (front.colours != 0x66 || front.way != 0xe0 || !front.is_awake)
+            shows->wrong |= 4;
+        front.pixel[i % 3] = byte;
+        if (i % 3 != 2)
+            break;
+        if (front.y > front.to[1]) {
+            shows->wrong |= 8;
+            break;
+        }
+        if (front.x < FRONT_WIDE && front.y < FRONT_HIGH)
+            for (int k = 0; k < 3; k++)
+                shows->picture[3 * (front.y * FRONT_WIDE + front.x) + k] = front.pixel[2 - k];
+        if (front.x++ == front.to[0]) {
+            front.x = front.from[0];
+            front.y++;
+        }
+    }
+}
+
+// Something is on its way to it, which has no room for more than so many of these
+static void
+front_push(uint8_t is_on, uint8_t is_data, const uint8_t *bytes, uint32_t len, uint32_t times)
+{
+    uint64_t since = now;
+    while (front.through[front.at] > now)
+        if (timer_read_time(), now - since > CONFIG_CLOCK_FREQ / 2)
+            shutdown("display_dma ring stall");
+    uint64_t begins = front.last > now ? front.last : now;
+    front.last = begins + (uint64_t)len * times * front.byte;
+    front.through[front.at] = front.last;
+    front.at = (front.at + 1) % FRONT_ROOM;
+    uint16_t waits = 0;
+    for (int i = 0; i < FRONT_ROOM; i++)
+        waits += front.through[i] > now;
+    if (waits > shows->most)
+        shows->most = waits;
+    for (; is_on && times; times--)
+        for (uint32_t i = 0; i < len; i++)
+            front_hears(is_data, bytes[i]);
+}
+
+static void
+front_place(uint32_t *at)
+{
+    uint8_t two[2][4], commands[] = { 0x2a, 0x2b, 0x2c };
+    for (int k = 0; k < 2; k++) {
+        uint32_t from = at[k], to = at[k] + at[k + 2] - 1;
+        two[k][0] = from >> 8;
+        two[k][1] = from;
+        two[k][2] = to >> 8;
+        two[k][3] = to;
+        front_push(1, 0, &commands[k], 1, 1);
+        front_push(1, 1, two[k], 4, 1);
+    }
+    front_push(1, 0, &commands[2], 1, 1);
+}
+
+void
+command_config_display_dma(uint32_t *args)
+{
+    if (!front.is_there || args[2] || args[4] != front.cs || args[5] != front.dc)
+        shutdown("There is no such display");
+    front.byte = 8ull * CONFIG_CLOCK_FREQ / args[3];
+}
+DECL_COMMAND(command_config_display_dma,
+             "config_display_dma oid=%c spi_bus=%u mode=%u rate=%u cs_pin=%u dc_pin=%u");
+DECL_ENUMERATION("spi_bus", "spi6_PG12_PG14_PG13", 6);
+
+void
+command_display_dma_seg(uint32_t *args)
+{
+    if (args[2] > FRONT_PIECE)
+        shutdown("display_dma segment too long");
+    front_push(!(args[1] & 1), args[1] >> 1 & 1, command_decode_ptr(args[3]), args[2], 1);
+}
+DECL_COMMAND(command_display_dma_seg, "display_dma_seg oid=%c flags=%u data=%*s");
+
+void
+command_display_dma_fill(uint32_t *args)
+{
+    uint8_t colour[FRONT_PIECE];
+    for (int i = 0; i < FRONT_PIECE; i++)
+        colour[i] = args[5] >> (16 - 8 * (i % 3));
+    uint32_t pixels = args[3] * args[4];
+    if (!pixels)
+        return;
+    front_place(&args[1]);
+    if (pixels >= FRONT_PIECE / 3)
+        front_push(1, 1, colour, FRONT_PIECE, pixels / (FRONT_PIECE / 3));
+    if (pixels % (FRONT_PIECE / 3))
+        front_push(1, 1, colour, pixels % (FRONT_PIECE / 3) * 3, 1);
+}
+DECL_COMMAND(command_display_dma_fill, "display_dma_fill oid=%c x=%u y=%u w=%u h=%u color=%u");
+
+void
+command_display_dma_aa(uint32_t *args)
+{
+    if (front.left)
+        shows->wrong |= 16;
+    for (int i = 0; i < 16; i++)
+        for (int k = 0; k < 3; k++) {
+            int ink = args[5] >> (16 - 8 * k) & 255, ground = args[6] >> (16 - 8 * k) & 255;
+            front.mixes[i][k] = ground + (ink - ground) * i / 15;
+        }
+    front_place(&args[1]);
+    front.left = args[3] * args[4];
+}
+DECL_COMMAND(command_display_dma_aa, "display_dma_aa oid=%c x=%u y=%u w=%u h=%u fg=%u bg=%u");
+
+void
+command_display_dma_aa_data(uint32_t *args)
+{
+    uint8_t *data = command_decode_ptr(args[2]), out[FRONT_PIECE], len = 0;
+    for (uint32_t i = 0; i < args[1]; i++)
+        for (int k = 0; k <= (data[i] & 15) && front.left; k++, front.left--) {
+            memcpy(&out[len], front.mixes[data[i] >> 4], 3);
+            if ((len += 3) == FRONT_PIECE) {
+                front_push(1, 1, out, len, 1);
+                len = 0;
+            }
+        }
+    if (len)
+        front_push(1, 1, out, len, 1);
+}
+DECL_COMMAND(command_display_dma_aa_data, "display_dma_aa_data oid=%c data=%*s");
+
+// What a GT911 has written at a place
+static uint8_t
+finger_get(uint16_t at)
+{
+    static const char is[] = "911";
+    if (at >= 0x8140 && at < 0x8144)
+        return is[at - 0x8140];
+    if (at == 0x814e) {
+        // It says so once if something is another
+        static uint16_t was[3];
+        if (memcmp(was, &shows->finger, sizeof(was)))
+            front.is_new = 1;
+        memcpy(was, &shows->finger, sizeof(was));
+        return front.is_new ? 0x80 | shows->finger : 0;
+    }
+    switch (at) {
+    case 0x8150: return shows->y;
+    case 0x8151: return shows->y >> 8;
+    case 0x8152: return shows->x;
+    case 0x8153: return shows->x >> 8;
+    }
+    return 0;
+}
+
+// One of its two wires is another than before. It answers at 0x5d
+enum { FINGER_RESTS, FINGER_CALLED, FINGER_TOLD, FINGER_SAYS };
+static void
+finger_wires(uint8_t pin, uint8_t is)
+{
+    if (!front.is_there || (pin != front.scl && pin != front.sda))
+        return;
+    uint8_t clock = front.clock, data = front.data;
+    if (pin == front.scl)
+        front.clock = is;
+    else
+        front.data = is;
+    if (clock && front.clock && data != front.data && !front.holds) {
+        // It begins, or it is over
+        front.state = front.data ? FINGER_RESTS : FINGER_CALLED;
+        front.bits = 0;
+        return;
+    }
+    if (front.state == FINGER_RESTS || clock == front.clock)
+        return;
+    if (front.clock) {
+        if (front.bits < 8 && front.state != FINGER_SAYS)
+            front.byte_is = front.byte_is << 1 | front.data;
+        else if (front.bits == 8 && front.state == FINGER_SAYS && front.data)
+            // That was enough
+            front.state = FINGER_RESTS;
+        front.bits++;
+        return;
+    }
+    if (front.bits == 8 && front.state != FINGER_SAYS) {
+        uint8_t is_it = shows->has_touch && outputs[front.reset];
+        if (front.state == FINGER_CALLED) {
+            is_it = is_it && front.byte_is >> 1 == 0x5d;
+            if (!(front.byte_is & 1))
+                front.places = 0;
+        } else if (front.places < 2) {
+            front.place_is = front.place_is << 8 | front.byte_is;
+            front.places++;
+        } else {
+            if (front.place_is == 0x814e && !front.byte_is)
+                front.is_new = 0;
+            front.place_is++;
+        }
+        front.holds = is_it;
+        if (!is_it)
+            front.state = FINGER_RESTS;
+        return;
+    }
+    if (front.bits == 9) {
+        front.bits = 0;
+        front.holds = 0;
+        if (front.state == FINGER_CALLED)
+            front.state = front.byte_is & 1 ? FINGER_SAYS : FINGER_TOLD;
+        if (front.state == FINGER_SAYS)
+            front.byte_is = finger_get(front.place_is++);
+    }
+    if (front.state == FINGER_SAYS)
+        front.holds = front.bits < 8 && !(front.byte_is >> (7 - front.bits) & 1);
+}
+#else
+static void front_starts(void) { }
+static void finger_wires(uint8_t pin, uint8_t is) { }
+#endif
+
 struct gpio_out gpio_out_setup(uint8_t pin, uint8_t val) {
     set(pin, val);
     return (struct gpio_out){.pin=pin};
@@ -546,11 +857,19 @@ struct gpio_in gpio_in_setup(uint8_t pin, int8_t pull_up) {
     return (struct gpio_in){.pin=pin};
 }
 void gpio_in_reset(struct gpio_in g, int8_t pull_up) {
+    if (has_front) {
+        finger_wires(g.pin, 1);
+        // Whoever speaks on that waits for each bit, and timers go on meanwhile
+        if (g.pin == front.scl)
+            irq_poll();
+    }
     struct wire *w = wire_of(g.pin);
     if (w)
         wire_let_go(w);
 }
 uint8_t gpio_in_read(struct gpio_in g) {
+    if (has_front && g.pin == front.sda)
+        return !front.holds && front.data;
     struct wire *w = wire_of(g.pin);
     if (w)
         return wire_read(w);
@@ -1496,6 +1815,19 @@ main(int argc, char **argv)
             analog_pins[analog_count++] = NONE;
         } else if (sscanf(argv[i], "notes=%d", &p[0]) == 1) {
             notes_at[notes_count++] = p[0];
+        } else if (!strncmp(argv[i], "front=", 6)) {
+            int q[5], len = 0;
+            sscanf(argv[i], "front=%d,%d,%d,%d,%d,%n", &q[0], &q[1], &q[2], &q[3], &q[4], &len);
+            front.cs = q[0];
+            front.dc = q[1];
+            front.reset = front_reset = q[2];
+            front.scl = q[3];
+            front.sda = q[4];
+            front.clock = front.data = front.is_there = has_front = 1;
+            int file = open(argv[i] + len, O_RDWR);
+            shows = mmap(NULL, sizeof(*shows), PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
+            if (file < 0 || shows == MAP_FAILED)
+                exit(1);
         } else if (!strncmp(argv[i], "log=", 4)) {
             notes_to = fopen(argv[i] + 4, "w");
         } else if (sscanf(argv[i], "shakes=%d,%d,%d", &p[0], &p[1], &p[2]) == 3) {

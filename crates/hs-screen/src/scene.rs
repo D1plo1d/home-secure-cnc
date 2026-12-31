@@ -3,29 +3,33 @@
 //! What is on the screen, as a few boxes and words, and how that becomes pixels.
 
 use crate::code::Code;
-use crate::font::Font;
+use crate::font::{Font, Size};
 use crate::panel::Act;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::hash::{Hash, Hasher};
 
-/// Pixels across.
+/// Pixels across, on a small screen.
 pub const WIDE: usize = 320;
-/// Pixels down.
+/// Pixels down, on a small screen.
 pub const HIGH: usize = 240;
 /// Rows that are drawn, and sent, at once.
 pub const BAND: usize = 4;
-/// How many times that is all of them.
+/// How many times that is all of them, on a small screen.
 pub const BANDS: usize = HIGH / BAND;
 /// What a band is in bytes: two a pixel, five bits of red, six of green and five of blue,
 /// the high byte first, as displays take them.
 pub const BAND_BYTES: usize = WIDE * BAND * 2;
 
-/// What each band shows, as a number that is another if it shows something else.
-pub type Marks = [u32; BANDS];
+/// How many a large screen has.
+const MOST: usize = 320 / BAND;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// What each band shows, as a number that is another if it shows something else. A small screen has fewer of them.
+pub type Marks = [u32; MOST];
+
+/// Red, green and blue.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Colour(pub u8, pub u8, pub u8);
 
 /// The app's colours for the dark: a screen that is on all night should not light the room.
@@ -74,20 +78,23 @@ pub(crate) enum What {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Item {
+    /// In pixels.
     pub(crate) at: Rect,
-    colour: Colour,
+    pub(crate) colour: Colour,
     pub(crate) what: What,
 }
 
 /// Something to press.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Button {
-    /// Where it is.
+    /// Where it is, in pixels.
     pub(crate) at: Rect,
     /// What it does.
     pub(crate) act: Act,
     /// What it says.
     pub label: String,
+    /// How it looks, if it is not something of its own.
+    pub(crate) look: Option<Look>,
 }
 
 impl Button {
@@ -116,10 +123,31 @@ pub struct Scene {
     pub buttons: Vec<Button>,
     /// What a finger is on.
     pub(crate) pressed: Option<Act>,
+    /// What pressing a knob would press, if somebody uses one.
+    pub(crate) focus: Option<Act>,
+    /// How large it is.
+    pub(crate) size: Size,
 }
 
 impl Scene {
+    /// How wide it is, as it is laid out.
+    pub(crate) fn wide(&self) -> i32 {
+        self.size.wide()
+    }
+
+    /// A place in pixels.
+    fn place(&self, at: Rect) -> Rect {
+        let [x, y, right, low] = [at.x, at.y, at.x + at.w, at.y + at.h].map(|v| self.size.at(v));
+        Rect::new(x, y, right - x, low - y)
+    }
+
+    /// How wide a text is, as it is laid out.
+    pub(crate) fn measure(&self, font: Font, text: &str) -> i32 {
+        self.size.takes(font.wide(self.size, text))
+    }
+
     pub(crate) fn block(&mut self, at: Rect, round: i32, colour: Colour) {
+        let (at, round) = (self.place(at), self.size.at(round));
         if at.w > 0 && at.h > 0 {
             let what = What::Box(round.min(at.w / 2).min(at.h / 2));
             self.items.push(Item { at, colour, what });
@@ -136,12 +164,13 @@ impl Scene {
         colour: Colour,
         text: &str,
     ) -> i32 {
-        let text = fitting(font, text, wide);
-        let w = font.wide(&text);
-        let at = Rect::new(x, y, w, font.line());
+        let size = self.size;
+        let text = fitting(size, font, text, size.at(wide));
+        let w = font.wide(size, &text);
+        let at = Rect::new(size.at(x), size.at(y), w, font.pixels(size));
         let what = What::Text(font, text);
         self.items.push(Item { at, colour, what });
-        w
+        size.takes(w)
     }
 
     /// Text in up to `most` lines. Returns where the next would be.
@@ -163,7 +192,7 @@ impl Scene {
             // The last line has all that is left, cut off if need be.
             let end = match i + 1 == most {
                 true => rest.len(),
-                false => line_end(font, rest, wide),
+                false => line_end(self.size, font, rest, self.size.at(wide)),
             };
             self.text(x, y, wide, font, colour, rest[..end].trim_end());
             rest = rest[end..].trim_start();
@@ -174,7 +203,8 @@ impl Scene {
 
     /// A QR code, with its white border.
     pub(crate) fn code(&mut self, x: i32, y: i32, code: Arc<Code>) {
-        let at = Rect::new(x, y, code.wide(), code.wide());
+        let wide = code.wide(self.size);
+        let at = Rect::new(self.size.at(x), self.size.at(y), wide, wide);
         let (colour, what) = (Colour(255, 255, 255), What::Code(code));
         self.items.push(Item { at, colour, what });
     }
@@ -202,23 +232,40 @@ impl Scene {
             (Look::Stop, false) => (colour::BRICK_WASH, colour::INK),
             (Look::Stop, true) => (colour::BRICK, colour::ON_SPRUCE),
         };
-        self.block(at, 10, ground);
+        let has_focus = self.focus.as_ref() == Some(&act);
+        if has_focus {
+            // A frame, with a gap to what is in it.
+            self.block(at, 10, colour::INK);
+            let [frame, gap] =
+                [2, 4].map(|by| Rect::new(at.x + by, at.y + by, at.w - 2 * by, at.h - 2 * by));
+            self.block(frame, 8, colour::GROUND);
+            self.block(gap, 6, ground);
+        } else {
+            self.block(at, 10, ground);
+        }
         // Smaller letters if it would not fit otherwise.
         let room = at.w - 12;
-        let font = match Font::Strong.wide(label) <= room {
+        let font = match self.measure(Font::Strong, label) <= room {
             true => Font::Strong,
             false => Font::Small,
         };
-        let w = font.wide(label).min(room);
+        let w = self.measure(font, label).min(room);
         let (x, y) = (at.x + (at.w - w) / 2, at.y + (at.h - font.line()) / 2);
         self.text(x, y, room, font, ink, label);
-        self.press(at, label, act);
+        let (at, label, look) = (self.place(at), label.into(), Some(look));
+        #[rustfmt::skip]
+        self.buttons.push(Button { at, act, label, look });
     }
 
     /// Only the place of a button, for one that looks like something of its own.
     pub(crate) fn press(&mut self, at: Rect, label: &str, act: Act) {
-        let label = label.into();
-        self.buttons.push(Button { at, act, label });
+        if self.focus.as_ref() == Some(&act) {
+            let below = Rect::new(at.x + 12, at.y + at.h - 2, at.w - 24, 2);
+            self.block(below, 1, colour::INK);
+        }
+        let (at, label, look) = (self.place(at), label.into(), None);
+        #[rustfmt::skip]
+        self.buttons.push(Button { at, act, label, look });
     }
 
     /// The words on it, for tests.
@@ -243,17 +290,26 @@ impl Scene {
         })
     }
 
-    /// Draws the band with this number.
+    /// How many bands there are.
+    pub fn bands(&self) -> usize {
+        self.size.pixels().1 / BAND
+    }
+
+    /// Draws a row of pixels, which there are to be as many of as the screen is wide.
+    pub(crate) fn row(&self, y: i32, row: &mut [Colour]) {
+        row.fill(colour::GROUND);
+        for item in &self.items {
+            if (item.at.y..item.at.y + item.at.h).contains(&y) {
+                item.draw(self.size, y, row);
+            }
+        }
+    }
+
+    /// Draws the band with this number, of a small screen.
     pub fn band(&self, band: usize, out: &mut [u8; BAND_BYTES]) {
         let mut row = [colour::GROUND; WIDE];
         for (i, out) in out.as_chunks_mut::<{ 2 * WIDE }>().0.iter_mut().enumerate() {
-            row.fill(colour::GROUND);
-            let y = (band * BAND + i) as i32;
-            for item in &self.items {
-                if (item.at.y..item.at.y + item.at.h).contains(&y) {
-                    item.draw(y, &mut row);
-                }
-            }
+            self.row((band * BAND + i) as i32, &mut row);
             for (Colour(r, g, b), out) in row.iter().zip(out.as_chunks_mut::<2>().0) {
                 let [r, g, b] = [*r >> 3, *g >> 2, *b >> 3].map(u16::from);
                 *out = (r << 11 | g << 5 | b).to_be_bytes();
@@ -275,14 +331,20 @@ fn over(place: &mut Colour, colour: Colour, much: u32) {
 }
 
 impl Item {
-    fn draw(&self, y: i32, row: &mut [Colour; WIDE]) {
+    /// The colours that it has, for what is drawn over another one.
+    pub(crate) fn colours(&self) -> impl Iterator<Item = Colour> {
+        let black = matches!(self.what, What::Code(_)).then_some(Colour(0, 0, 0));
+        core::iter::once(self.colour).chain(black)
+    }
+
+    fn draw(&self, size: Size, y: i32, row: &mut [Colour]) {
         let Rect { x, y: top, w, h } = self.at;
         match &self.what {
             What::Box(round) => {
                 // How far into a corner this row is, if it is in one.
                 let round = *round;
                 let down = (round - (y - top)).max(round - (top + h - 1 - y)).max(0);
-                for at in x.max(0)..(x + w).min(WIDE as i32) {
+                for at in x.max(0)..(x + w).min(row.len() as i32) {
                     let side = (round - (at - x)).max(round - (x + w - 1 - at)).max(0);
                     let much = match down > 0 && side > 0 {
                         true => corner(round, side, down),
@@ -292,8 +354,8 @@ impl Item {
                 }
             }
             What::Code(code) => {
-                for at in x.max(0)..(x + w).min(WIDE as i32) {
-                    row[at as usize] = match code.is_black(at - x, y - top) {
+                for at in x.max(0)..(x + w).min(row.len() as i32) {
+                    row[at as usize] = match code.is_black(size, at - x, y - top) {
                         true => Colour(0, 0, 0),
                         false => self.colour,
                     };
@@ -301,8 +363,8 @@ impl Item {
             }
             What::Text(font, text) => {
                 let mut pen = x;
-                for letter in text.chars().filter_map(|letter| font.letter(letter)) {
-                    let down = y - top - font.base() - letter.top;
+                for letter in text.chars().filter_map(|letter| font.letter(size, letter)) {
+                    let down = y - top - font.base(size) - letter.top;
                     if (0..letter.high).contains(&down) {
                         for k in 0..letter.wide {
                             let ink = letter.ink(k, down);
@@ -333,14 +395,14 @@ fn corner(round: i32, side: i32, down: i32) -> u32 {
     (within * 255).div_ceil(16)
 }
 
-/// A text that is no wider than this, with dots where it was cut off.
-fn fitting(font: Font, text: &str, wide: i32) -> String {
-    if font.wide(text) <= wide {
+/// A text that is no wider than so many pixels, with dots where it was cut off.
+fn fitting(size: Size, font: Font, text: &str, wide: i32) -> String {
+    if font.wide(size, text) <= wide {
         return text.into();
     }
-    let mut room = wide - font.wide("…");
+    let mut room = wide - font.wide(size, "…");
     let fits = |letter: &char| {
-        room -= font.wide(letter.encode_utf8(&mut [0; 4]));
+        room -= font.wide(size, letter.encode_utf8(&mut [0; 4]));
         room >= 0
     };
     let cut: String = text.chars().take_while(fits).collect();
@@ -350,14 +412,14 @@ fn fitting(font: Font, text: &str, wide: i32) -> String {
 }
 
 /// Where a line of this text has to end: at a space, or within a word that is wider.
-fn line_end(font: Font, text: &str, wide: i32) -> usize {
+fn line_end(size: Size, font: Font, text: &str, wide: i32) -> usize {
     let (mut on, mut space) = (0, None);
     let first = text.chars().next().map_or(0, char::len_utf8);
     for (at, letter) in text.char_indices() {
         if letter == ' ' {
             space = Some(at);
         }
-        on += font.wide(letter.encode_utf8(&mut [0; 4]));
+        on += font.wide(size, letter.encode_utf8(&mut [0; 4]));
         if on > wide {
             return space.unwrap_or(at).max(first);
         }

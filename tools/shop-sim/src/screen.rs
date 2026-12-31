@@ -31,7 +31,7 @@ impl Default for Screen {
         Self {
             panel: Panel::default(),
             pixels: vec![0; WIDE * HIGH * 2],
-            marks: [0; BANDS],
+            marks: [0; _],
             sent: 0,
             finger: None,
             held: 0,

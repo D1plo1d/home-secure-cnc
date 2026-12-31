@@ -10,7 +10,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+hs-boards.workspace = true
 hs-cnc.workspace = true
+hs-macro.workspace = true
 hs-shop.workspace = true
 hs-wire.workspace = true
 qrcodegen-no-heap = "1.8"

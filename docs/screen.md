@@ -98,3 +98,24 @@ a square. A test in Chrome reads it off the screen's pixels with another reader
 
 The letters are [Inter](https://github.com/rsms/inter), under the
 [SIL Open Font License](../crates/hs-screen/font/OFL.txt).
+
+## The one that a Prusa has
+
+A CORE One or an L that PrintSpool drives [in place of Prusa's firmware](prusa.md) has a screen of 480 by 320 pixels, a knob and
+something that feels a finger, all on its main board. They work as above, only larger, and nothing is to be connected.
+
+- **The knob:** turn it, and what it would press has a frame. Press it, and that is pressed. The first turn or press only shows
+  where it is. It begins at what one most likely wants, and never at **Stop**, which is all the way to the left.
+- **What the printer asks** by itself is there too, as in the app: whether the screws of the bed are out, which hotend it has, how
+  the belts swing.
+- `[display]` with `lcd_type: ili9488` and `[gt911_touch]` in the settings, as with the Klipper that is on that board. Any other
+  display on a printer's own mainboard stays dark.
+
+It is drawn by Klipper's own commands for that display: what is of one colour as rectangles, and letters by how much of each pixel is
+ink. All of a screen is some 10 kB like that and there in 0.3 s; then only what is new is drawn. That waits while anything else is
+to be said to the board, and while the board is about to stop its motors by itself. A print comes out the same with it.
+
+**Not tried on a real one.** In the simulator Klipper's code for boards is told the same, and what its display then shows is compared
+pixel by pixel (`crates/hs-screen/tests/front.rs`). What only a real one shows: whether the colours are right, whether the knob
+turns the right way round, and whether a finger is where it is said to be. What is written to the touch chip about the panel is left as
+Prusa's firmware has it.

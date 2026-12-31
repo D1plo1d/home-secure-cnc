@@ -99,6 +99,8 @@ jobs:
         run: tools/own-board/build.sh 44d8f69fd87a1b4a703597bbd5113666ba4d93fb target/own-board/hyiger https://github.com/hyiger/coreone-indx-klipper
       - name: Nozzles are changed, measured and found, and spools are read
         run: OWN_BOARD="$PWD/target/own-board/hyiger" cargo test --release --locked -p motion-sim --test indx --test tools --test precise --test tag
+      - name: The printer's own display is drawn
+        run: OWN_BOARD="$PWD/target/own-board/hyiger" cargo test --release --locked -p hs-screen --test front
 
   klipper:
     name: Every step beside Klipper
@@ -139,6 +141,8 @@ jobs:
           # What Klipper has had only of late: a load cell for a probe, and a coil. And what hangs behind a board of Prusa's.
           OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test cell --test eddy
           OWN_BOARD="$PWD/target/own-board/prusa" cargo test --release --locked -p motion-sim --test cell --test crash --test behind --test sliced --test panic --test service --test mmu --test tag
+          # Its display, its knob and a finger.
+          OWN_BOARD="$PWD/target/own-board/prusa" cargo test --release --locked -p hs-screen --test front
       - name: Every known printer keeps its own mainboard and prints
         run: OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test known own_board
       # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.

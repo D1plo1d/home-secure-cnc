@@ -14,12 +14,16 @@ extern crate alloc;
 
 mod code;
 mod font;
+mod front;
 mod panel;
 mod scene;
+mod strokes;
 mod words;
 
+pub use font::Size;
+pub use front::{Draw, OnFront};
 pub use panel::{Panel, Setup};
-pub use scene::{BAND, BAND_BYTES, BANDS, Button, HIGH, Marks, Scene, WIDE};
+pub use scene::{BAND, BAND_BYTES, BANDS, Button, Colour, HIGH, Marks, Scene, WIDE};
 
 #[cfg(test)]
 mod tests;

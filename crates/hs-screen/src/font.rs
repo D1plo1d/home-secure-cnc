@@ -13,9 +13,57 @@ pub enum Font {
     Large,
 }
 
+/// How many pixels a screen has. What is on it is laid out as for the small one, of which the large one shows some more at
+/// the side, and all of it a third larger.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Size {
+    /// 320 by 240.
+    #[default]
+    Small,
+    /// 480 by 320, as on Prusa's printers.
+    Large,
+}
+
+impl Size {
+    /// Pixels across and down.
+    pub const fn pixels(self) -> (usize, usize) {
+        match self {
+            Self::Small => (320, 240),
+            Self::Large => (480, 320),
+        }
+    }
+
+    /// How wide it is as it is laid out. It is 240 high then, whichever it is.
+    pub(crate) const fn wide(self) -> i32 {
+        match self {
+            Self::Small => 320,
+            Self::Large => 360,
+        }
+    }
+
+    /// Where something is in pixels.
+    pub(crate) const fn at(self, place: i32) -> i32 {
+        match self {
+            Self::Small => place,
+            Self::Large => (4 * place + 1).div_euclid(3),
+        }
+    }
+
+    /// How much so many pixels take, as it is laid out.
+    pub(crate) const fn takes(self, pixels: i32) -> i32 {
+        match self {
+            Self::Small => pixels,
+            Self::Large => (3 * pixels + 3) / 4,
+        }
+    }
+}
+
 static SMALL: &[u8] = include_bytes!("../font/small.bin");
 static STRONG: &[u8] = include_bytes!("../font/strong.bin");
 static LARGE: &[u8] = include_bytes!("../font/large.bin");
+static SMALL_ON_LARGE: &[u8] = include_bytes!("../font/small-480.bin");
+static STRONG_ON_LARGE: &[u8] = include_bytes!("../font/strong-480.bin");
+static LARGE_ON_LARGE: &[u8] = include_bytes!("../font/large-480.bin");
 
 /// What stands in front of the table, and what is in it for each letter.
 const HEAD: usize = 4;
@@ -45,31 +93,39 @@ impl Letter {
 }
 
 impl Font {
-    fn bytes(self) -> &'static [u8] {
-        match self {
-            Self::Small => SMALL,
-            Self::Strong => STRONG,
-            Self::Large => LARGE,
+    fn bytes(self, on: Size) -> &'static [u8] {
+        match (self, on) {
+            (Self::Small, Size::Small) => SMALL,
+            (Self::Strong, Size::Small) => STRONG,
+            (Self::Large, Size::Small) => LARGE,
+            (Self::Small, Size::Large) => SMALL_ON_LARGE,
+            (Self::Strong, Size::Large) => STRONG_ON_LARGE,
+            (Self::Large, Size::Large) => LARGE_ON_LARGE,
         }
     }
 
-    /// How far it is from one line to the next.
+    /// How far it is from one line to the next, as it is laid out.
     pub fn line(self) -> i32 {
-        self.bytes()[2].into()
+        self.bytes(Size::Small)[2].into()
     }
 
-    /// How far below the top of a line its letters stand.
-    pub fn base(self) -> i32 {
-        self.bytes()[3].into()
+    /// The same in pixels.
+    pub fn pixels(self, on: Size) -> i32 {
+        self.bytes(on)[2].into()
+    }
+
+    /// How far below the top of a line its letters stand, in pixels.
+    pub fn base(self, on: Size) -> i32 {
+        self.bytes(on)[3].into()
     }
 
     /// A letter, or a circle for one that it does not have.
-    pub fn letter(self, letter: char) -> Option<Letter> {
-        self.find(letter).or_else(|| self.find('◌'))
+    pub fn letter(self, on: Size, letter: char) -> Option<Letter> {
+        self.find(on, letter).or_else(|| self.find(on, '◌'))
     }
 
-    fn find(self, letter: char) -> Option<Letter> {
-        let bytes = self.bytes();
+    fn find(self, on: Size, letter: char) -> Option<Letter> {
+        let bytes = self.bytes(on);
         let count = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
         let (table, pictures) = bytes[HEAD..].split_at(count * ENTRY);
         let of = |i: usize| -> &'static [u8] { &table[i * ENTRY..][..ENTRY] };
@@ -98,9 +154,9 @@ impl Font {
         })
     }
 
-    /// How wide a text is.
-    pub fn wide(self, text: &str) -> i32 {
-        let on = |letter| self.letter(letter).map_or(0, |letter| letter.on);
+    /// How wide a text is, in pixels.
+    pub fn wide(self, size: Size, text: &str) -> i32 {
+        let on = |letter| self.letter(size, letter).map_or(0, |letter| letter.on);
         text.chars().map(on).sum()
     }
 }

@@ -5,11 +5,14 @@
 
 extern crate std;
 
+use crate::font::Size as Which;
 use crate::panel::{Act, Page, Panel, Setup};
-use crate::scene::{BAND_BYTES, BANDS, Rect, Scene, What};
+use crate::scene::{BAND_BYTES, BANDS, Colour, Rect, Scene, What};
+use crate::strokes::joined;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use hs_boards::Stroke;
 use hs_cnc::{Command, Ended, Fault, HeatFault, Place, Reason, Refusal, State, Status, Trouble};
 use hs_shop::*;
 use motion_sim::machine::{Machine, printer_profile};
@@ -69,6 +72,19 @@ struct Stage {
     panel: Panel,
     now: u32,
     job: Job,
+}
+
+std::thread_local! {
+    /// Which of the two screens it is.
+    static SIZE: core::cell::Cell<Which> = const { core::cell::Cell::new(Which::Small) };
+}
+
+/// The same on both.
+fn on_both(see: impl Fn()) {
+    for size in [Which::Small, Which::Large] {
+        SIZE.set(size);
+        see();
+    }
 }
 
 const GCODE: &str =
@@ -147,7 +163,7 @@ fn stage(name: &str) -> Stage {
             refuses: false,
             place: None,
         },
-        panel: Panel::default(),
+        panel: Panel::new(SIZE.get()),
         now: 1000,
     }
 }
@@ -293,7 +309,10 @@ fn faults(what: &str, scene: &Scene, long: bool) -> Vec<String> {
         }
     };
     let all: Vec<_> = scene.words().collect();
-    let within = |at: &Rect| at.x >= 0 && at.y >= 0 && at.x + at.w <= 320 && at.y + at.h <= 240;
+    let (wide, high) = scene.size.pixels();
+    let within = |at: &Rect| {
+        at.x >= 0 && at.y >= 0 && at.x + at.w <= wide as i32 && at.y + at.h <= high as i32
+    };
     let mut texts = Vec::new();
     for item in &scene.items {
         check(within(&item.at), format!("{item:?} goes over the edge"));
@@ -612,6 +631,10 @@ fn every(mut see: impl FnMut(&str, Stage)) {
 
 #[test]
 fn every_screen_is_whole() {
+    on_both(every_screen_is_whole_there);
+}
+
+fn every_screen_is_whole_there() {
     let (mut seen, mut all) = (0, Vec::new());
     every(|what, mut stage| {
         let long = stage.shop.queue.packages[0].name == LONG;
@@ -647,6 +670,10 @@ fn every_screen_is_whole() {
 
 #[test]
 fn what_can_be_opened_is_whole() {
+    on_both(what_can_be_opened_is_whole_there);
+}
+
+fn what_can_be_opened_is_whole_there() {
     let mut stage = stage("lamp");
     stage.shop.stations[0].work = Work::Clear;
     for k in 0..12 {
@@ -893,6 +920,10 @@ fn bands_with_the_same_mark_look_the_same() {
 
 #[test]
 fn the_code_to_set_it_up_with_is_shown_until_somebody_owns_it() {
+    on_both(the_code_to_set_it_up_with_is_shown_until_somebody_owns_it_there);
+}
+
+fn the_code_to_set_it_up_with_is_shown_until_somebody_owns_it_there() {
     let code = "A".repeat(216);
     let link = format!("https://d1plo1d.github.io/home-safe/#{code}");
     let local = "http://localhost:8080/?room=http://localhost:8080&at=127.0.0.1:54321#";
@@ -959,6 +990,10 @@ fn nothing_is_said_of_a_machine_that_is_not_there() {
 
 #[test]
 fn filament_goes_where_somebody_says() {
+    on_both(filament_goes_where_somebody_says_there);
+}
+
+fn filament_goes_where_somebody_says_there() {
     let mut stage = stage("lamp");
     stage.shop.stations[0].work = Work::Clear;
     stage.has_places();
@@ -975,4 +1010,236 @@ fn filament_goes_where_somebody_says() {
     // Only taken out there.
     stage.press("Holder: white PLA");
     sound("one of them", &stage.look(), false);
+}
+
+/// What a display shows that was told this.
+fn draw(all: &[Stroke], shown: &mut [Colour], wide: usize) {
+    for Stroke { at, ground, ink } in all {
+        let [x, y, w, h] = at.map(usize::from);
+        let mut pixels = (0..w * h).map(|i| (y + i / w) * wide + x + i % w);
+        let Some((ink, bytes)) = ink else {
+            let [r, g, b] = *ground;
+            pixels.for_each(|at| shown[at] = Colour(r, g, b));
+            continue;
+        };
+        for byte in bytes {
+            let level = i32::from(byte >> 4);
+            let mix = |from: u8, to: u8| {
+                (i32::from(from) + (i32::from(to) - i32::from(from)) * level / 15) as u8
+            };
+            let is = Colour(
+                mix(ground[0], ink[0]),
+                mix(ground[1], ink[1]),
+                mix(ground[2], ink[2]),
+            );
+            for _ in 0..=byte & 15 {
+                shown[pixels.next().expect("no more than there is room for")] = is;
+            }
+        }
+        assert_eq!(pixels.next(), None);
+    }
+}
+
+/// The same pixels, though it is told of them in fewer words.
+#[test]
+fn strokes_are_the_same_picture() {
+    SIZE.set(Which::Large);
+    let (wide, high) = Which::Large.pixels();
+    let mut shown = std::vec![Colour(1, 2, 3); wide * high];
+    let mut marks = None;
+    let (mut most, mut sum, mut count, mut lots) = (0, 0, 0, 0);
+    let mut see = |what: &str, scene: &Scene| {
+        let now = scene.marks();
+        let bands = 0..scene.bands();
+        let other =
+            bands.filter(|band| marks.is_none_or(|marks: crate::Marks| marks[*band] != now[*band]));
+        let all = joined(other.flat_map(|band| scene.strokes(band)).collect());
+        marks = Some(now);
+        draw(&all, &mut shown, wide);
+        let mut row = std::vec![Colour::default(); wide];
+        for y in 0..high {
+            scene.row(y as i32, &mut row);
+            for (x, (is, want)) in shown[y * wide..].iter().zip(&row).enumerate() {
+                let apart =
+                    [(is.0, want.0), (is.1, want.1), (is.2, want.2)].map(|(a, b)| a.abs_diff(b));
+                assert!(
+                    apart.iter().all(|d| *d <= 10),
+                    "{what}: {x} {y}: {is:?} {want:?}"
+                );
+            }
+        }
+        // To look at them: `SCREENS=<directory> cargo test -p hs-screen strokes`.
+        if let Ok(dir) = std::env::var("SCREENS") {
+            let mut file = format!("P6 {wide} {high} 255\n").into_bytes();
+            file.extend(shown.iter().flat_map(|c| [c.0, c.1, c.2]));
+            std::fs::write(
+                format!("{dir}/{count:03}-{}.ppm", what.replace(['/', ' '], "-")),
+                file,
+            )
+            .unwrap();
+        }
+        let bytes = |s: &Stroke| 24 + s.ink.as_ref().map_or(0, |(_, bytes)| bytes.len());
+        let bytes: usize = all.iter().map(bytes).sum();
+        (most, sum, count) = (most.max(bytes), sum + bytes, count + 1);
+        lots = lots.max(all.len());
+    };
+    every(|what, mut stage| see(what, &stage.look()));
+    let mut stage = stage("lamp");
+    stage.shop.stations[0].work = Work::Clear;
+    stage.press("Put filament in");
+    see("kinds", &stage.look());
+    stage.press("PETG");
+    see("colours", &stage.look());
+    stage.panel.set_up(
+        Some(&format!(
+            "https://d1plo1d.github.io/home-safe/#{}",
+            "A".repeat(216)
+        )),
+        Setup::Waiting,
+    );
+    stage.shop.stations.clear();
+    see("code", &stage.look());
+    println!(
+        "{count} pictures, {} bytes each, {most} at most, {lots} strokes at most",
+        sum / count
+    );
+    // All of it, with letters, is some 460 kB as pixels.
+    assert!(most < 40_000, "{most}");
+}
+
+impl Stage {
+    fn knob(&mut self, turned: i32, pressed: bool) {
+        self.now += 1000;
+        let (now, shop) = (self.now, &mut self.shop);
+        self.panel
+            .knob(now, turned, pressed, shop, &mut [&mut self.drive]);
+        let drive: &mut dyn Drive = &mut self.drive;
+        self.panel.look(now, &self.shop, &[drive]);
+    }
+
+    fn focus(&self) -> Option<String> {
+        let scene = self.panel.scene();
+        let mut all = scene.buttons.iter();
+        let is = all.find(|button| Some(&button.act) == scene.focus.as_ref());
+        is.map(|button| button.label.clone())
+    }
+}
+
+/// Everything that a CORE One asks somebody by itself fits on its own screen, with its answers.
+#[test]
+fn what_a_printer_asks_is_whole() {
+    SIZE.set(Which::Large);
+    let all = [
+        include_str!("../../../tools/printers/prusa/service.cfg"),
+        include_str!("../../../tools/printers/prusa/hotend.cfg"),
+        include_str!("../../../tools/printers/prusa/gcode.cfg"),
+        include_str!("../../../tools/printers/prusa/mmu.cfg"),
+        include_str!("../../../tools/printers/prusa/indx.cfg"),
+        include_str!("../../../tools/printers/prusa/indx-find.cfg"),
+        include_str!("../../../tools/printers/prusa/indx-offsets.cfg"),
+    ];
+    let lines = all.into_iter().flat_map(str::lines).map(str::trim);
+    let (mut count, mut wrong) = (0, Vec::new());
+    for line in lines.filter(|line| line.starts_with("_ASK ") && line.contains("TITLE=\"")) {
+        // What is worked out is some number or word.
+        let mut bare = String::new();
+        let mut deep = 0;
+        for letter in line.chars() {
+            match letter {
+                '{' => deep += 1,
+                '}' if deep == 1 => (deep, bare) = (0, bare + "123"),
+                '}' => deep -= 1,
+                _ if deep == 0 => bare.push(letter),
+                _ => {}
+            }
+        }
+        let of = |key: &str| {
+            let (_, rest) = bare.split_once(&format!("{key}=\""))?;
+            rest.split_once('"').map(|(is, _)| is)
+        };
+        let mut stage = stage("lamp");
+        stage.shop.stations[0].work = Work::Clear;
+        let macros = &mut stage.shop.stations[0];
+        macros.hears(&format!("action:prompt_begin {}", of("TITLE").unwrap()));
+        for text in of("TEXT").unwrap_or("").split('~') {
+            macros.hears(&format!("action:prompt_text {text}"));
+        }
+        for button in of("B").unwrap_or("Close|_ASKED").split('~') {
+            macros.hears(&format!("action:prompt_button {button}"));
+        }
+        macros.hears("action:prompt_show");
+        let scene = stage.look();
+        assert!(
+            stage.says().contains(of("TITLE").unwrap()),
+            "{line}: {}",
+            stage.says()
+        );
+        wrong.extend(faults(line, &scene, false));
+        count += 1;
+        // The first answer is what the printer does then.
+        stage.knob(0, true);
+        stage.knob(0, true);
+        assert!(
+            matches!(&stage.drive.asked[..], [Command::Errand]),
+            "{:?}",
+            stage.drive.asked
+        );
+    }
+    assert!(count > 15, "{count}");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_knob_does_all_that_fingers_do() {
+    on_both(|| {
+        let mut stage = stage("lamp");
+        stage.shop.stations[0].work = Work::Clear;
+        stage.look();
+        assert_eq!(stage.focus(), None);
+        // What is turned or pressed first only shows where it is.
+        stage.knob(0, true);
+        assert_eq!(stage.focus().as_deref(), Some("Put filament in"));
+        stage.knob(0, true);
+        assert_eq!(stage.focus().as_deref(), Some("PLA"));
+        sound("kinds", &stage.look(), false);
+        stage.knob(1, false);
+        assert_eq!(stage.focus().as_deref(), Some("PETG"));
+        stage.knob(-1, false);
+        stage.knob(-1, false);
+        assert_eq!(stage.focus().as_deref(), Some("Back"));
+        // It ends there.
+        stage.knob(-5, false);
+        assert_eq!(stage.focus().as_deref(), Some("Back"));
+        stage.knob(2, false);
+        stage.knob(0, true);
+        // Colours look like themselves, and have a line below.
+        stage.knob(3, false);
+        sound("colours", &stage.look(), false);
+        let name = stage.focus().unwrap();
+        stage.knob(0, true);
+        let guide = stage.shop.stations[0].guide.as_ref();
+        assert_eq!(
+            guide.expect("it begins").to.as_ref().unwrap().kind,
+            "PETG",
+            "{name}"
+        );
+        // A finger takes the frame away.
+        stage.touch(Some((160, 60)));
+        stage.touch(None);
+        assert_eq!(stage.focus(), None);
+        // It never begins at what stops everything, but gets there.
+        stage.shop.stations[0].guide = None;
+        stage.drive.asked.clear();
+        stage.shop.stations[0].work = Work::Making(stage.job);
+        (stage.drive.status.state, stage.drive.status.job) = (State::Running, true);
+        stage.drive.status.heat_target = [200.0, 60.0];
+        stage.look();
+        stage.knob(0, true);
+        assert_eq!(stage.focus().as_deref(), Some("Pause"));
+        stage.knob(-1, false);
+        assert_eq!(stage.focus().as_deref(), Some("Stop"));
+        assert!(stage.drive.asked.is_empty());
+        stage.knob(0, true);
+        assert_eq!(stage.drive.asked, [Command::Stop]);
+    });
 }

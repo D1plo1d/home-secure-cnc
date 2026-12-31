@@ -93,6 +93,12 @@ pub trait Drive {
     fn tag(&self, _known: &mut Option<hs_boards::Tag>) {}
     /// So many grams of the one with that number are gone, all in all: `hs_boards::Boards::is_used`.
     fn tag_used(&mut self, _uid: [u8; 8], _grams: f32) {}
+    /// What there is at its front, if its own mainboard has a screen: `hs_boards::Boards::front`.
+    fn front(&self) -> Option<hs_boards::Front> {
+        None
+    }
+    /// Draws this there: `hs_boards::Boards::draw`.
+    fn draw(&mut self, _strokes: Vec<hs_boards::Stroke>, _begun: u32, _light: bool) {}
     /// Which firmware of a board of Prusa's is to be made out, if one asks for that:
     /// `hs_boards::Boards::wants`.
     fn wants_print(&self) -> Option<hs_boards::Salt> {
@@ -668,6 +674,18 @@ pub struct Station {
 }
 
 impl Station {
+    /// What a macro of the machine's asks somebody now.
+    pub fn prompt(&self) -> Option<&hs_macro::Prompt> {
+        let asks = self.macros.says().asks.as_ref();
+        asks.filter(|asks| asks.is_shown)
+    }
+
+    /// Takes a line as if the machine had said it.
+    #[doc(hidden)]
+    pub fn hears(&mut self, line: &str) {
+        self.macros.say(line);
+    }
+
     /// Whether nobody is there to see to it: what is done goes off the belt, and the next
     /// begins. So there is no sense in asking for another roll before one is empty.
     pub(crate) fn is_alone(&self) -> bool {

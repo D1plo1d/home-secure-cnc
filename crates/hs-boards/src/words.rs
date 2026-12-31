@@ -48,6 +48,8 @@ parts! {
     Bus3 "bus", PinIs "sercom_pin_type",
     Tick "tick_ticks", Status "status_ticks", Within "response_ticks", Errors "max_errors", Id "id", Until "timeout_ticks",
     Result "result", Refresh "refresh", Seq "seq", Asserted "asserted",
+    Flags "flags", CsPin "cs_pin", DcPin "dc_pin", X "x", Y "y", Wide "w", High "h", Ink "fg", Ground "bg", Colour "color",
+    Buttons "button_count", Known "ack_count", Again "retransmit_count", Inverts "invert",
     Sos4 "sos4", State0 "state0", State1 "state1",
 }
 
@@ -115,6 +117,9 @@ lists! {
     PollHead "query_indx_head", TellHead "indx_head_set_config", HearHead "indx_head_keepalive",
     AskBeside "indx_head_aux_request", GuardBeside "indx_head_aux_final", JoinHead "indx_head_attach_trigger_analog",
     WeighHead "query_indx_head_loadcell",
+    ConfigDisplay "config_display_dma", Display "display_dma_seg", Fill "display_dma_fill",
+    Letters "display_dma_aa", MoreLetters "display_dma_aa_data",
+    ConfigKnob "config_buttons", KnobPin "buttons_add", Knob "buttons_query", KnobHeard "buttons_ack",
     ConfigHeadShakes "config_indx_head_accel", HeadShakes "query_indx_head_accel",
 }
 
@@ -129,6 +134,7 @@ lists! {
     Behind "puppybus_response", LongBehind "puppybus_long_response", Counter "counter_state",
     HeadIs "indx_head_status", HeadTold "indx_head_config_ack", Beside "indx_head_aux_response",
     BesideMore "indx_head_aux_data",
+    Knob "buttons_state",
     Counted "sensor_bulk_status", Pushed "trigger_analog_state",
 }
 

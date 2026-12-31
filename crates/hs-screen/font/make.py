@@ -18,7 +18,10 @@ from PIL import Image, ImageDraw, ImageFont
 LATIN = [*range(0x20, 0x7F), *range(0xA0, 0x180), *map(ord, "–—‘’“”…€→•◌")]
 FIGURES = [*map(ord, "0123456789% ")]
 FONTS = [("small", "Inter-Medium.otf", 15, LATIN), ("strong", "Inter-SemiBold.otf", 19, LATIN),
-         ("large", "InterDisplay-SemiBold.otf", 50, FIGURES)]
+         ("large", "InterDisplay-SemiBold.otf", 50, FIGURES),
+         # For a screen with 480 by 320 pixels: a third larger.
+         ("small-480", "Inter-Medium.otf", 20, LATIN), ("strong-480", "Inter-SemiBold.otf", 25, LATIN),
+         ("large-480", "InterDisplay-SemiBold.otf", 66, FIGURES)]
 
 
 def main(inter: Path) -> None:
