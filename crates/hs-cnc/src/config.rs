@@ -252,7 +252,7 @@ impl<'a> Config<'a> {
 
     /// Numbers with commas in between, or each on a line of its own that begins with a space.
     /// Nothing for what is none.
-    fn list(&self, section: &str, key: &str) -> impl Iterator<Item = Option<f32>> + use<'a> {
+    pub(crate) fn list(&self, section: &str, key: &str) -> impl Iterator<Item = Option<f32>> + use<'a> {
         let pieces = self.pieces(section, key);
         pieces.map(|piece| piece.parse().ok().filter(|v: &f32| v.is_finite()))
     }
@@ -482,6 +482,7 @@ impl Settings {
         let all = Self::others(config, frame, out)?;
         let profile = &mut all.profile;
         profile.home = home;
+        profile.more.phase = crate::phase::phase(config, &profile.engine.machine.kinematics)?;
         profile.more.crashes = crashes(config, [home[0].stalls, home[1].stalls])?;
         // A head that goes up to find its place does so before it goes across
         // anything.
@@ -2618,6 +2619,13 @@ fn turn(steps: f32) -> f32 {
     TURN.max(steps / 2500.0)
 }
 
+const FULL: &str = "full_steps_per_rotation";
+
+/// How many whole steps this motor has in a turn.
+pub(crate) fn full_steps(config: &Config<'_>, section: &'static str) -> Result<f32, Wrong> {
+    config.number_or(section, FULL, 200.0, 20.0..=1000.0)
+}
+
 /// How many steps a motor makes until what it drives has gone round once.
 fn steps_in_a_turn(config: &Config<'_>, section: &'static str) -> Result<f32, Wrong> {
     steps_in_a_turn_of(config, section, section)
@@ -2629,8 +2637,7 @@ fn steps_in_a_turn_of(
     section: &str,
     known: &'static str,
 ) -> Result<f32, Wrong> {
-    let full = "full_steps_per_rotation";
-    let steps = config.number_in(section, known, full, 200.0, 20.0..=1000.0)?;
+    let steps = config.number_in(section, known, FULL, 200.0, 20.0..=1000.0)?;
     if config.get(section, "microsteps").is_none() {
         return Err(wrong(known, "microsteps", Why::Missing));
     }

@@ -1040,7 +1040,7 @@ impl<const N: usize> Machine<N> {
             if let Some((what, found)) = self.finder.work() {
                 let done = self.controller.command(Command::Shaped(what.axis, found));
                 if let (Ok(()), Some(found)) = (done, found) {
-                    self.macros.keep_found(what.along, &found);
+                    self.macros.keep_found(&what, &found);
                 }
             }
         }
@@ -1158,6 +1158,7 @@ impl<const N: usize> Machine<N> {
             inputs.jumped = boards.boards.jumped(now);
             inputs.rounds = boards.boards.rounds(self.controller.rounds());
             inputs.crash = boards.boards.crash(now);
+            inputs.phased = boards.boards.is_phased();
             if let Some(got) = boards.boards.want(self.controller.question()) {
                 self.controller.gets(got);
             }
@@ -1309,7 +1310,11 @@ impl<const N: usize> Machine<N> {
         self.controller.render(&mut words, inputs);
         let arms = self.controller.arms();
         if let Some(boards) = &mut self.boards {
+            let (fine, steps) = self.controller.fine();
+            boards.boards.set_phase(self.controller.phased());
             let moves = Moves {
+                fine,
+                steps,
                 driven: self.controller.driven(),
                 counts: self.controller.counts(),
                 lights: self.controller.lights(),

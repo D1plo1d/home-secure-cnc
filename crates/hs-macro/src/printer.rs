@@ -23,8 +23,9 @@ pub(crate) struct Printer<'a> {
 }
 
 /// Those that are always there.
-const ALWAYS: [&str; 18] = [
+const ALWAYS: [&str; 19] = [
     "manual_probe",
+    "phase_stepping",
     "query_endstops",
     "configfile",
     "extruder",
@@ -116,6 +117,10 @@ impl Printer<'_> {
         let now = self.stands;
         let made = f64::from(now.byte) / f64::from(now.len.max(1));
         Some(match name {
+            "phase_stepping" => Value::named([
+                ("can", Value::Bool(now.phased.is_some())),
+                ("enabled", Value::Bool(now.phased == Some(true))),
+            ]),
             "manual_probe" => self.macros.probes_by_hand(),
             "toolhead" => {
                 let homed = "xyz".chars().zip(now.homed).filter(|(_, homed)| *homed);

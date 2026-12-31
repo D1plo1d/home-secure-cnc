@@ -2,6 +2,7 @@
 
 use crate::controller::{PinHow, Turn};
 use crate::motor::Rows;
+use crate::phase::Phase;
 use crate::{
     Air, BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FAN_NUMBERS, FEELERS,
     FanConfig, Feeder, Gantry, HEATERS, HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan,
@@ -224,6 +225,8 @@ pub struct More {
     /// `[crash_detect]` for X and Y: their motors feel if the head is held up in a print, and stop
     /// by themselves. Then it finds its place again, and goes on.
     pub crashes: bool,
+    /// `[phase_stepping]`: the motors of X and Y can go by currents instead of steps.
+    pub phase: Option<Phase>,
     /// How the air in it is looked after.
     pub air: Option<Air>,
     /// Which of its fans `M106 P3` and the like mean: [`Extras::all`].
@@ -307,6 +310,7 @@ impl More {
         across: [[5.0, 50.0]; 2],
         gantry: None,
         crashes: false,
+        phase: None,
         air: None,
         numbers: [None; FAN_NUMBERS],
         sure: 0,

@@ -6,7 +6,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{BED, NOZZLE, Rang, Rings, Stands, Told};
+use hs_cnc::{BED, Evens, NOZZLE, Passed, Rang, Rings, Shaking, Stands, Told};
 
 use crate::{Error, Macros, fail, told};
 
@@ -73,11 +73,17 @@ impl Macros {
         self.finds(section, key, now);
     }
 
-    /// `SHAPER_CALIBRATE` has found out what suits an axis, or `TEST_RESONANCES` where the head rings that way.
-    pub fn keep_found(&mut self, along: [f32; 3], found: &Rang) {
+    /// `SHAPER_CALIBRATE` has found out what suits an axis, `TEST_RESONANCES` where the head rings that way, or
+    /// `PHASE_STEPPING_CALIBRATE` what evens a motor out.
+    pub fn keep_found(&mut self, what: &Shaking, found: &Rang) {
+        let along = what.along;
         let shaped = match found {
             Rang::Suits(shaped) => shaped,
             Rang::Rings(rings) => return self.says_rings(along, rings),
+            Rang::Passed(Passed::Evens(evens, left)) => {
+                return self.keep_evens(what.axis, evens, *left);
+            }
+            Rang::Passed(_) => return,
         };
         let [axis, kind, hertz] = match along {
             [1.0, ..] => ["X", "shaper_type_x", "shaper_freq_x"],
@@ -95,6 +101,47 @@ impl Macros {
         ));
         self.finds("input_shaper", kind, shaped.name.into());
         self.finds("input_shaper", hertz, now);
+    }
+
+    fn keep_evens(&mut self, motor: u8, evens: &Evens, left: [f32; 2]) {
+        let (name, keys) = match motor {
+            0 => ("X", ["x_1", "x_2", "x_3", "x_4"]),
+            _ => ("Y", ["y_1", "y_2", "y_3", "y_4"]),
+        };
+        let [forwards, backwards] = left.map(|left| 100.0 * (1.0 - left));
+        self.says.say(&format!(
+            "The motor of {name} shakes {forwards:.0}% less forwards and {backwards:.0}% less backwards. SAVE_CONFIG writes \
+             that down"
+        ));
+        for (wave, key) in keys.into_iter().enumerate() {
+            let [[a, b], [c, d]] = [evens[0][wave], evens[1][wave]];
+            if [a, c] != [0.0; 2] {
+                let now = format!("{a:.1}, {b:.0}, {c:.1}, {d:.0}");
+                self.finds("phase_stepping", key, now);
+            }
+        }
+    }
+
+    /// `PHASE_STEPPING`: whether it is used. In a job that is so for that job, and otherwise it belongs to the settings.
+    pub(crate) fn use_phase(&mut self, line: &str, stands: &Stands) -> Result<(), Error> {
+        let uses = match told(line, "ENABLE")?.trim() {
+            "0" => false,
+            "1" => true,
+            _ => return fail("ENABLE is 0 or 1"),
+        };
+        if stands.phased.is_none() {
+            return fail("What drives the motors of X and Y cannot do that");
+        }
+        if !stands.makes {
+            let now = if uses { "True" } else { "False" };
+            self.finds("phase_stepping", "enabled", now.into());
+            let is = if uses { "on" } else { "off" };
+            self.says.say(&format!(
+                "Phase stepping is {is}. SAVE_CONFIG writes that down"
+            ));
+        }
+        self.then(format!("USE_PHASE_STEPPING ENABLE={}", u8::from(uses)));
+        Ok(())
     }
 
     fn says_rings(&mut self, along: [f32; 3], rings: &Rings) {

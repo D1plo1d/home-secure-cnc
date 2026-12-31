@@ -442,6 +442,11 @@ impl Shakes {
         self.next.is_some() && now.saturating_sub(self.times[1]) < OFTEN
     }
 
+    /// When the last came.
+    pub fn last(&self) -> u64 {
+        self.times[1]
+    }
+
     /// How many samples it takes in a second, going by when they came.
     pub fn hertz(&self) -> f32 {
         let time = self.times[1].saturating_sub(self.times[0]).max(1);

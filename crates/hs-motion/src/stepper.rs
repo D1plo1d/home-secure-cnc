@@ -121,6 +121,11 @@ impl Stepper {
         self.count
     }
 
+    /// Where the motor was last asked to be, in steps, 2^-24 of one at a time.
+    pub(crate) fn fine(&self) -> i64 {
+        (self.count << STEP.trailing_zeros()) + i64::from(self.error)
+    }
+
     /// How many steps the motor still has to go to where it was last asked to be: less
     /// than one, unless it has been left behind.
     pub(crate) fn owes(&self) -> f32 {

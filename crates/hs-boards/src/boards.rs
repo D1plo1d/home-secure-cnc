@@ -13,7 +13,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
     BUTTONS, BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
-    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Taped, Want, Weather, Weighed, Weight,
+    MORE_SWITCHES, Outputs, Pass, Phased, SWITCHES, Shaken, Shaking, Taped, Want, Weather, Weighed, Weight,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -62,6 +62,8 @@ pub struct Boards {
     /// What is being found out.
     wanted: Option<Want>,
     shakes: bool,
+    /// The pass that is being measured has been listened to.
+    heard: bool,
     /// What is to be recorded that no board can.
     lacks: u16,
     /// See [`Self::rounds`].
@@ -98,6 +100,7 @@ impl Boards {
             shaking: None,
             wanted: None,
             shakes: false,
+            heard: false,
         };
         for (i, board) in wiring.boards.iter().enumerate() {
             out.numbers[i] = matches!(board.at, At::Can(_));
@@ -286,6 +289,11 @@ impl Boards {
         wanted: Option<Shaking>,
         mut tell: impl FnMut(Shaken),
     ) -> bool {
+        if let Some((pass, _)) = wanted.and_then(|wanted| wanted.pass)
+            && let Some(shaking) = wanted
+        {
+            return self.listen(now, shaking, &pass, &mut tell);
+        }
         let mut says = false;
         for board in &mut self.boards {
             let Some(shakes) = board.shakes() else {
@@ -403,6 +411,66 @@ impl Boards {
     /// What the coil has said that finds out where a nozzle is, once that is wanted ([`Want::Nozzle`]).
     pub fn coil(&mut self) -> Option<alloc::vec::Vec<i32>> {
         self.boards.iter_mut().find_map(|board| board.coil.take())
+    }
+
+    /// What `Controller::phased` says is to be done about phase stepping. To be called before [`Self::play`].
+    pub fn set_phase(&mut self, want: Option<Phased>) {
+        for board in &mut self.boards {
+            board.set_phase(want);
+        }
+    }
+
+    /// Whether X and Y go by currents, for `Inputs::phased`. Nothing if no board can do that.
+    pub fn is_phased(&self) -> Option<bool> {
+        self.boards.iter().find_map(Board::is_phased)
+    }
+
+    /// Hands on what an accelerometer says while a pass is listened to. Whether it says anything.
+    fn listen(
+        &mut self,
+        now: u64,
+        shaking: Shaking,
+        pass: &Pass,
+        tell: &mut impl FnMut(Shaken),
+    ) -> bool {
+        if self.shaking.is_none_or(|before| before.chip != shaking.chip) {
+            let mut any = false;
+            for board in &mut self.boards {
+                any |= board.set_shakes(Some(shaking.chip).filter(|_| !any));
+            }
+        }
+        let is_new = self.shaking != Some(shaking);
+        if is_new {
+            (self.shaking, self.shakes, self.heard) = (Some(shaking), false, false);
+        }
+        let times = self.boards.iter().find_map(|board| board.listens(pass));
+        let Some(shakes) = self.boards.iter_mut().find_map(Board::shakes) else {
+            return false;
+        };
+        let every = 1e6 / shakes.hertz().max(1.0);
+        let (last, mut left) = (shakes.last(), shakes.samples.len());
+        let hertz = shakes.hertz();
+        for sample in shakes.samples.drain(..) {
+            left -= 1;
+            let Some([from, to]) = times.filter(|_| !self.heard) else {
+                continue;
+            };
+            // The last came just now, and the others at even times before that.
+            let at = last.saturating_sub((left as f32 * every) as u64);
+            if at < from {
+                continue;
+            }
+            if !core::mem::replace(&mut self.shakes, true) {
+                tell(Shaken::Begins(shaking));
+            }
+            if at >= to {
+                (self.shakes, self.heard) = (false, true);
+                tell(Shaken::Ends(hertz));
+                continue;
+            }
+            tell(sample.map_or(Shaken::Skips, Shaken::Sample));
+        }
+        shakes.says(now)
     }
 
     /// For how long the head has been held up in a print, for `Inputs::crash`.

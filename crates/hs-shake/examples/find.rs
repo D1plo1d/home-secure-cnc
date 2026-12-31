@@ -22,6 +22,7 @@ fn main() {
         finder.hear(&Shaken::Begins(Shaking {
             at: None,
             is_named: false,
+            pass: None,
             axis: 0,
             along: [1.0, 0.0, 0.0],
             chip: 0,
@@ -44,7 +45,7 @@ fn main() {
             match finder.work() {
                 None => {}
                 Some((_, None)) => println!("nothing"),
-                Some((_, Some(Rang::Rings(_)))) => {}
+                Some((_, Some(Rang::Rings(_) | Rang::Passed(_)))) => {}
                 Some((_, Some(Rang::Suits(found)))) => println!(
                     "{} {:.1} {:.4} {:.4} {:.0}",
                     found.name, found.hertz, found.left, found.smooth, found.accel

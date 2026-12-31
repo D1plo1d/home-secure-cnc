@@ -20,6 +20,7 @@ use crate::script::{LINE, LINES, Script};
 use spots::{Grid, Spot};
 pub use spots::{bed_spots, fill};
 
+use crate::phase::Evens;
 use crate::shake::{Rang, Rings, ShakePlan, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
@@ -36,6 +37,7 @@ use hs_motion::{
 };
 use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 
+mod phase;
 mod shake;
 mod spots;
 mod turns;
@@ -305,6 +307,8 @@ pub enum Trouble {
     Macro,
     /// The accelerometer says nothing, or nothing that anything can be made of.
     NoShake,
+    /// A motor shakes no less with what was found to even it out than without.
+    Useless,
     /// The printer has a firmware of its own, which gave it up.
     Itself,
     /// The nozzle has come off before anything was made.
@@ -387,6 +391,9 @@ pub enum Told {
     Offset(f32),
     /// `SHAPER_CALIBRATE`: what suits X, or Y.
     Shaped(u8, Shaped),
+    /// `PHASE_STEPPING_CALIBRATE`: what evens the motor of X out, or of Y, and how much each of the two ways still shakes
+    /// beside what it did, on average.
+    Evens(u8, Evens, [f32; 2]),
     /// `TEST_RESONANCES`: where the head rings if it is shaken that way.
     Rings([f32; 3], Rings),
     /// A coil that feels the bed: how high the head is, how fast it swings there, in Hz, and by how
@@ -608,6 +615,8 @@ pub struct Inputs {
     /// The motors of X and Y have stopped by themselves so many seconds ago, as the head was held up
     /// while [`Controller::arms`] was [`CRASHES`].
     pub crash: Option<f32>,
+    /// Whether X and Y go by currents, as [`Controller::phased`] has it. Nothing if no board can do that.
+    pub phased: Option<bool>,
 }
 
 /// What something that feels the bed has measured.
@@ -948,6 +957,10 @@ enum Then {
     Tune(usize, f32),
     /// The head is shaken along these axes to find out what suits them.
     Shake(ShakePlan),
+    /// It is found out how uneven this motor is, and whether the one after it as well.
+    EvenOut(u8, bool),
+    /// Phase stepping is used from now on, or not.
+    Phase(bool),
     /// This is recorded from now on, or no more: [`Controller::tapes`].
     Tape(u8, bool),
     /// One motor moves by itself.
@@ -1704,6 +1717,7 @@ macro_rules! switched_on {
         within: None,
         shifted: false,
         shaking: None,
+        phasing: phase::Phasing::new(match &$profile.more.phase { Some(phase) => phase.enabled, None => false }),
         measured: false,
         returning: None,
         bend: Bend::NONE,
@@ -1961,6 +1975,7 @@ pub struct Controller<const N: usize> {
     shifted: bool,
     /// The head is being shaken, and whether something measures that.
     shaking: Option<Shaky>,
+    phasing: phase::Phasing,
     measured: bool,
     returning: Option<Returning>,
     /// What is done to the job's moves, one that waits, and the loops that it is in: how often
@@ -3329,6 +3344,9 @@ impl<const N: usize> Controller<N> {
 
     /// What a driver of a motor is told next, if anything. To be asked as [`Self::colour`] is.
     pub fn drive(&mut self) -> Option<Drive> {
+        if !self.hears_drives() {
+            return None;
+        }
         let first = self.drives[0].take();
         self.drives.rotate_left(1);
         first
@@ -3354,6 +3372,7 @@ impl<const N: usize> Controller<N> {
         self.homing = None;
         self.leveling = None;
         self.shaking = None;
+        self.end_evening();
         self.returning = None;
         self.seek = None;
         self.rise.end();
@@ -3414,6 +3433,7 @@ impl<const N: usize> Controller<N> {
         self.leveling = None;
         self.within = None;
         self.shaking = None;
+        self.end_evening();
         self.pin_goes_in();
         self.seek = None;
         self.rise.end();
@@ -3526,6 +3546,7 @@ impl<const N: usize> Controller<N> {
     fn begin(&mut self, len: u32) {
         (self.sheet, self.may_go_down, self.aligns) = (false, false, false);
         (self.holds, self.around, self.quits) = (false, None, false);
+        self.phasing.job = None;
         self.climate.begins();
         self.forget();
         // What a job says to them counts for that job.
@@ -3706,6 +3727,9 @@ impl<const N: usize> Controller<N> {
             self.stop(Fault::Motion);
             return false;
         }
+        if self.waits_for_phase() {
+            return false;
+        }
         match self.state {
             State::Stopped(_) => false,
             State::Idle | State::Waiting(_) => {
@@ -3718,6 +3742,7 @@ impl<const N: usize> Controller<N> {
             State::Homing if self.leveling.is_some() => self.level_on(),
             State::Homing if self.adjust.is_some() => self.adjust_on(),
             State::Homing if self.shaking.is_some() => self.shake_on(),
+            State::Homing if self.is_evening() => self.even_on(),
             State::Homing => self.home_on(),
             State::Running | State::Errand => self.run(),
             State::Pausing => self.pause_on(),
@@ -4601,6 +4626,8 @@ impl<const N: usize> Controller<N> {
                 }
             }
             Then::Shake(plan) => self.shake(plan),
+            Then::EvenOut(motor, both) => self.even_out(motor, both),
+            Then::Phase(uses) => self.use_phase(uses),
             Then::Force(force) => self.force = Some(force),
             Then::Until(until) => (self.until, self.stopped) = (Some(until), None),
             Then::Asks(want) => {
@@ -5222,6 +5249,7 @@ impl<const N: usize> Controller<N> {
                 false => self.felt,
             },
             limp: self.limp,
+            phased: self.phase_is_used(),
             swells: (
                 [self.swells.now, self.swells.from, self.swells.lifts as f32],
                 self.swells.is_on,
@@ -5798,7 +5826,29 @@ impl<const N: usize> Controller<N> {
                 sound()?;
                 self.after(Then::Shift([number("X")?, number("Y")?, number("ZFADE")?]));
             }
-            b"CRASH_DETECTION" if self.profile.more.crashes => {
+            b"USE_PHASE_STEPPING" if self.profile.more.phase.is_some() => {
+                sound()?;
+                let uses = within("ENABLE", 0.0..=1.0)?.ok_or(Trouble::Unreadable)?;
+                self.after(Then::Phase(uses != 0.0));
+            }
+            b"PHASE_STEPPING_CALIBRATE" if self.profile.more.phase.is_some() => {
+                sound()?;
+                let shakes = self.profile.more.shakes.ok_or(Trouble::CannotDo)?;
+                let (motor, both) = match words.value("AXIS") {
+                    None => (0, true),
+                    Some(axis) if axis.is("X") => (0, false),
+                    Some(axis) if axis.is("Y") => (1, false),
+                    Some(_) => return Err(Trouble::CannotDo),
+                };
+                let has = |i: usize| shakes.chips[i].is_some();
+                let hears = has(motor.into()) && (!both || has(1));
+                if self.phasing.seen.is_none() || !hears || self.is_beside() {
+                    return Err(Trouble::CannotDo);
+                }
+                self.check_homed()?;
+                self.after(Then::EvenOut(motor, both));
+            }
+            b"CRASH_DETECTION" if self.profile.more.crashes || self.profile.more.phase.is_some() => {
                 sound()?;
                 let is_on = within("ENABLE", 0.0..=1.0)?.unwrap_or(1.0) != 0.0;
                 let goes_on = within("RECOVER", 0.0..=1.0)?.unwrap_or(1.0) != 0.0;
@@ -9721,6 +9771,7 @@ impl<const N: usize> Controller<N> {
         self.felt = inputs.probe;
         self.armed = inputs.armed;
         self.measured = inputs.shakes;
+        self.phasing.seen = inputs.phased.filter(|_| self.profile.more.phase.is_some());
         self.guard();
         self.look_for_nozzle();
         if let Some(late) = inputs.crash {

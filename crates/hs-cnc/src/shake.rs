@@ -6,6 +6,7 @@
 //! `hs-shake` works out on the other core what suits that.
 
 use crate::config::{Config, Why, Wrong, places, wrong};
+use crate::phase::{Pass, Passed, Tune};
 
 /// The most places at which the head is shaken.
 pub const SHAKES: usize = 4;
@@ -108,6 +109,8 @@ pub struct Shaking {
     pub at: Option<[f32; 3]>,
     /// Whether several accelerometers measure it, or some were asked for.
     pub is_named: bool,
+    /// The head is not shaken, but goes one way for what makes its motors even: only that is listened to.
+    pub pass: Option<(Pass, Tune)>,
 }
 
 /// How many can be recorded: accelerometers, and from [`ANGLE_TAPE`] on what says how far a motor has turned.
@@ -170,6 +173,8 @@ pub enum Rang {
     Suits(Shaped),
     /// Where it rings.
     Rings(Rings),
+    /// What comes after a [`Pass`].
+    Passed(Passed),
 }
 
 /// Which section has the accelerometer for X, Y or Z, and which of [`accelerometers`] that is.

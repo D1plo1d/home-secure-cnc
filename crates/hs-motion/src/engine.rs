@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::glide::{Glide, Gliding};
 use crate::own::{AxisLimits, Free, Owns};
 use crate::plan::Queued;
 use crate::plan::{Limits, Move, Pace, Planner, Refused};
-use crate::render::{Faults, LINES, MachineConfig, Renderer};
+use crate::render::{Faults, Fine, LINES, MachineConfig, Renderer};
 use crate::room::{ASIDE, Room, Rooms};
 use crate::sweep::{Sweep, Sweeping};
 use crate::{AXES, Bed, Crooked, Mesh, SLOTS_PER_SAMPLE, Shaper, Share, millimetres, units};
@@ -64,7 +65,14 @@ pub struct Engine<const N: usize> {
     /// Samples for which a motor has waited for the next move to set off by itself.
     alone: u32,
     /// The head is being shaken, and how the axes are shaped otherwise.
-    sweeping: Option<(Sweeping, [Shaper; 3])>,
+    sweeping: Option<(Drives, [Shaper; 3])>,
+}
+
+/// What moves the head that is no plan.
+#[derive(Clone, Debug)]
+enum Drives {
+    Shakes(Sweeping),
+    Glides(Gliding),
 }
 
 impl<const N: usize> Engine<N> {
@@ -272,20 +280,41 @@ impl<const N: usize> Engine<N> {
         if !how.is_shaped {
             self.renderer.set_shapers(&[Shaper::NONE; 3]);
         }
-        self.sweeping = Some((sweeping, before));
+        self.sweeping = Some((Drives::Shakes(sweeping), before));
         true
+    }
+
+    /// Goes along a line from where it rests, not shaped meanwhile. `false` if it cannot, because it is not done with every
+    /// move, or because there is no room.
+    pub fn glide(&mut self, how: Glide) -> bool {
+        let at = self.renderer.position();
+        let gliding = Gliding::new(how, self.planner.limits(), at);
+        let Some(gliding) = gliding.filter(|_| self.is_done()) else {
+            return false;
+        };
+        let before = self.renderer.shapers();
+        self.renderer.set_shapers(&[Shaper::NONE; 3]);
+        self.sweeping = Some((Drives::Glides(gliding), before));
+        true
+    }
+
+    /// Where the first two motors are, of what was rendered last.
+    pub fn fine(&self) -> Fine {
+        self.renderer.fine()
     }
 
     /// Has it slow down now, if it is being shaken.
     pub fn stop_shaking(&mut self) {
-        if let Some((sweeping, _)) = &mut self.sweeping {
+        if let Some((Drives::Shakes(sweeping), _)) = &mut self.sweeping {
             sweeping.stop();
         }
     }
 
     /// At which frequency it is being shaken, in Hz, and whether there is no room to go on.
     pub fn shakes(&self) -> Option<(f32, bool)> {
-        let (sweeping, _) = self.sweeping.as_ref()?;
+        let Some((Drives::Shakes(sweeping), _)) = &self.sweeping else {
+            return None;
+        };
         Some((sweeping.hertz(), sweeping.is_short()))
     }
 
@@ -696,7 +725,8 @@ impl<const N: usize> Engine<N> {
         let sweeping = &mut self.sweeping;
         self.renderer.render_all(out, || {
             let segment = match (sweeping.as_mut(), aside.as_mut()) {
-                (Some((sweeping, _)), _) => sweeping.next_segment(mark),
+                (Some((Drives::Shakes(sweeping), _)), _) => sweeping.next_segment(mark),
+                (Some((Drives::Glides(gliding), _)), _) => gliding.next_segment(mark),
                 (None, Some(aside)) => aside.next_segment(),
                 (None, None) if running || going => {
                     let segment = running.then(|| planner.next_segment()).flatten();
@@ -712,7 +742,10 @@ impl<const N: usize> Engine<N> {
             };
             (segment, None)
         });
-        let is_over = |(sweeping, _): &(Sweeping, _)| sweeping.is_over();
+        let is_over = |(drives, _): &(Drives, _)| match drives {
+            Drives::Shakes(sweeping) => sweeping.is_over(),
+            Drives::Glides(gliding) => gliding.is_over(),
+        };
         if self.sweeping.as_ref().is_some_and(is_over) && self.renderer.is_settled() {
             self.end_shaking();
         }

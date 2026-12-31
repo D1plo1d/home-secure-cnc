@@ -16,6 +16,7 @@ use crate::fans::{Counter, Level};
 use crate::front::{Display, Fronts};
 use crate::head::{self, Head};
 use crate::lights::{Lights, Shines};
+use crate::phase::{self, One, Phase};
 use crate::scale::Chip;
 use crate::shakes::Shakes;
 use crate::talk::Talk;
@@ -221,6 +222,8 @@ pub struct Program {
     pub(crate) front: Option<Display>,
     /// [`Board::crash`].
     pub(crate) crash: bool,
+    /// The motors of X and Y can go by currents.
+    pub(crate) phase: Option<Phase>,
 }
 
 fn crc32(crc: u32, bytes: &[u8]) -> u32 {
@@ -601,6 +604,7 @@ impl Program {
             head: None,
             front: None,
             crash: board.crash,
+            phase: None,
         };
         for (bus, pins) in &board.sercoms {
             // As they are numbered there.
@@ -632,6 +636,9 @@ impl Program {
             maker.tell(Say::ConfigPwm, &parts, &[])?;
         }
         out.add_motors(&mut maker, &board.motors)?;
+        if board.phase {
+            out.add_phase(&mut maker, &board.motors)?;
+        }
         for chip in &board.expanders {
             let oid = maker.oid();
             maker.pair(oid, &chip.pair)?;
@@ -893,6 +900,42 @@ impl Program {
         for (wires, oid) in wires {
             maker.wires(oid, wires)?;
         }
+        Some(())
+    }
+
+    /// Phase stepping, if the board knows how. Without that all is as if nobody had asked for it.
+    fn add_phase(&mut self, maker: &mut Maker<'_>, motors: &[Motor]) -> Option<()> {
+        const SAYS: [Say; 12] = [
+            Say::ConfigPhase,
+            Say::ConfigPhaseDma,
+            Say::PhaseStart,
+            Say::PhaseStop,
+            Say::PhaseGoesBy,
+            Say::PhaseChain,
+            Say::PhaseEven,
+            Say::PhaseBand,
+            Say::PhaseSweep,
+            Say::PhaseSlack,
+            Say::PhaseGo,
+            Say::PhaseAsk,
+        ];
+        let words = maker.words;
+        if !SAYS.iter().all(|say| words.knows(*say)) || !words.tells(Hear::PhaseIs) {
+            return Some(());
+        }
+        let mut one = |axis: u8| {
+            let number = motors.iter().find(|motor| motor.axis == axis)?;
+            let (stepper, ..) = *self.motors.iter().find(|m| m.axis == axis)?.all.first()?;
+            let driver = self.drivers.iter().find(|it| it.motor == number.number)?;
+            let [exec, dma] = [maker.oid(), maker.oid()];
+            let parts = [(P::Oid, exec), (P::Wires, driver.oid), (P::Stepper, stepper)];
+            maker.tell(Say::ConfigPhase, &parts, &[])?;
+            maker.tell(Say::ConfigPhaseDma, &[(P::Oid, dma), (P::Exec, exec)], &[])?;
+            let told = phase::TOLD.map(|register| driver.holds(register));
+            let oids = [exec, driver.oid, stepper];
+            Some(One::new(oids, driver.backwards, told, driver.parts()))
+        };
+        self.phase = Some(Phase::new([one(0)?, one(1)?]));
         Some(())
     }
 

@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 hs-cnc.workspace = true
+hs-motion.workspace = true
 libm.workspace = true
 # Klipper's list of what a board understands is packed.
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }

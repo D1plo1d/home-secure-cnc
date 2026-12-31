@@ -38,6 +38,7 @@ mod lights;
 mod line;
 mod mmu;
 mod nozzle;
+mod phase;
 mod program;
 mod scale;
 mod shakes;

@@ -91,7 +91,9 @@ impl<const N: usize> Controller<N> {
     /// Has the drivers feel it while a print runs, and only then.
     pub(super) fn guard(&mut self) {
         let is_on = self.arms == Some(CRASHES);
+        // Drivers that are told their currents feel nothing: nor does it go together with Prusa's firmware.
         let wants = self.profile.more.crashes
+            && !self.uses_phase()
             && self.state == State::Running
             && self.job
             && self.tool == Kind::Printer

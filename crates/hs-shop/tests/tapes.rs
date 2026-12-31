@@ -189,6 +189,7 @@ fn a_test_leaves_its_samples_if_there_is_a_card() {
             corner: 5.0,
             at: None,
             is_named: false,
+            pass: None,
         }));
         works.measure(0, 5000);
         works.rigs[0].4.push_back(Shaken::Ends(3200.0));

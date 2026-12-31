@@ -276,6 +276,9 @@ const POTS: [(&str, [f32; 2], f32); 5] = [
     ("mcp4018", [0.0, 127.0], 47.0),
 ];
 
+/// Which of [`KINDS`](crate::tmc::KINDS) can be told currents by a Klipper that does phase stepping: a TMC2130.
+const PHASED: usize = 0;
+
 /// A board, and all that is wired to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Board {
@@ -296,6 +299,8 @@ pub struct Board {
     pub angles: Vec<Angle>,
     /// Whether those of X and Y stop by themselves if one of them is held up in a print.
     pub crash: bool,
+    /// Whether those of X and Y go by currents, if its Klipper can do that: `[phase_stepping]`.
+    pub phase: bool,
     /// What says how hard the nozzle is pushed, or how near the bed is.
     pub cell: Option<Is>,
     /// Its other load cells.
@@ -680,6 +685,7 @@ impl Wiring {
                 shakes: Vec::new(),
                 angles: Vec::new(),
                 crash: false,
+                phase: false,
                 cell: None,
                 balances: Vec::new(),
                 pots: Vec::new(),
@@ -1953,6 +1959,24 @@ impl Wiring {
             }
             if !self.boards.iter().any(|board| board.crash) {
                 return Err(wrong("crash_detect", "crash_sgt", Why::NoSwitch));
+            }
+        }
+        if settings.profile.more.phase.is_some() {
+            // Each belt has one motor, and a TMC2130, that hears of nobody else's.
+            let goes = |board: &Board, axis: u8| {
+                let mut all = board.motors.iter().filter(|motor| motor.axis == axis);
+                let driver = all.next().and_then(|motor| motor.driver.as_ref());
+                let is_it = driver.is_some_and(|driver| {
+                    usize::from(driver.registers.kind) == PHASED
+                        && matches!(&driver.wires, Wires::Spi { soft: None, chain: [1, 1], .. })
+                });
+                is_it && all.next().is_none()
+            };
+            for board in &mut self.boards {
+                board.phase = goes(board, 0) && goes(board, 1);
+            }
+            if !self.boards.iter().any(|board| board.phase) {
+                return Err(wrong("phase_stepping", "enabled", Why::Unsupported));
             }
         }
         // So do those that lift the nozzle, if it presses on something.
