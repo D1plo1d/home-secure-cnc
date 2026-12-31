@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use hs_boards::Wiring;
-use hs_cnc::{Answer, Ask, Command, Kind, Place, Refusal, Settings, Status, Tools};
+use hs_cnc::{Answer, Ask, Command, Kind, Place, Refusal, Settings, Shaken, Status, Tools};
 use hs_shop::{
     Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Shared, Shop,
     StationConfig, Store,
@@ -13,11 +13,18 @@ use hs_shop::{
 use hs_wire::{self as w, AnswerWhat as Said, Message};
 use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
-/// A machine as the shop sees it, and how high its head is, if it says that as the power goes.
-pub struct Rig(pub Machine, pub Option<f32>, pub Wire, pub Tagged);
+/// A machine as the shop sees it, how high its head is, if it says that as the power goes, and what its sensors have
+/// said that nobody has heard yet.
+pub struct Rig(
+    pub Machine,
+    pub Option<f32>,
+    pub Wire,
+    pub Tagged,
+    pub VecDeque<Shaken>,
+);
 
 /// The tag of the spool in front of its reader, and how much of it was gone each time that was written on it.
 pub type Tagged = (Option<hs_boards::Tag>, Vec<f32>);
@@ -57,6 +64,9 @@ impl Drive for Rig {
     fn answer(&mut self, id: u32, answer: Answer<'_>) {
         self.0.controller.answer(id, answer);
     }
+    fn shaken(&mut self, hear: &mut dyn FnMut(&Shaken)) {
+        self.4.drain(..).for_each(|shaken| hear(&shaken));
+    }
     fn palette_says(&mut self, fast: u32, hear: &mut dyn FnMut(&[u8])) {
         assert_eq!(fast, 115_200);
         hear(&core::mem::take(&mut self.2.0));
@@ -75,6 +85,7 @@ impl Drive for Rig {
     fn set_up(&mut self, settings: &Settings, _: Wiring) -> bool {
         let ms = self.0.ms;
         self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);
+        self.0.wire(settings.wires);
         self.0.controller.set_names(&settings.names);
         (self.0.fed, self.0.ms) = (true, ms);
         true
@@ -342,7 +353,13 @@ impl Works {
                     [30.0, 20.0, if tools.has(Kind::Mill) { -5.0 } else { 5.0 }],
                 );
                 machine.fed = true;
-                Rig(machine, None, Wire::default(), Tagged::default())
+                Rig(
+                    machine,
+                    None,
+                    Wire::default(),
+                    Tagged::default(),
+                    VecDeque::new(),
+                )
             })
             .collect();
         let mut shop = Shop::new(stations, files);

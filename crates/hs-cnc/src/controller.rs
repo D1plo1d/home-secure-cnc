@@ -27,7 +27,7 @@ use crate::{
     EXTRAS, EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, FEELERS, Fan, Feeds, FilamentSensor, Got,
     HEAT_STEP, HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MESH, MORE_MOTORS, Mmu, MmuDo,
     NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set,
-    Shaping, Stands, TILTS, UNKNOWN, Want, Weather, Weight, What, command,
+    Shaping, Stands, TAPES, TILTS, UNKNOWN, Want, Weather, Weight, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -945,6 +945,8 @@ enum Then {
     Tune(usize, f32),
     /// The head is shaken along these axes to find out what suits them.
     Shake(ShakePlan),
+    /// This is recorded from now on, or no more: [`Controller::tapes`].
+    Tape(u8, bool),
     /// One motor moves by itself.
     Force(Force),
     /// The head goes until something is felt.
@@ -1628,6 +1630,7 @@ macro_rules! switched_on {
         state: State::Idle,
         delay: $delay,
         far: 0,
+        tapes: 0,
         ahead: 0,
         now: 0,
         since: 0,
@@ -1842,6 +1845,8 @@ pub struct Controller<const N: usize> {
     delay: f32,
     /// See [`Self::set_far`], and [`Self::is_ahead`].
     far: u8,
+    /// See [`Self::tapes`].
+    tapes: u16,
     ahead: u8,
     now: u32,
     since: u32,
@@ -3941,6 +3946,9 @@ impl<const N: usize> Controller<N> {
     /// up the gantry.
     fn out_of_the_way(&self, at: [f32; 3]) -> [[f32; 3]; 2] {
         let limits = &self.profile.engine.limits;
+        if self.stays_put() {
+            return [at; 2];
+        }
         if self.profile.belt.is_some() {
             let on = [at[0], at[1], at[2] + 1.0];
             let up = (at[1] + self.profile.lift).min(limits.max[1]);
@@ -3965,11 +3973,19 @@ impl<const N: usize> Controller<N> {
             .unwrap_or(at)
     }
 
+    /// Whether nothing is in the way of what it makes: it has no nozzle that drips, or that goes nowhere.
+    fn stays_put(&self) -> bool {
+        self.tool == Kind::Printer && (self.profile.more.headless || self.profile.more.still)
+    }
+
     /// A place next to what is being made, from up here, where the nozzle can drip and
     /// be cleaned: the corner furthest from it, or one at the front if that is much the
     /// same. `None` if there may be something in the way there.
     fn beside(&self, up: [f32; 3]) -> Option<[f32; 3]> {
         let limits = &self.profile.engine.limits;
+        if self.stays_put() {
+            return None;
+        }
         let laid = self.laid.unwrap_or([up; 2]);
         let ends = |i: usize| match self.profile.more.free {
             Some(free) => [free[0][i], free[1][i]],
@@ -4551,6 +4567,9 @@ impl<const N: usize> Controller<N> {
         }
         match then {
             Then::Nothing => {}
+            Then::Tape(which, on) => {
+                self.tapes = self.tapes & !(1 << which) | u16::from(on) << which;
+            }
             Then::Done => self.end_errand(),
             Then::Cool => self.hold = Some(Hold::Cool),
             // Not within one another.
@@ -5162,7 +5181,8 @@ impl<const N: usize> Controller<N> {
             }),
             coldest: self.profile.coldest,
             fan: fan.unwrap_or(self.fan),
-            homed: self.homed,
+            // Klipper says of one without axes that none is.
+            homed: self.homed.map(|homed| homed && !self.profile.more.still),
             reach: [limits.min, limits.max],
             pace: self.engine.pace(),
             smooth: self.modes.smooth,
@@ -5962,6 +5982,13 @@ impl<const N: usize> Controller<N> {
                 self.after(Then::Tune(which, to));
             }
             // The other core makes the second of what people write: `hs-macro`.
+            // `ACCELEROMETER_MEASURE`: at rest, as with Klipper.
+            b"RECORD" => {
+                let which = within("SOURCE", 0.0..=(TAPES - 1) as f32)?;
+                let which = which.ok_or(Trouble::Unreadable)?;
+                let on = within("ON", 0.0..=1.0)?.ok_or(Trouble::Unreadable)?;
+                self.after(Then::Tape(which as u8, on > 0.0));
+            }
             b"SHAPER_CALIBRATE" | b"SHAKE_HEAD" => {
                 sound()?;
                 let shakes = self.profile.more.shakes.ok_or(Trouble::CannotDo)?;
@@ -6003,6 +6030,7 @@ impl<const N: usize> Controller<N> {
                         _ => None,
                     },
                     finds: words.value("TEST").is_none(),
+                    records: words.value("RECORD").is_some(),
                     is_shaped: within("INPUT_SHAPING", 0.0..=1.0)? == Some(1.0),
                     how,
                 };
@@ -6774,7 +6802,8 @@ impl<const N: usize> Controller<N> {
     fn allowed(&self, to: [f64; 3], extrude: f32, straight: bool) -> Result<[f64; 3], Trouble> {
         // A needle that turns has nothing to do with filament.
         let turns = self.tool == Kind::Needle && self.profile.turns;
-        if extrude != 0.0 && self.tool != Kind::Printer && !turns {
+        let pushes = self.tool == Kind::Printer && !self.profile.more.headless;
+        if extrude != 0.0 && !pushes && !turns {
             return Err(Trouble::CannotDo);
         }
         if extrude != 0.0 && !turns && !self.is_warm() && !self.is_reading() {
@@ -7996,9 +8025,9 @@ impl<const N: usize> Controller<N> {
             step = HomeStep::Hop;
         }
         let z = axes[2];
-        if self.profile.known()[2] {
+        for (axis, known) in axes.iter_mut().zip(self.profile.known()) {
             // A belt begins wherever it is, and what does not move is there.
-            axes[2] = false;
+            *axis &= !known;
         }
         if self.turns_bed() {
             // Only how far out it is says anything. Which way that is counts from where it is then.
@@ -10245,7 +10274,7 @@ impl<const N: usize> Controller<N> {
             readings[usize::from(combined.at)] = combined.reads(&readings);
         }
         if let Some(config) = &self.profile.more.swelling
-            && let Some(temp) = readings[usize::from(config.sensor)]
+            && let Some(temp) = readings[usize::from(config.sensor)].filter(|temp| !temp.is_nan())
         {
             self.swells.read(config, temp, HEAT_STEP);
         }
@@ -10262,6 +10291,13 @@ impl<const N: usize> Controller<N> {
         let ranges = self.extras.ranges(&self.profile.extras);
         let hushed = self.hushed();
         for i in 0..SENSORS {
+            // It has not said anything yet: nobody knows how warm that is, and it gets no power.
+            if readings[i].is_some_and(f32::is_nan) {
+                if let Some(power) = self.power.get_mut(i) {
+                    *power = 0.0;
+                }
+                continue;
+            }
             let Some(Some(heater)) = self.heaters.get_mut(i) else {
                 let Some([low, high]) = ranges[i] else {
                     continue;

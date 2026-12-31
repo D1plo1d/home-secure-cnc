@@ -48,6 +48,7 @@ parts! {
     Bus3 "bus", PinIs "sercom_pin_type",
     Tick "tick_ticks", Status "status_ticks", Within "response_ticks", Errors "max_errors", Id "id", Until "timeout_ticks",
     Result "result", Refresh "refresh", Seq "seq", Asserted "asserted",
+    AngleIs "spi_angle_type", Shift "time_shift",
     Sos4 "sos4", State0 "state0", State1 "state1",
 }
 
@@ -88,6 +89,7 @@ lists! {
     ConfigLis "config_lis2dw", Lis "query_lis2dw", ConfigBmi "config_bmi160", Bmi "query_bmi160",
     ConfigMpu "config_mpu9250", Mpu "query_mpu9250",
     ConfigIcm "config_icm20948", Icm "query_icm20948",
+    ConfigAngle "config_spi_angle", Angle "query_spi_angle",
     ConfigCell "config_hx71x", JoinCell "hx71x_attach_trigger_analog", Weigh "query_hx71x",
     AskCell "query_hx71x_status", Both "hx71x_interleave",
     ConfigCell1 "config_cs1237", JoinCell1 "cs1237_attach_trigger_analog", Weigh1 "query_cs1237",
@@ -125,6 +127,7 @@ lists! {
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
+    OldTurns "spi_angle_data",
     Heat "thermocouple_result", Pair "i2c_response", OldPair "i2c_read_response",
     Behind "puppybus_response", LongBehind "puppybus_long_response", Counter "counter_state",
     HeadIs "indx_head_status", HeadTold "indx_head_config_ack", Beside "indx_head_aux_response",
@@ -394,12 +397,12 @@ impl Words {
                 Some(())
             }),
             "enumerations" => json.object(&mut |json, of| match of {
-                "pin" | "spi_bus" | "bus" | "i2c_bus" | "thermocouple_type" => {
+                "pin" | "spi_bus" | "bus" | "i2c_bus" | "thermocouple_type" | "spi_angle_type" => {
                     json.object(&mut |json, name| {
                         let is = json.value()?;
                         let to = match of {
                             "pin" => &mut words.pins,
-                            "thermocouple_type" => &mut words.chips,
+                            "thermocouple_type" | "spi_angle_type" => &mut words.chips,
                             "i2c_bus" => &mut words.pairs,
                             _ => &mut words.buses,
                         };
@@ -457,6 +460,11 @@ impl Words {
     /// The number of a chip that reads a sensor.
     pub(crate) fn sensor(&self, name: &str) -> Option<u32> {
         numbered(&self.chips, name).or_else(|| self.lacks(name))
+    }
+
+    /// The number of what says how far a motor has turned, of those that it can ask by itself.
+    pub(crate) fn angle(&self, name: &str) -> Option<u32> {
+        numbered(&self.chips, name)
     }
 
     /// Writes down that it has not got this.

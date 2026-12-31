@@ -27,6 +27,7 @@ mod feeds;
 mod gcode;
 mod heat;
 mod motor;
+mod one_wire;
 mod pin;
 mod profile;
 mod script;
@@ -69,6 +70,7 @@ pub use motor::{
     ByCarriage, CARRIAGES, Carriage, Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry,
     LIFTS, MORE_MOTORS, MOTORS, Motor, Role, Rows,
 };
+pub use one_wire::{OneWire, Pull, WIRED, Wires};
 pub use pin::{
     BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,
     FIRST_SWITCHES, HEAD_BLIND, HEAD_FAULT, HEAD_LOST, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
@@ -80,8 +82,8 @@ pub use profile::{
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};
 pub use shake::{
-    ACCELEROMETERS, Rang, Rings, SHAKES, Shake, ShakePlan, Shaken, Shakes, Shaking, Shaped,
-    accelerometer, accelerometers,
+    ACCELEROMETERS, ANGLE_TAPE, Rang, Rings, SHAKES, Shake, ShakePlan, Shaken, Shakes, Shaking,
+    Shaped, TAPES, Taped, accelerometer, accelerometers,
 };
 pub use swell::{Swelling, Twist};
 pub use want::{ANGLES, Angles, Gathered, Got, Mmu, MmuDo, SCALES, Shook, Want, Weight, angles};

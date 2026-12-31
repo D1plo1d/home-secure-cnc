@@ -344,7 +344,7 @@ of them. The app has it among the macros, as "Find out how the head shakes". Wha
 - Along Z only with `AXIS=Z` and an `accel_chip_z`. That is shaken less hard (`accel_per_hz_z`, `sweeping_accel_z`, `max_freq_z`), and still too hard
   for most printers: `max_z_accel` has to be about 1600 mm/s² for what Klipper takes if nobody says otherwise. If it is less, the job ends.
 - `TEST_RESONANCES AXIS=X` only says where it rings: up to five frequencies. `AXIS=1,-1` shakes it aslant, as belts of a CoreXY are compared,
-  and `POINT`, `CHIPS` and the rest are as with Klipper. Klipper writes all of it to files, `raw_data` too, for which there is no place here.
+  and `POINT`, `CHIPS` and the rest are as with Klipper. The samples can be [fetched](machine.md#samples-for-another-computer).
 - `ACCELEROMETER_QUERY` says what one says as nothing moves, `MEASURE_AXES_NOISE` how much of that is noise, and `axes_map` which way it is mounted.
 
 An ADXL345 measures 3200 times a second, which takes a third of a CAN bus at 1 Mbit/s; an MPU9250 or an ICM20948 takes half, and
@@ -361,9 +361,9 @@ otherwise.
 `ANGLE_CHIP_CALIBRATE`, `ANGLE_DEBUG_READ` and `ANGLE_DEBUG_WRITE`. The first of these turns the motor to each whole step, there and back,
 and says how much the sensor strays there. `SAVE_CONFIG` writes down the angle of each step, as Klipper has it.
 
-Klipper then hands what the sensor says in a print to another computer, for `motan`. That has no place here, so the angles
-that are written down only tell people something: no print goes by them. `sample_period` has nothing to do, as the sensor is
-asked as often as it can answer, some fifty times at each step.
+`ANGLE_MEASURE CHIP=x` records what it says from then on, every `sample_period` (0.0004 s), until it is given again, and the app has that
+[as a table](machine.md#samples-for-another-computer). Klipper hands it to another computer, for `motan`. In both the angles only tell
+people something: no print goes by them. `ANGLE_CALIBRATE` asks the sensor as often as it can answer, some fifty times at each step.
 
 ## Two printers as they come
 

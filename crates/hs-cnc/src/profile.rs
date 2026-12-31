@@ -191,6 +191,10 @@ pub struct Presses {
 /// What some machines have in their settings for commands that others do not know.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct More {
+    /// It has no `[extruder]`.
+    pub headless: bool,
+    /// Nothing moves X, Y or Z: `kinematics: none`.
+    pub still: bool,
     /// `[force_move]`: a job may move a motor by itself, and say where the head is.
     pub force: bool,
     /// A line may say where the head is: `[force_move]`, `[homing_override]`.
@@ -288,6 +292,8 @@ pub struct More {
 impl More {
     /// Nothing of all that.
     pub const NONE: Self = Self {
+        headless: false,
+        still: false,
         force: false,
         places: false,
         measures: false,
@@ -733,6 +739,9 @@ impl Profile {
 
     /// The axes that know where they are before anything has homed.
     pub(crate) fn known(&self) -> [bool; 3] {
+        if self.more.still {
+            return [true; 3];
+        }
         [false, false, self.belt.is_some() || self.is_flat()]
     }
 }

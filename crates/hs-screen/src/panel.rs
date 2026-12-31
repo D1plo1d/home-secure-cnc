@@ -478,6 +478,10 @@ impl<F: Files> On<'_, F> {
             .text(SIDE, 6, wide, Font::Small, colour::INK, &name);
         let (heat, to) = (self.status.heat, self.status.heat_target);
         let line = match self.status.tool {
+            Kind::Printer if !self.station.config.can.has_head() => match to[BED] {
+                0.0 if heat[BED] == 0.0 => String::new(),
+                _ => format!("bed {} °C", words::heat(heat[BED], to[BED])),
+            },
             Kind::Printer => {
                 let nozzle = words::heat(heat[NOZZLE], to[NOZZLE]);
                 format!("{nozzle}   bed {} °C", words::heat(heat[BED], to[BED]))
@@ -752,7 +756,8 @@ impl<F: Files> On<'_, F> {
     /// Nothing is being made.
     fn ready(&mut self) {
         let (station, status) = (self.station, self.status);
-        let is_printer = station.config.can.tools.has(Kind::Printer);
+        let can = &station.config.can;
+        let is_printer = can.tools.has(Kind::Printer) && can.has_head();
         let change = (Look::Main, "Change the filament", self.change());
         if let Some(want) = &station.wants {
             let Want { job, material, .. } = want;
@@ -798,7 +803,10 @@ impl<F: Files> On<'_, F> {
                 seconds => format!("It takes about {}.", words::duration(seconds as f32)),
             };
             let go = self.filament(FilamentWhat::Go);
-            let label = if is_printer { "Print" } else { "Set it up" };
+            let label = match can.tools.has(Kind::Printer) {
+                true => "Print",
+                false => "Set it up",
+            };
             let mut choices = Vec::from([(Look::Main, label, go)]);
             if is_printer {
                 choices.push((Look::Side, "Filament", self.change()));
@@ -962,7 +970,7 @@ impl<F: Files> On<'_, F> {
         let resume = self.command(CommandWhat::Resume);
         let carry_on = self.filament(FilamentWhat::CarryOn);
         let ran_out = matches!(reason, Reason::RanOut | Reason::Stuck | Reason::Low);
-        let is_printer = status.tool == Kind::Printer;
+        let is_printer = status.tool == Kind::Printer && self.station.config.can.has_head();
         if reason == Reason::Height {
             let trim = |by| self.command(CommandWhat::Trim(by));
             let choices: [Choice<'_>; 4] = [

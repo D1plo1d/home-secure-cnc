@@ -600,7 +600,7 @@ impl Settings {
             let steps = steps_round(config, tower, upper[i])?;
             steppers[i] = wired_as(config, tower, i as u8, steps);
         }
-        steppers[3] = stepper(config, "extruder", 3)?;
+        steppers[3] = super::fourth(config)?;
         let limits = [[-reach, -reach, low], [reach, reach, high]];
         let mut frame = Frame::new(Kinematics::Rotary(elbows), steppers, limits, TOWERS);
         frame.round = Some(round);

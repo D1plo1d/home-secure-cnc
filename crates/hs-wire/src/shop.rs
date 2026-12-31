@@ -724,6 +724,10 @@ pub enum RequestWhat {
     /// Answered with JSON: what has come of that so far.
     Surveyed(u32),
     Sight(Sight),
+    /// Answered with JSON: what sensors have measured, sample by sample.
+    Recordings,
+    /// One of those.
+    ForgetRecording(u32),
 }
 
 impl RequestWhat {
@@ -765,6 +769,8 @@ impl RequestWhat {
     pub const SURVEY: u32 = 36;
     pub const SURVEYED: u32 = 37;
     pub const SIGHT: u32 = 38;
+    pub const RECORDINGS: u32 = 39;
+    pub const FORGET_RECORDING: u32 = 40;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -775,7 +781,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 38;
+    pub const LAST: u32 = 40;
 }
 
 impl Owned for Request {
@@ -955,6 +961,12 @@ impl Owned for Request {
                 let Some(RequestWhat::Sight(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
+            314 => { self.what = Some(RequestWhat::Recordings); return None }
+            320 => {
+                if !matches!(self.what, Some(RequestWhat::ForgetRecording(_))) { self.what = Some(RequestWhat::ForgetRecording(Default::default())); }
+                let Some(RequestWhat::ForgetRecording(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
             _ => return None,
         })
     }
@@ -1000,6 +1012,8 @@ impl Owned for Request {
             Some(RequestWhat::Survey(v)) => { put_message(out, 36, v); }
             Some(RequestWhat::Surveyed(v)) => { put_u64(out, 37, u64::from(*v)); }
             Some(RequestWhat::Sight(v)) => { put_message(out, 38, v); }
+            Some(RequestWhat::Recordings) => put_length(out, 39, 0),
+            Some(RequestWhat::ForgetRecording(v)) => { put_u64(out, 40, u64::from(*v)); }
         }
     }
 }

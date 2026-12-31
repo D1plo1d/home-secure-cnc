@@ -20,6 +20,8 @@ fn main() {
             panic!("seven numbers")
         };
         finder.hear(&Shaken::Begins(Shaking {
+            at: None,
+            is_named: false,
             axis: 0,
             along: [1.0, 0.0, 0.0],
             chip: 0,
