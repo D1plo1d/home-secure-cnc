@@ -67,10 +67,13 @@ try {
   await picture("why");
   await sheet.getByRole("button", { name: /A Home Secure camera/ }).click();
   await page.getByRole("heading", { name: "Which camera looks at Picker's needle?" }).waitFor();
+  await sheet.evaluate((it) => { globalThis.gone = 0; new MutationObserver((all) => { for (const { removedNodes } of all) for (const old of removedNodes) if (old.id === "eye" || old.querySelector?.("#eye")) gone += 1; }).observe(it, { childList: true, subtree: true }); });
   await page.locator(".choice", { hasText: "needle-eye" }).click();
   await sheet.locator("#eye").waitFor({ timeout: 30000 });
   await sheet.getByRole("button", { name: "It is there" }).click();
   await until("it knows where it is", async () => (await state()).live.homed);
+  // A sheet that is drawn anew loses what is pressed just then.
+  check(await sheet.evaluate(() => gone) === 0, "the picture's sheet is drawn once and stays");
   await until("the machine reaches it", async () => (await state()).up?.sees === "well");
   /** Brings the needle there, as fast as the app would: what the pad does was tried in other tests. */
   // What it did before may take a moment to end.

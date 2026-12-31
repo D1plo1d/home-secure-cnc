@@ -818,11 +818,12 @@ function moreMachines() {
 
 // While a finger is on something, nothing is drawn: a button that is replaced
 // under it would not be pressed. What came meanwhile is drawn when it lifts.
-let held = false, waiting = false, press = 0;
-addEventListener("pointerdown", () => { held = true; press += 1; }, true);
+// `down`: it has not lifted yet. An open sheet goes by that, as what a button does may draw it again at once.
+let held = false, down = false, waiting = false, press = 0;
+addEventListener("pointerdown", () => { held = down = true; press += 1; }, true);
 for (const over of ["pointerup", "pointercancel"]) {
   // The press itself comes a moment after the finger has lifted.
-  addEventListener(over, () => { const mine = press; setTimeout(() => { if (press !== mine) return; held = false; if (waiting) draw(); }, 60); }, true);
+  addEventListener(over, () => { const mine = press; down = false; setTimeout(() => { if (press !== mine) return; held = false; if (waiting) draw(); }, 60); }, true);
 }
 
 function draw() {
@@ -1139,7 +1140,7 @@ function open(drawing, back = false) {
   };
   const fresh = !sheet;
   leaveEye();
-  sheet = render; following = false; last.sheet = null; $("sheet").innerHTML = "";
+  sheet = Object.assign(() => { if (down) waiting = true; else render(); }, { now: render }); following = false; last.sheet = null; $("sheet").innerHTML = "";
   document.activeElement?.blur?.();
   render();
   if (!sheet) return;
@@ -1154,6 +1155,12 @@ function close(all = false) {
   leaveEye();
   sheet = null; following = false; $("layer").classList.remove("open");
   setTimeout(() => { if (!sheet) { $("layer").hidden = true; put("sheet", ""); } }, 280);
+}
+/** Opens a sheet with a camera's picture. If it is the one that is open it stays, and with it what somebody is about to press. */
+function openSeeing(of, drawing) {
+  if (!sheet || drawn_.of !== of) return open(Object.assign(drawing, { of }));
+  leaveEye();
+  sheet.now();
 }
 const heading = (title, leave = trail.length ? "Back" : "Done") => `<div class="top"><h3 class="big" style="margin:0">${title}</h3><button class="side" data-act="close">${leave}</button></div>`;
 const stepper = (value, act, more = "") => `<span class="stepper"><button data-act="${act}" data-by="-1" ${more} aria-label="Fewer">−</button><output>${value}</output><button data-act="${act}" data-by="1" ${more} aria-label="More">+</button></span>`;
@@ -1335,7 +1342,7 @@ async function lookThrough(i) {
 }
 async function openEye(i) {
   blind = false;
-  open(() => eyeSheet(i));
+  openSeeing(`eye ${i}`, () => eyeSheet(i));
   const mine = $("eye"), { live } = await script("film.js", "hsFilm");
   // It may have been closed again meanwhile.
   if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); }, watched(shop.stations[i], i)?.id);
@@ -1367,7 +1374,7 @@ function sightSheet(i, which) {
   const jog = (label, x, y, z) => `<button data-act="jog" data-i="${i}" data-by="${x},${y},${z}" ${still}>${label}</button>`, step = (n, words, more = "") => `<div><p>${n}. ${words}</p>${more}</div>`;
   const wide = (id, label, act, button) => `<div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="decimal" min="0.1" max="20" step="any" id="${id}" placeholder="mm" aria-label="${label}, mm"></div><button class="side" data-act="${act}" ${place} ${still}>${button}</button></div>`;
   const compare = station.up?.learned && station.down?.learned && needles(station) && pump >= 0 && (set || eye.learned) ? `<div><p>Check one camera against the other</p><p class="muted small">${station.up.learned.rough ? "The needle does not turn, so this is needed before it can place anything." : "Better than you can see where the tip is."} Lay a flat part on something flat and bring the needle down until it touches it. It is picked up, looked at from below, put back and looked at from above.</p>${wide("thick", "How thick the part is", "sight-exact", "Check")}</div>` : "";
-  return `${title}<div class="eye stays"><canvas id="eye" width="${shown?.width || 1280}" height="${shown?.height || 720}" role="img" aria-label="What the camera sees now"></canvas><i class="cross" style="left:${100 * x}%;top:${100 * y}%"></i>${says ? `<p>${esc(says)}</p>` : ""}</div>
+  return `${title}<div class="eye stays"><canvas id="eye" width="${shown?.width || 800}" height="${shown?.height || 600}" role="img" aria-label="What the camera sees now"></canvas><i class="cross" style="left:${100 * x}%;top:${100 * y}%"></i>${says ? `<p>${esc(says)}</p>` : ""}</div>
     ${station.learns ? `<div class="needs"><p>It is looking</p><p class="small" style="margin-top:.3rem">The machine moves by itself for a minute or so. Keep your hands away.</p></div>` : station.blind && !live.job ? `<div class="needs bad"><p>That did not work</p><p class="small" style="margin-top:.3rem">${esc(station.blind)}</p></div>` : set ? `<div class="group"><div><p>It is ready</p><p class="muted small">What it saw while it learned was at most ${eye.learned.off < 0.01 ? "0.01" : eye.learned.off} mm off. If the camera is moved, set it up again.</p></div></div>` : ""}
     ${live.homed ? "" : `<div class="group"><div class="row"><div class="grow"><p>It does not know where it is yet</p>${live.lost ? `<p class="muted small">${placeWords(station)}</p>` : ""}</div>${live.lost ? `<button class="side" data-act="here" data-i="${i}" ${busy ? "disabled" : ""}>It is there</button>` : `<button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button>`}</div></div>`}
     <div class="group"><div><p class="muted small figures">X ${live.pos[0].toFixed(1)} · Y ${live.pos[1].toFixed(1)} · Z ${live.pos[2].toFixed(1)}</p><div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${jog("Z ↑", 0, 0, 1)}${jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span 2">by ${reach} mm</button></div></div>
@@ -1380,7 +1387,7 @@ function sightSheet(i, which) {
 }
 async function openSight(i, which) {
   blind = false; choosing = false; again = false; touched = false;
-  open(() => sightSheet(i, which));
+  openSeeing(`${which} ${i}`, () => sightSheet(i, which));
   const mine = $("eye"), { live } = await script("film.js", "hsFilm");
   if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); }, shop.stations[i][which]?.id);
 }
