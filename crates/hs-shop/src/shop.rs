@@ -1539,10 +1539,14 @@ impl<F: Files> Shop<F> {
             self.revision = self.revision.wrapping_add(1);
         }
         let station = &mut self.stations[i];
-        if status.state == State::Idle
-            && !matches!(station.work, Work::Making(_))
-            && let Some(found) = station.macros.take_findings(&status.tuned)
-        {
+        let found = match (status.state, status.odd) {
+            (State::Idle, _) if !matches!(station.work, Work::Making(_)) => {
+                station.macros.take_findings(&status.tuned)
+            }
+            (State::Stopped(_), Some(odd)) => self.see_to_hotend(i, odd),
+            _ => None,
+        };
+        if let Some(found) = found {
             self.write_down(i, &found, drive);
         }
         let station = &mut self.stations[i];
@@ -1552,6 +1556,19 @@ impl<F: Files> Shop<F> {
             station.sent = self.now;
             let _ = drive.command(Command::Errand);
         }
+    }
+
+    /// A printer whose settings are for another one of its `[hotends]` stops as soon as it is on, as what the sensor says
+    /// cannot be. If that makes sense to another one, that is it: what is to be written down then.
+    #[inline(never)]
+    fn see_to_hotend(&mut self, i: usize, odd: f32) -> Option<Vec<Finding>> {
+        let station = &mut self.stations[i];
+        let settings = hs_cnc::Config::new(&station.config.settings);
+        let name = String::from(hs_cnc::other_hotend(&settings, odd)?);
+        let says = format!("The nozzle has another sensor: it is the {name} hotend");
+        station.macros.say(&says);
+        station.macros.choose_hotend(&name).ok()?;
+        station.macros.take_findings(&[])
     }
 
     /// Klipper's `SAVE_CONFIG`: what a machine has found out about itself is among its settings.

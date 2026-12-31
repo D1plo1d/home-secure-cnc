@@ -201,6 +201,8 @@ pub struct Heater {
     smoothed: f32,
     /// Whether there has been a good reading.
     seen: bool,
+    /// What was read before that, if that cannot be, °C.
+    odd: Option<f32>,
     out_of_range: u8,
     /// How often it was so for a moment only.
     glitches: u16,
@@ -238,6 +240,7 @@ impl Heater {
             tuned: None,
             smoothed: 0.0,
             seen: false,
+            odd: None,
             out_of_range: 0,
             glitches: 0,
             prev_temp: 0.0,
@@ -262,6 +265,11 @@ impl Heater {
     /// loose does that, before it comes off.
     pub fn glitches(&self) -> u16 {
         self.glitches
+    }
+
+    /// What its sensor has read since it is known, °C, if that never made sense: it may be another one.
+    pub fn odd(&self) -> Option<f32> {
+        self.odd
     }
 
     /// Counts those from zero again.
@@ -341,6 +349,9 @@ impl Heater {
     pub fn step(&mut self, reading: Option<f32>) -> Result<f32, HeatFault> {
         let range = self.config.min_temp..=self.config.max_temp;
         let Some(temp) = reading.filter(|t| range.contains(t)) else {
+            if !self.seen {
+                self.odd = reading.or(self.odd);
+            }
             // One bad reading is noise, and only means no power until the next.
             self.out_of_range = self.out_of_range.saturating_add(1);
             if self.out_of_range < RANGE_CHECK_COUNT {
@@ -356,6 +367,7 @@ impl Heater {
         }
         if !self.seen {
             self.seen = true;
+            self.odd = None;
             self.smoothed = temp;
             self.prev_temp = temp;
         }

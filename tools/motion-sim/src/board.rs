@@ -160,6 +160,8 @@ pub struct Sim {
     pub second: i32,
     /// Whether the nozzle's sensor is in.
     pub sensor_in: bool,
+    /// The nozzle's sensor if that is another one than the settings say.
+    pub other_sensor: Option<hs_cnc::Thermistor>,
     /// How much faster a coil swings as it is warmer, or slower, in Hz.
     pub warmer: f64,
     /// What is on each of its load cells, in grams, how much somebody taps the nozzle, and what
@@ -242,6 +244,7 @@ impl Sim {
             powered: true,
             second: 0,
             sensor_in: true,
+            other_sensor: None,
             warmer: 0.0,
             on: [0.0; hs_cnc::SCALES],
             taps: 0.0,
@@ -418,7 +421,10 @@ impl Sim {
                         };
                         let share = match *at == 0 && !self.sensor_in {
                             true => 1.0,
-                            false => job.sensor.share_at(temps[*at]),
+                            false => match self.other_sensor.filter(|_| *at == 0) {
+                                Some(sensor) => sensor.share_at(temps[0]),
+                                None => job.sensor.share_at(temps[*at]),
+                            },
                         };
                         own.analog[k] = match job.sensor.is_chip() {
                             // The first of what it says. One that is off says nothing.
@@ -461,6 +467,12 @@ impl Sim {
 
     /// What this chip knows of what their sensors read.
     pub(crate) fn read(&self, ms: u32, readings: &mut [Option<f32>]) {
+        // Nobody knows before they have said so.
+        for at in self.own.iter().flat_map(|own| &own.sensors) {
+            if let Some(reading) = readings.get_mut(*at) {
+                *reading = None;
+            }
+        }
         self.boards.read(u64::from(ms) * 1000, readings);
     }
 

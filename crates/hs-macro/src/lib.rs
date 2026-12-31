@@ -188,7 +188,7 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 52] = [
+    const LOOK: [&str; 53] = [
         "COREXY_HOME",
         "COREXY_HOME_CALIBRATE",
         "COREXY_HOME_MEASURE",
@@ -220,6 +220,7 @@ fn looks(line: &str) -> bool {
         "Z_OFFSET_APPLY_ENDSTOP",
         "SKEW_PROFILE",
         "SAVE_CONFIG",
+        "CHOOSE_HOTEND",
         "M105",
         "M114",
         "GET_POSITION",
@@ -744,6 +745,7 @@ impl Macros {
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),
+            "CHOOSE_HOTEND" => self.choose_hotend(&told(line, "NAME")?)?,
             "FSENSOR_READ" => match stands.hall {
                 Some(now) => self.says.say(&format!("filament sensor: {now}")),
                 None => return fail("The filament sensor in the print head says nothing"),

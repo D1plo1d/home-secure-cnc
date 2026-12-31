@@ -16,10 +16,10 @@ try {
   Object.assign(process.env, { SHOP_MACHINES: "", SHOP_MOST: "1", OWN_BOARD: "none" });
   const all = [];
   for (const size of ["CORE One and One+, also Gen 2", "CORE One L and L+"]) {
-    for (const [tools, hot] of [["Nothing", "The usual one"], ["Nothing", "The one for 400 °C"], ["MMU3", "The usual one"], ["INDX, 4 tools"], ["INDX, 8 tools"]]) all.push({ size, tools, hot });
+    for (const tools of ["Nothing", "MMU3", "INDX, 4 tools", "INDX, 8 tools"]) all.push({ size, tools });
   }
-  for (const { size, tools, hot } of all) {
-    running = await start(0, [], `take${all.findIndex((a) => a.size === size && a.tools === tools && a.hot === hot)}`);
+  for (const { size, tools } of all) {
+    running = await start(0, [], `take${all.findIndex((a) => a.size === size && a.tools === tools)}`);
     ({ browser, page, app } = await visit(running, () => { failed = true; }));
     const sheet = app.locator("#sheet"), tap = (name) => sheet.getByRole("button", { name, exact: true }).click();
     await app.getByRole("button", { name: "Set up a printer" }).click();
@@ -28,7 +28,6 @@ try {
     if (!large && tools === "Nothing") await picture("list");
     await app.locator(".models").getByRole("button", { name: size, exact: true }).click();
     await tap(tools);
-    if (hot) await tap(hot);
     if (!large) await tap("Yes");
     if (tools === "Nothing") await picture(large ? "l" : "one");
     await tap("Add it");
@@ -42,7 +41,7 @@ try {
     check(station.model === want, `it is a ${want} (${station.model})`);
     check(settings.includes("[indx_head]") === indx && settings.includes("[stock_mmu]") === (tools === "MMU3"), "it has what is on it");
     check(/^expansion_joints: 2/m.test(settings) !== large, "a Gen 2 has other joints");
-    check(settings.includes("sensor_type: PT1000") === (hot === "The one for 400 °C"), "and the hotend that it has");
+    check(settings.includes("[hotends]") !== indx, "and it finds out which hotend it has, if there are two");
     const places = station.spots?.length || 1;
     check(places === (indx ? 8 : tools === "MMU3" ? 5 : 1), `filament comes from as many places as it has (${places})`);
     // Its name can be changed as with any other, and all else stays.
@@ -62,7 +61,7 @@ try {
     check(after === text.replace("uneven_bed: 2", "uneven_bed: 3"), "and only what somebody changes there is another");
     await browser.close();
     running.device.kill();
-    step(`${want}${hot ? `, ${hot.toLowerCase()}` : ""}`);
+    step(want);
   }
 } catch (error) {
   failed = true;

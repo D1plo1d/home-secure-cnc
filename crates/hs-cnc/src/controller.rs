@@ -709,6 +709,8 @@ pub struct Status {
     /// How often each sensor has read what cannot be for a moment, since the last job began:
     /// its wire may be loose.
     pub glitches: [u16; SENSORS],
+    /// What the nozzle's sensor says, °C, if that has never made sense: [`Heater::odd`].
+    pub odd: Option<f32>,
     /// Whether it is waiting for a heater.
     pub heating: bool,
     /// The fan, from 0 to 1.
@@ -841,6 +843,7 @@ impl Status {
             told: Told::Nothing,
             tells: 0,
             glitches: [0; SENSORS],
+            odd: None,
             heating: false,
             fan: 0.0,
             spindle: 0.0,
@@ -2289,6 +2292,7 @@ impl<const N: usize> Controller<N> {
                 let heater = self.heaters.get(i).and_then(Option::as_ref);
                 heater.map_or(self.odd[i].1, Heater::glitches)
             }),
+            odd: self.heaters[NOZZLE].and_then(|heater| heater.odd()),
             heating: matches!(self.hold, Some(Hold::Heat(_) | Hold::HeatWithin(..)))
                 || (self.state == State::Resuming && !self.is_hot()),
             fan: self.fan,
