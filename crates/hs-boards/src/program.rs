@@ -928,7 +928,11 @@ impl Program {
             let (stepper, ..) = *self.motors.iter().find(|m| m.axis == axis)?.all.first()?;
             let driver = self.drivers.iter().find(|it| it.motor == number.number)?;
             let [exec, dma] = [maker.oid(), maker.oid()];
-            let parts = [(P::Oid, exec), (P::Wires, driver.oid), (P::Stepper, stepper)];
+            let parts = [
+                (P::Oid, exec),
+                (P::Wires, driver.oid),
+                (P::Stepper, stepper),
+            ];
             maker.tell(Say::ConfigPhase, &parts, &[])?;
             maker.tell(Say::ConfigPhaseDma, &[(P::Oid, dma), (P::Exec, exec)], &[])?;
             let told = phase::TOLD.map(|register| driver.holds(register));

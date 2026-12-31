@@ -1736,6 +1736,12 @@ fn told(j: &mut Json, status: &Status) {
                 j.number("left", 100.0 * of.left);
                 j.number("accel", of.accel);
             }
+            Told::Evens(motor, _, left) => {
+                j.count("axis", motor.into());
+                j.list("evened", |j| {
+                    left.iter().for_each(|v| j.number("", 100.0 * v))
+                });
+            }
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
             // Those are only for macros, which say it themselves.
             Told::Heard(_) | Told::Tapped(_) | Told::Got(_) | Told::Rings(..) => {}
@@ -1774,6 +1780,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::Askew => "askew",
         Trouble::Macro => "macro",
         Trouble::NoShake => "no shake",
+        Trouble::Useless => "useless",
         Trouble::Itself => "itself",
         Trouble::Nozzle => "nozzle",
     }

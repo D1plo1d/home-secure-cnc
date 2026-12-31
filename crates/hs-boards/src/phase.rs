@@ -296,7 +296,7 @@ impl Phase {
                         // The shorter way round.
                         let by = (steps[i] - one.steps + round / 2).rem_euclid(round) - round / 2;
                         most = most.max(by.unsigned_abs());
-                        (one.stepper, (by >= 0) == one.up, by.unsigned_abs() as u16)
+                        (one.stepper, (by >= 0) != one.up, by.unsigned_abs() as u16)
                     });
                     for (one, steps) in self.ones.iter_mut().zip(steps) {
                         (one.round, one.steps) = (one.round_after(steps), steps);
@@ -477,7 +477,10 @@ impl Phase {
     /// when on and for how long, in microseconds, if that is why.
     pub fn sets_off(&mut self, at: u64) -> Option<(u32, Pass, [u64; 2])> {
         let (pass, ramp) = self.want.filter(|_| self.takes())?.pass?;
-        if self.heard.is_some_and(|(before, _)| is_same(&before, &pass)) {
+        if self
+            .heard
+            .is_some_and(|(before, _)| is_same(&before, &pass))
+        {
             return None;
         }
         let from = at + (ramp * 1e6) as u64;

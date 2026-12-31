@@ -252,7 +252,11 @@ impl<'a> Config<'a> {
 
     /// Numbers with commas in between, or each on a line of its own that begins with a space.
     /// Nothing for what is none.
-    pub(crate) fn list(&self, section: &str, key: &str) -> impl Iterator<Item = Option<f32>> + use<'a> {
+    pub(crate) fn list(
+        &self,
+        section: &str,
+        key: &str,
+    ) -> impl Iterator<Item = Option<f32>> + use<'a> {
         let pieces = self.pieces(section, key);
         pieces.map(|piece| piece.parse().ok().filter(|v: &f32| v.is_finite()))
     }

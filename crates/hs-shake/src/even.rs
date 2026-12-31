@@ -357,7 +357,9 @@ impl Now {
         let wave = usize::from(self.wave());
         for way in 0..2 {
             let most = (2.0 * self.much[way]).max(4.0);
-            let found = self.bows[way].is().filter(|[_, by, bend]| *bend > 0.0 && *by < 0.0);
+            let found = self.bows[way]
+                .is()
+                .filter(|[_, by, bend]| *bend > 0.0 && *by < 0.0);
             let (much, left) = match found {
                 Some([high, by, bend]) if high > 0.0 => {
                     let much = libm::round(-by / (2.0 * bend)).clamp(0.0, most.into());
@@ -420,9 +422,17 @@ impl Now {
             motor: self.pass.motor,
             back: way != 0,
             speed,
-            seconds: if matches!(self.step, Step::Bare(_)) { 1.0 } else { LONG },
+            seconds: if matches!(self.step, Step::Bare(_)) {
+                1.0
+            } else {
+                LONG
+            },
             evens: self.evens,
-            wave: if matches!(self.step, Step::Bare(_)) { 0 } else { self.wave() },
+            wave: if matches!(self.step, Step::Bare(_)) {
+                0
+            } else {
+                self.wave()
+            },
             from,
             to,
         }
@@ -432,7 +442,12 @@ impl Now {
 impl Evener {
     /// A pass begins.
     pub fn begins(&mut self, pass: Pass, tune: Tune) {
-        if pass.no == 0 || self.now.as_ref().is_none_or(|now| now.pass.motor != pass.motor) {
+        if pass.no == 0
+            || self
+                .now
+                .as_ref()
+                .is_none_or(|now| now.pass.motor != pass.motor)
+        {
             (self.now, self.again) = (Some(Now::new(pass, tune)), 0);
         }
         self.samples.clear();

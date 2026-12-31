@@ -60,13 +60,26 @@ HEAD
 dirs-y += src/simulator src/generic lib/fast-hash
 CFLAGS += -Ilib/fast-hash
 src-y += simulator/board.c generic/crc16_ccitt.c generic/alloc.c generic/timer_irq.c
+CFLAGS_klipper.elf += -lm
 MAKE
   echo "${long:-}" >> $chip/Makefile
+  # What has motors go by currents is for one chip only. That is here as far as it needs it.
+  if [ -f src/stm32/phase_exec.c ]; then
+    cp "$here/tools/own-board/phase_shim.h" src/stm32/phase_shaper.[ch] $chip/
+    sed -e 's|#include "internal.h".*|#include "phase_shim.h"|' -e '/#include "gpio.h"/d' \
+      -e '/#include "board\/armcm_boot.h"/d' src/stm32/phase_exec.c > $chip/phase_exec.c
+    # Here it all takes twice as much, and the chip has 192 kB.
+    sed -i 's/dynmem_pool\[20 \* 1024\]/dynmem_pool[64 * 1024]/' src/generic/alloc.c
+    echo "CFLAGS += -DHAS_PHASE=1" >> $chip/Makefile
+    echo "src-y += simulator/phase_exec.c simulator/phase_shaper.c" >> $chip/Makefile
+  fi
   if [ $way = can ]; then
     echo "src-y += generic/canserial.c generic/canbus.c ../lib/fast-hash/fasthash.c" >> $chip/Makefile
     sed -i '/config SERIAL/,/default y/d' $chip/Kconfig
   else
     echo "src-y += generic/serial_irq.c" >> $chip/Makefile
+    # What it says is fetched every millisecond, so it has as much room for that as with USB.
+    sed -i 's/transmit_buf\[96\]/transmit_buf[192]/' src/generic/serial_irq.c
   fi
   sed -i 's/default 20000000/default 64000000/' $chip/Kconfig
   # Some have an INDX, or know what to do with one.

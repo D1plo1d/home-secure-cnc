@@ -1968,7 +1968,14 @@ impl Wiring {
                 let driver = all.next().and_then(|motor| motor.driver.as_ref());
                 let is_it = driver.is_some_and(|driver| {
                     usize::from(driver.registers.kind) == PHASED
-                        && matches!(&driver.wires, Wires::Spi { soft: None, chain: [1, 1], .. })
+                        && matches!(
+                            &driver.wires,
+                            Wires::Spi {
+                                soft: None,
+                                chain: [1, 1],
+                                ..
+                            }
+                        )
                 });
                 is_it && all.next().is_none()
             };

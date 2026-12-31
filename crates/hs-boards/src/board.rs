@@ -24,8 +24,8 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
     BEHIND_LOST, BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, FIRST_SWITCHES, Got,
-    HEAD_LOST, Heeds, MORE_MOTORS, Outputs, Pass, Phased, SIDES, SWITCHES, TAPS, TOUCHES, WAVES, Want,
-    Weather, Weighed, Weight,
+    HEAD_LOST, Heeds, MORE_MOTORS, Outputs, Pass, Phased, SIDES, SWITCHES, TAPS, TOUCHES, WAVES,
+    Want, Weather, Weighed, Weight,
 };
 use hs_motion::Fine;
 
@@ -1275,7 +1275,11 @@ impl Board {
             Goes::Nothing => {}
             Goes::Write(spi, register, to) => {
                 let [a, b, c, d] = to.to_be_bytes();
-                self.tell(Say::SpiSend, &[(P::Oid, spi)], &[register | 0x80, a, b, c, d]);
+                self.tell(
+                    Say::SpiSend,
+                    &[(P::Oid, spi)],
+                    &[register | 0x80, a, b, c, d],
+                );
                 self.tell(Say::Spi, &[(P::Oid, spi)], &[0; 5]);
             }
             Goes::Read(spi, register) => {
@@ -1324,7 +1328,13 @@ impl Board {
             self.tell(Say::PhaseBand, &[oid, (P::Band, band.to_bits())], &[]);
             // Both ways, all of them: what is there may be of before.
             for (way, wave) in (0..2).flat_map(|way| (1..=WAVES as u32).map(move |w| (way, w))) {
-                let parts = [oid, (P::Dir, way), (P::Harm, wave), (P::Mag, 0), (P::Pha, 0)];
+                let parts = [
+                    oid,
+                    (P::Dir, way),
+                    (P::Harm, wave),
+                    (P::Mag, 0),
+                    (P::Pha, 0),
+                ];
                 self.tell(Say::PhaseEven, &parts, &[]);
             }
         }
@@ -1336,7 +1346,11 @@ impl Board {
             &[(P::Oid, first.exec), (P::NextOid, second.exec)],
             &[],
         );
-        self.tell(Say::PhaseChain, &[(P::Oid, second.exec), (P::NextOid, 0)], &[]);
+        self.tell(
+            Say::PhaseChain,
+            &[(P::Oid, second.exec), (P::NextOid, 0)],
+            &[],
+        );
         for (one, runs) in [(second, 0), (first, 1)] {
             let parts = [
                 (P::Oid, one.exec),
@@ -1407,21 +1421,26 @@ impl Board {
         };
         let mut full = false;
         let moved = phase.moves();
-        phase.goes(clocks, program.speed, fine, &mut |exec, (from, ticks, all)| {
-            let [place, speed, half] = all.map(f32::to_bits);
-            let parts = [
-                (P::Oid, exec),
-                (P::StartClock, from as u32),
-                (P::Duration, ticks),
-                (P::Position, place),
-                (P::Speed, speed),
-                (P::HalfAccel, half),
-                (P::Anew, 0),
-            ];
-            if let Some(text) = text(form, &parts, &[]).done() {
-                full |= !line.say(text);
-            }
-        });
+        phase.goes(
+            clocks,
+            program.speed,
+            fine,
+            &mut |exec, (from, ticks, all)| {
+                let [place, speed, half] = all.map(f32::to_bits);
+                let parts = [
+                    (P::Oid, exec),
+                    (P::StartClock, from as u32),
+                    (P::Duration, ticks),
+                    (P::Position, place),
+                    (P::Speed, speed),
+                    (P::HalfAccel, half),
+                    (P::Anew, 0),
+                ];
+                if let Some(text) = text(form, &parts, &[]).done() {
+                    full |= !line.say(text);
+                }
+            },
+        );
         let sweeps = match !moved && phase.moves() {
             true => phase.sets_off(at),
             false => None,

@@ -5848,7 +5848,9 @@ impl<const N: usize> Controller<N> {
                 self.check_homed()?;
                 self.after(Then::EvenOut(motor, both));
             }
-            b"CRASH_DETECTION" if self.profile.more.crashes || self.profile.more.phase.is_some() => {
+            b"CRASH_DETECTION"
+                if self.profile.more.crashes || self.profile.more.phase.is_some() =>
+            {
                 sound()?;
                 let is_on = within("ENABLE", 0.0..=1.0)?.unwrap_or(1.0) != 0.0;
                 let goes_on = within("RECOVER", 0.0..=1.0)?.unwrap_or(1.0) != 0.0;
@@ -5915,6 +5917,10 @@ impl<const N: usize> Controller<N> {
                     }
                 };
                 self.change(Change::Drive(Drive { motor, says }));
+                if self.uses_phase() {
+                    // It is told once the motors go by steps again.
+                    self.after(Then::Nothing);
+                }
             }
             b"SYNC_EXTRUDER_MOTION" => {
                 sound()?;

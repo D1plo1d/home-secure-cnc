@@ -13,7 +13,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
     BUTTONS, BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
-    MORE_SWITCHES, Outputs, Pass, Phased, SWITCHES, Shaken, Shaking, Taped, Want, Weather, Weighed, Weight,
+    MORE_SWITCHES, Outputs, Pass, Phased, SWITCHES, Shaken, Shaking, Taped, Want, Weather, Weighed,
+    Weight,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -433,10 +434,13 @@ impl Boards {
         pass: &Pass,
         tell: &mut impl FnMut(Shaken),
     ) -> bool {
-        if self.shaking.is_none_or(|before| before.chip != shaking.chip) {
+        if self
+            .shaking
+            .is_none_or(|before| before.chip != shaking.chip)
+        {
             let mut any = false;
             for board in &mut self.boards {
-                any |= board.set_shakes(Some(shaking.chip).filter(|_| !any));
+                any |= board.set_shakes((!any).then_some(shaking.chip));
             }
         }
         let is_new = self.shaking != Some(shaking);

@@ -109,10 +109,7 @@ pub const LISTENS: f32 = 0.5;
 const SECTION: &str = "phase_stepping";
 
 /// Reads that. It takes a motor for each belt.
-pub(crate) fn phase(
-    config: &Config<'_>,
-    kinematics: &Kinematics,
-) -> Result<Option<Phase>, Wrong> {
+pub(crate) fn phase(config: &Config<'_>, kinematics: &Kinematics) -> Result<Option<Phase>, Wrong> {
     if !config.has(SECTION) {
         return Ok(None);
     }
@@ -120,10 +117,7 @@ pub(crate) fn phase(
         return Err(wrong(SECTION, "enabled", Why::Unsupported));
     }
     let mut evens = [Evens::default(); 2];
-    let keys = [
-        ["x_1", "x_2", "x_3", "x_4"],
-        ["y_1", "y_2", "y_3", "y_4"],
-    ];
+    let keys = [["x_1", "x_2", "x_3", "x_4"], ["y_1", "y_2", "y_3", "y_4"]];
     for (evens, keys) in evens.iter_mut().zip(keys) {
         for (wave, key) in keys.into_iter().enumerate() {
             let mut all = config.list(SECTION, key);

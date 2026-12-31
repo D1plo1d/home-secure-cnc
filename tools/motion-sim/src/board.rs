@@ -19,6 +19,8 @@ use std::sync::Arc;
 
 /// Ticks a second of a board's clock, as it says.
 const HERTZ: f64 = 64e6;
+/// From this pin on it is no pin, but what a motor is that goes by currents: `board.c`.
+const FINE: u8 = 200;
 /// What it is called, whose name is none: Klipper makes that out of the chip's own number.
 pub const UUID: &str = "ef8cf24c2b30";
 /// And the second, whose name is `mainboard`.
@@ -96,7 +98,7 @@ struct Out {
 }
 
 /// What one has said in a while: frames, when which pin changed and to what, and what is for what hangs behind it.
-type Said = (Vec<Frame>, Vec<(u64, u8, bool)>, Vec<u8>);
+type Said = (Vec<Frame>, Vec<(u64, u8, u8)>, Vec<u8>);
 
 /// One board.
 struct Own {
@@ -128,6 +130,8 @@ struct Own {
     gives: [u8; 8],
     /// Where in a round of its magnets each has its motor, of 1024.
     rounds: [u16; 8],
+    /// Where in a round each driver has its motor that goes by currents, and the low half of where that is next.
+    places: [(Option<u16>, u8); 8],
     /// What its accelerometer has measured, if it has one.
     shook: Option<Vec<[i16; 3]>>,
     /// What its load cells count, the one that feels the bed first: a millisecond ago, and now.
@@ -197,6 +201,8 @@ pub struct Sim {
     /// What they have done in this millisecond: at which microsecond, which one, and whether
     /// forwards.
     pub took: Vec<(u32, u8, bool)>,
+    /// The same of what went by currents: where in a round it is, from 0 to 1, and by how many steps it went for that.
+    pub went: Vec<(u32, u8, Option<f64>, f64)>,
     /// What each one's direction is at.
     dirs: [bool; MOTORS],
     /// The most frames that waited here at once.
@@ -264,6 +270,7 @@ impl Sim {
             lacks: None,
             steps: [(0, 0); MOTORS],
             took: Vec::new(),
+            went: Vec::new(),
             dirs: [false; MOTORS],
             waited: 0,
             busiest: 0.0,
@@ -701,6 +708,7 @@ impl Sim {
             }
         }
         self.took.clear();
+        self.went.clear();
         for own in &mut self.own {
             let weighs = own.weighs[0];
             if let Some(prusa) = &mut own.prusa {
@@ -818,7 +826,11 @@ impl Sim {
                 let from = own.ticks(start);
                 for (when, pin, value) in events {
                     let us = when.saturating_sub(from) as f64 / (HERTZ * 1e-6);
-                    self.changed(i, when, us as usize, pin, value);
+                    if pin >= FINE {
+                        self.goes(i, us as usize, pin - FINE, value);
+                        continue;
+                    }
+                    self.changed(i, when, us as usize, pin, value != 0);
                 }
             }
             if let Some((Some(_), frame)) = frame
@@ -842,6 +854,35 @@ impl Sim {
         self.frames += 1;
         let lost = self.loses.is_some_and(|n| self.frames.is_multiple_of(n));
         self.plugged && self.boards.rate() == Some(self.rate) && !lost
+    }
+
+    /// A driver has begun to pass on currents, or to go by steps again, or its motor is somewhere else in a round now.
+    fn goes(&mut self, i: usize, us: usize, pin: u8, value: u8) {
+        let mut motors = self.wiring.boards[i].motors.iter();
+        let motor = motors.by_ref().filter(|motor| motor.driver.is_some());
+        let Some(motor) = motor.into_iter().nth(usize::from(pin % 8)) else {
+            return;
+        };
+        let place = &mut self.own[i].places[usize::from(pin % 8)];
+        let us = us.min(999) as u32;
+        match pin / 8 {
+            0 => {
+                place.0 = None;
+                if value == 0 {
+                    self.went.push((us, motor.number, None, 0.0));
+                }
+            }
+            1 => place.1 = value,
+            _ => {
+                let at = u16::from_le_bytes([place.1, value]);
+                let before = place.0.replace(at).unwrap_or(at);
+                let by = f64::from(at.wrapping_sub(before) as i16) / 1024.0;
+                // As Klipper has it, a pin that is high goes down.
+                let by = if motor.dir.inverted { by } else { -by };
+                let round = Some(f64::from(at) / 65536.0);
+                self.went.push((us, motor.number, round, by));
+            }
+        }
     }
 
     fn changed(&mut self, i: usize, when: u64, us: usize, pin: u8, value: bool) {
@@ -1091,6 +1132,7 @@ impl Own {
             held: 0,
             gives: [0; 8],
             rounds: [0; 8],
+            places: [(None, 0); 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
             weighs: [[RESTS; 2]; 4],
             prusa: board.behind.as_ref().map(|it| {
@@ -1194,7 +1236,7 @@ impl Own {
         let events = events.as_chunks::<10>().0.iter().map(|bytes| {
             let mut when = [0; 8];
             when.copy_from_slice(&bytes[..8]);
-            (u64::from_le_bytes(when), bytes[8], bytes[9] != 0)
+            (u64::from_le_bytes(when), bytes[8], bytes[9])
         });
         (frames, events.collect(), says)
     }

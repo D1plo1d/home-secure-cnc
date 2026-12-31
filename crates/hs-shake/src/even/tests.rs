@@ -40,21 +40,26 @@ impl Machine {
         let mut time = 0.0;
         while time < settles + f64::from(pass.seconds) {
             let angle = TAU * speed * time * sign;
-            let uneven: f64 = (0..4).map(|h| {
-                let [much, from] = self.uneven[way][h];
-                much / 1024.0 * ((h + 1) as f64 * angle + TAU * from / 1024.0).sin()
-            }).sum();
-            let evens: f64 = (0..4).map(|h| {
-                let [much, from] = pass.evens[way][h];
-                let (mut much, mut from) = (round(much), f64::from(from));
-                if pass.wave == h as u8 + 1 {
-                    let share = ((time - settles - late) / f64::from(pass.seconds)).clamp(0.0, 1.0);
-                    let [a, b] = [pass.from, pass.to].map(|w| w.map(round));
-                    much = a[0] + ((b[0] - a[0]) * share).trunc();
-                    from = a[1] + ((b[1] - a[1]) * share).trunc();
-                }
-                much / 1024.0 * ((h + 1) as f64 * angle + TAU * from / 1024.0).sin()
-            }).sum();
+            let uneven: f64 = (0..4)
+                .map(|h| {
+                    let [much, from] = self.uneven[way][h];
+                    much / 1024.0 * ((h + 1) as f64 * angle + TAU * from / 1024.0).sin()
+                })
+                .sum();
+            let evens: f64 = (0..4)
+                .map(|h| {
+                    let [much, from] = pass.evens[way][h];
+                    let (mut much, mut from) = (round(much), f64::from(from));
+                    if pass.wave == h as u8 + 1 {
+                        let share =
+                            ((time - settles - late) / f64::from(pass.seconds)).clamp(0.0, 1.0);
+                        let [a, b] = [pass.from, pass.to].map(|w| w.map(round));
+                        much = a[0] + ((b[0] - a[0]) * share).trunc();
+                        from = a[1] + ((b[1] - a[1]) * share).trunc();
+                    }
+                    much / 1024.0 * ((h + 1) as f64 * angle + TAU * from / 1024.0).sin()
+                })
+                .sum();
             // In millimetres.
             let off = (uneven + evens) * f64::from(tune.round);
             let pull = ring * ring * (off - x) - 2.0 * self.damps * ring * v;

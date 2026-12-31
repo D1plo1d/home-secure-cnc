@@ -233,8 +233,50 @@ static struct driver {
     uint16_t round;
     // The same of a whole turn, of 200 whole steps
     uint32_t turned;
+    // Whether it goes by currents, and where these have its motor in a round, of 65536
+    uint8_t is_direct;
 } drivers[8];
 static uint8_t driver_count;
+
+// Its motor goes by currents from here on, or no longer, or these are others. That is said as pins from `FINE` on: that it
+// begins or ends for each driver, and then the low half and the high half of where the motor is
+#define FINE 200
+static void
+says(int pin, uint8_t value)
+{
+    if (event_count < EVENTS) {
+        events[event_count].at = now;
+        events[event_count].pin = pin;
+        events[event_count++].value = value;
+    }
+}
+
+static void
+says_place(int i, uint16_t place)
+{
+    says(FINE + 8 + i, place);
+    says(FINE + 16 + i, place >> 8);
+}
+
+static void
+has_currents(struct driver *d)
+{
+    int i = d - drivers;
+    uint8_t is_direct = d->is_spi && !d->is_short && !d->is_clocked && d->registers[0] >> 16 & 1;
+    if (!is_direct && !d->is_direct)
+        return;
+    if (!d->is_direct) {
+        says(FINE + i, 1);
+        says_place(i, d->round << 6);
+    }
+    // The first coil has the cosine of it, and the second the sine
+    int32_t a = (int32_t)(d->registers[0x2d] << 23) >> 23, b = (int32_t)(d->registers[0x2d] << 7) >> 23;
+    double angle = __builtin_atan2(b, a) / 6.283185307179586;
+    says_place(i, is_direct ? (uint16_t)(int32_t)__builtin_rint(angle * 65536) : d->round << 6);
+    if (!is_direct)
+        says(FINE + i, 0);
+    d->is_direct = is_direct;
+}
 
 // Whether its motor is held, and it is told to say so
 static uint8_t
@@ -325,6 +367,8 @@ is_told(struct driver *d, uint8_t reg, uint32_t value)
     }
     d->registers[reg] = reg == 1 ? d->registers[1] & ~value : value;
     d->written++;
+    if (reg == 0 || reg == 0x2d)
+        has_currents(d);
 }
 
 static void
@@ -501,6 +545,16 @@ static void front_starts(void);
 static void finger_wires(uint8_t pin, uint8_t is);
 static uint8_t has_front, front_reset;
 
+// Whether that is for a motor that goes by currents: its driver counts it, and that is all
+static uint8_t
+is_no_step(uint8_t pin)
+{
+    for (int i = 0; i < driver_count; i++)
+        if (drivers[i].has_steps && drivers[i].step == pin && drivers[i].is_direct)
+            return 1;
+    return 0;
+}
+
 static void
 set(uint8_t pin, uint8_t value)
 {
@@ -525,6 +579,8 @@ set(uint8_t pin, uint8_t value)
             ;
         else if (is_spi)
             spi_pin(pin, value);
+        else if (is_no_step(pin))
+            ;
         else if (event_count < EVENTS) {
             events[event_count].at = now;
             events[event_count].pin = pin;
@@ -1613,6 +1669,56 @@ DECL_INIT(bus_init);
 
 static uint32_t next_wake;
 
+#if HAS_PHASE
+// Phase stepping: a timer that is due again and again, and five bytes that it has sent to a driver
+#include "phase_shim.h"
+SPI_TypeDef shim_spi3;
+TIM_TypeDef shim_tim8;
+DMA_Stream_TypeDef shim_stream5;
+DMA_TypeDef shim_dma1;
+RCC_TypeDef shim_rcc;
+static uint64_t phase_due;
+uint32_t _stack_start, _stack_end;
+struct spidev_s;
+void *spidev_get_spi(struct spidev_s *spi) { return &shim_spi3; }
+
+static uint8_t
+phase_runs(void)
+{
+    uint8_t runs = shim_tim8.CR1 & TIM_CR1_CEN && shim_tim8.DIER & TIM_DIER_UIE;
+    if (!runs)
+        phase_due = 0;
+    else if (!phase_due)
+        phase_due = now + shim_tim8.ARR + 1;
+    return runs;
+}
+
+static void
+phase_goes_on(void)
+{
+    while (phase_runs() && now >= phase_due) {
+        phase_due += shim_tim8.ARR + 1;
+        TIM8_UP_TIM13_IRQHandler();
+        if (!(shim_stream5.CR & DMA_SxCR_EN))
+            continue;
+        // Addresses are longer here
+        uintptr_t near = (uintptr_t)events, at = (near & ~0xffffffffull) | shim_stream5.M0AR;
+        if (at > near && at - near > 1ull << 31)
+            at -= 1ull << 32;
+        else if (near > at && near - at > 1ull << 31)
+            at += 1ull << 32;
+        spi_transfer((struct spi_config){ }, 0, shim_stream5.NDTR, (uint8_t *)at);
+        shim_dma1.HISR = DMA_HISR_TCIF5;
+        DMA1_Stream5_IRQHandler();
+        shim_dma1.HISR = 0;
+    }
+}
+#else
+static uint64_t phase_due;
+static uint8_t phase_runs(void) { return 0; }
+static void phase_goes_on(void) { }
+#endif
+
 // Every look at the clock takes a moment, or whoever waits for it waits for ever.
 uint32_t timer_read_time(void) { return now += 8; }
 void timer_kick(void) { next_wake = now; }
@@ -1632,6 +1738,7 @@ irq_poll(void)
     // Klipper of 2024 asks an LIS2DW without a rest as long as that has nothing to say
     if (now > until + CONFIG_CLOCK_FREQ / 1000 && until)
         exchange();
+    phase_goes_on();
     if (!timer_is_before(now, next_wake))
         next_wake = timer_dispatch_many();
 }
@@ -1740,6 +1847,8 @@ void
 irq_wait(void)
 {
     int32_t left = next_wake - (uint32_t)now;
+    if (phase_runs() && (int64_t)(phase_due - now) < left)
+        left = phase_due - now;
     if (left > 0)
         now = now + left < until ? now + left : until;
     if (now >= until)

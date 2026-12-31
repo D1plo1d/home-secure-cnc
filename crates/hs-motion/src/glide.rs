@@ -134,7 +134,10 @@ mod tests {
         assert!((gone[0] - how.far() * part).abs() < 1e-3 && (gone[0] + gone[1]).abs() < 1e-3);
         assert!(millimetres(ends[0]) > 130.0);
         // There is no room for more than that.
-        let more = Glide { seconds: 9.0, ..how };
+        let more = Glide {
+            seconds: 9.0,
+            ..how
+        };
         assert!(Gliding::new(more, &limits, at).is_none());
     }
 }
