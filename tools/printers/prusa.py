@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import socket
 import ssl
 import struct
@@ -41,7 +42,19 @@ class Link:
     def exact(self, count):
         out = b""
         while len(out) < count:
-            more = self.sock.recv(count - len(out))
+            # Another thread writes meanwhile, and OpenSSL wants that and this one after the other.
+            with lock:
+                waits = not self.sock.pending()
+            if waits and not select.select([self.sock], [], [], 60)[0]:
+                raise ConnectionError("silent")
+            with lock:
+                self.sock.settimeout(0)
+                try:
+                    more = self.sock.recv(count - len(out))
+                except ssl.SSLWantReadError:
+                    continue
+                finally:
+                    self.sock.settimeout(60)
             if not more:
                 raise ConnectionError("closed")
             out += more
