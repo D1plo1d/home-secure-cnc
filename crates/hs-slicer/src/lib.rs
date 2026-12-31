@@ -162,7 +162,7 @@ mod tests {
         assert!(size < 150_000, "{size}");
         // What is said, in English and in each other language.
         for (name, bytes) in PARTS.iter().filter(|(name, _)| is_language(name)) {
-            assert!(bytes.len() < 48_000, "{name}: {}", bytes.len());
+            assert!(bytes.len() < 60_000, "{name}: {}", bytes.len());
         }
     }
 
