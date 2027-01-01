@@ -120,7 +120,7 @@ pub fn set_up(panel: &mut Panel, setup: &hs_device::Setup<'_>) {
         Showing::Garbled => Setup::TooQuiet,
         Showing::NotForThisDevice => Setup::NotMine,
     };
-    panel.set_up(setup.link, stands);
+    panel.set_up(setup.link, setup.way_back, stands);
 }
 
 /// For `Machine::cell`.

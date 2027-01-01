@@ -1034,7 +1034,7 @@ fn the_code_to_set_it_up_with_is_shown_until_somebody_owns_it_there() {
             Setup::TooQuiet,
             Setup::NotMine,
         ] {
-            stage.panel.set_up(Some(&link), stands);
+            stage.panel.set_up(Some(&link), &link, stands);
             let scene = stage.look();
             sound(&format!("{stands:?}"), &scene, false);
             assert!(scene.items.iter().any(|i| matches!(i.what, What::Code(_))));
@@ -1049,15 +1049,52 @@ fn the_code_to_set_it_up_with_is_shown_until_somebody_owns_it_there() {
         assert!(!stage.panel.is_dark());
     }
     // A link that has no room is not cut off: then there is the one that came with it.
-    stage.panel.set_up(Some(&"a".repeat(500)), Setup::Waiting);
+    stage
+        .panel
+        .set_up(Some(&"a".repeat(500)), "", Setup::Waiting);
     assert!(stage.says().contains("came with it"));
     // With an owner it is gone.
-    stage.panel.set_up(Some(&link), Setup::Joining);
+    stage.panel.set_up(Some(&link), &link, Setup::Joining);
     stage.look();
-    stage.panel.set_up(None, Setup::Waiting);
+    stage.panel.set_up(None, "", Setup::Waiting);
     let scene = stage.look();
     assert!(!scene.items.iter().any(|i| matches!(i.what, What::Code(_))));
     assert!(stage.says().contains("Which printer is this?"));
+}
+
+#[test]
+fn whoever_has_lost_their_phone_gets_a_code_for_a_new_one() {
+    on_both(whoever_has_lost_their_phone_gets_a_code_for_a_new_one_there);
+}
+
+fn whoever_has_lost_their_phone_gets_a_code_for_a_new_one_there() {
+    let link = format!("https://d1plo1d.github.io/home-safe/#{}", "A".repeat(216));
+    let has_code = |scene: &Scene| scene.items.iter().any(|i| matches!(i.what, What::Code(_)));
+    let mut stage = stage("lamp");
+    stage.shop.stations[0].work = Work::Clear;
+    for (locked, tongue) in [(false, ""), (true, ""), (false, "de"), (false, "ja")] {
+        // The buttons are locked in the app, which they do not have any more.
+        (stage.shop.screen_locked, stage.shop.tongue) = (locked, tongue.into());
+        stage.panel.set_up(None, &link, Setup::Waiting);
+        sound("with a way back", &stage.look(), false);
+        stage.press("Lost your phone?");
+        let scene = stage.look();
+        sound("the way back", &scene, false);
+        assert!(has_code(&scene));
+        // They have to get the new one out first, but it does not stay for ever.
+        stage.now += 200_000;
+        assert!(has_code(&stage.look()));
+        stage.press("Back");
+        assert!(!has_code(&stage.look()));
+        stage.press("Lost your phone?");
+        stage.now += 400_000;
+        assert!(!has_code(&stage.look()));
+    }
+    // What is on can be stopped, and that is what the place is for then.
+    stage.press("Lost your phone?");
+    stage.drive.status.heat_target = [200.0, 0.0];
+    assert!(!has_code(&stage.look()));
+    stage.press("Stop");
 }
 
 #[test]
@@ -1065,7 +1102,7 @@ fn what_is_on_can_be_stopped_also_if_nobody_owns_it() {
     let mut stage = stage("lamp");
     stage
         .panel
-        .set_up(Some("https://example.com"), Setup::Waiting);
+        .set_up(Some("https://example.com"), "", Setup::Waiting);
     assert!(stage.says().contains("Set me up"));
     stage.drive.status.heat_target = [200.0, 0.0];
     stage.press("Stop");
@@ -1197,6 +1234,7 @@ fn strokes_are_the_same_picture() {
             "https://d1plo1d.github.io/home-safe/#{}",
             "A".repeat(216)
         )),
+        "",
         Setup::Waiting,
     );
     stage.shop.stations.clear();

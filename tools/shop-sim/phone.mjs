@@ -57,17 +57,7 @@ try {
   // What the screen shows meanwhile, to be drawn once the page has no more need to be in front.
   const pixels = async () => [...new Uint8Array(await (await fetch(`${here}/screen/picture`)).arrayBuffer())];
   const shown = { waiting: await pixels() };
-  const watching = setInterval(async () => {
-    try {
-      if ((await words()).startsWith("I hear")) shown.hearing ||= await pixels();
-    } catch {}
-  }, 100);
-  let page, app;
-  ({ browser, page, app } = await visit(running, () => { failed = true; }, `${here}/${link}`, hear));
-  const card = (name) => app.locator("#stations .card", { hasText: name }).first();
-  await card("Router").waitFor({ timeout: 30000 });
-  await picture(page, "phone");
-  for (const [name, sent] of pictures ? Object.entries(shown) : []) {
+  const draw = async (page, name, sent) => {
     const png = await page.evaluate((sent) => {
       const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
       const context = canvas.getContext("2d"), image = context.createImageData(320, 240);
@@ -79,11 +69,43 @@ try {
       return canvas.toDataURL().split(",")[1];
     }, sent);
     writeFileSync(join(pictures, `setup-${name}.png`), Buffer.from(png, "base64"));
-  }
+  };
+  const watching = setInterval(async () => {
+    try {
+      if ((await words()).startsWith("I hear")) shown.hearing ||= await pixels();
+    } catch {}
+  }, 100);
+  let page, app;
+  ({ browser, page, app } = await visit(running, () => { failed = true; }, `${here}/${link}`, hear));
+  const card = (name) => app.locator("#stations .card", { hasText: name }).first();
+  await card("Router").waitFor({ timeout: 30000 });
+  await picture(page, "phone");
+  for (const [name, sent] of pictures ? Object.entries(shown) : []) await draw(page, name, sent);
   clearInterval(watching);
   check(shown.hearing, "its screen said that it hears the phone");
   check((await words()).includes("Ada") && !(await onScreen()), "with an owner there is no code on it any more");
   step("the music sets it up, and the phone finds it on the network and shows its machines");
+
+  // Whoever has lost their phone asks the screen for a code: the same, without what sets the printer up.
+  const press = async (label) => {
+    const find = async () => (await (await fetch(`${here}/screen/words`)).json()).buttons.find((b) => b.label === label);
+    for (let i = 0; i < 100 && !await find(); i += 1) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 450));
+    const button = await find();
+    await fetch(`${here}/screen/finger/${button.x}/${button.y}`);
+    await fetch(`${here}/screen/finger`);
+    await new Promise((r) => setTimeout(r, 400));
+  };
+  if (pictures) await draw(page, "owned", await pixels());
+  await press("Lost your phone?");
+  if (pictures) await draw(page, "lost", await pixels());
+  const [before, whole] = read.split("#"), [there, bare] = (await onScreen()).split("#");
+  const bytes = Buffer.from(whole, "base64url");
+  check(there === before && bytes.subarray(1, 65).some(Boolean), "it leads to the same place");
+  check(bare === bytes.fill(0, 1, 65).toString("base64url"), `and says which printer it is, with no secret (${bare})`);
+  await press("Back");
+  check(!(await onScreen()), "it goes away again");
+  step("whoever has lost their phone gets a code for a new one from the screen");
 
   await card("Ada").getByRole("button", { name: "It is empty" }).click();
   await app.locator("#files").setInputFiles([file("line.gcode", code)]);

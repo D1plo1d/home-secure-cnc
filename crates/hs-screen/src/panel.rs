@@ -54,6 +54,8 @@ pub enum Page {
     GiveUp,
     /// The same of what could go on after the power went.
     TakeOff,
+    /// The code for whoever has lost their phones.
+    Lost,
 }
 
 /// How a printer that nobody owns yet stands with being set up.
@@ -77,6 +79,8 @@ pub enum Setup {
 
 /// After this long without a finger, what a person had opened is closed, in milliseconds.
 const CLOSES: u32 = 60_000;
+/// The same of the code for a new phone, which somebody has to get out first.
+const LOST_CLOSES: u32 = 300_000;
 /// After this long with nothing to see it goes dark.
 const SLEEPS: u32 = 600_000;
 /// How long it says why something cannot be done.
@@ -118,8 +122,10 @@ pub struct Panel {
     says: Option<(&'static str, u32)>,
     /// The code to set it up with, while nobody owns it.
     setup: Option<(Arc<Code>, Setup)>,
-    /// Whether somebody does.
+    /// Whether somebody does. Then the code that says which printer this is, for a new phone
+    /// of theirs when they have none any more.
     is_owned: bool,
+    way_back: Option<Arc<Code>>,
 }
 
 #[derive(Debug)]
@@ -149,9 +155,12 @@ impl Panel {
     }
 
     /// Shows this link as a QR code, for a phone to set the printer up with, and how that
-    /// goes. With an owner there is no link, and the screen is the machine's.
-    pub fn set_up(&mut self, link: Option<&str>, stands: Setup) {
+    /// goes. With an owner there is no link, and the screen is the machine's. Then `way_back`, which
+    /// has no secret in it, is for whoever asks for it.
+    pub fn set_up(&mut self, link: Option<&str>, way_back: &str, stands: Setup) {
         self.is_owned = link.is_none();
+        let way_back = Code::new(way_back).filter(|_| self.is_owned);
+        self.way_back = way_back.map(Arc::new);
         let code = link.and_then(Code::new);
         self.setup = code.map(|code| (Arc::new(code), stands));
     }
@@ -285,7 +294,12 @@ impl Panel {
         if self.says.is_some_and(|(_, since)| past(now, since, SAYS)) {
             self.says = None;
         }
-        if past(now, self.used, CLOSES) {
+        let closes = if self.page == Page::Lost {
+            LOST_CLOSES
+        } else {
+            CLOSES
+        };
+        if past(now, self.used, closes) {
             self.page = Page::Home;
         }
         let count = shop.stations.len().min(drives.len());
@@ -358,6 +372,7 @@ impl Panel {
                     },
                     scene: &mut scene,
                     says: self.says.map(|(why, _)| why),
+                    has_way_back: self.way_back.is_some(),
                 };
                 // Whatever is on can be stopped, also if nobody owns it.
                 match self.setup.clone().filter(|_| !on.is_on()) {
@@ -365,7 +380,10 @@ impl Panel {
                         invite(&mut scene, code, stands);
                         self.busy = now;
                     }
-                    None => on.page(self.page),
+                    None => match self.way_back.clone().filter(|_| self.page == Page::Lost) {
+                        Some(code) if !on.is_on() => come_back(&mut scene, code),
+                        _ => on.page(self.page),
+                    },
                 }
             }
             None => match self.setup.clone() {
@@ -373,7 +391,15 @@ impl Panel {
                     invite(&mut scene, code, stands);
                     self.busy = now;
                 }
-                None => empty(&mut scene, self.is_owned),
+                None => match self.way_back.clone() {
+                    Some(code) if self.page == Page::Lost => come_back(&mut scene, code),
+                    way_back => {
+                        empty(&mut scene, self.is_owned);
+                        if way_back.is_some() {
+                            ask_for_way_back(&mut scene);
+                        }
+                    }
+                },
             },
         }
         scene
@@ -399,6 +425,29 @@ fn empty(scene: &mut Scene, is_owned: bool) {
         false => "Scan the code that came with it, and say in the app which printer it is.",
     };
     scene.lines((SIDE, y + 6), full, 4, Font::Small, colour::MUTED, how);
+}
+
+/// At the top on the right: the way to the code for a new phone.
+fn ask_for_way_back(scene: &mut Scene) {
+    let right = scene.wide();
+    let at = Rect::new(right - 72, 0, 72, 46);
+    scene.press(at, "Lost your phone?", Act::Show(Page::Lost));
+    scene.text(right - 30, 8, 20, Font::Strong, colour::MUTED, "?");
+}
+
+/// For whoever has lost their phones: the code that says which printer this is.
+fn come_back(scene: &mut Scene, code: Arc<Code>) {
+    let across = scene.size.takes(code.wide(scene.size));
+    let side = (240 - across) / 2;
+    let x = side + across + 10;
+    scene.code(side, side, code);
+    let wide = scene.wide() - x - 6;
+    let (ink, small) = (colour::INK, Font::Small);
+    let y = scene.lines((x, side + 8), wide, 3, small, ink, "Lost your phone?");
+    let text = "Scan this with a new one.";
+    scene.lines((x, y + 6), wide, 5, small, colour::MUTED, text);
+    let back = Rect::new(x, 240 - side - 42, wide, 42);
+    scene.button(back, Look::Side, "Back", Act::Show(Page::Home));
 }
 
 /// Has somebody set it up: the code for their phone, and beside it how that goes.
@@ -430,6 +479,7 @@ struct On<'a, F> {
     spot: usize,
     scene: &'a mut Scene,
     says: Option<&'static str>,
+    has_way_back: bool,
 }
 
 impl<F: Files> On<'_, F> {
@@ -486,7 +536,8 @@ impl<F: Files> On<'_, F> {
                 self.top();
                 self.home();
             }
-            Page::Home => {
+            // Of that one there is the code, if there is any.
+            Page::Home | Page::Lost => {
                 self.top();
                 self.home();
             }
@@ -566,7 +617,15 @@ impl<F: Files> On<'_, F> {
     fn top(&mut self) {
         let full = self.full();
         self.stop();
-        let wide = if self.is_on() { full - 76 } else { full };
+        let asks = self.has_way_back && !self.is_on();
+        if asks {
+            ask_for_way_back(self.scene);
+        }
+        let wide = if self.is_on() || asks {
+            full - 76
+        } else {
+            full
+        };
         if let Some(why) = self.says {
             self.scene
                 .lines((SIDE, 6), wide, 2, Font::Small, colour::BRICK, why);
@@ -575,7 +634,7 @@ impl<F: Files> On<'_, F> {
         let several = self.shop.stations.len() > 1;
         let mut name = self.station.config.name.clone();
         if several {
-            name.push_str("  ›");
+            name.push_str("  »");
             self.scene
                 .press(Rect::new(0, 0, full - 64, 46), "Next machine", Act::Next);
         }

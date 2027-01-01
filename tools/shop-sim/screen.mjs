@@ -173,7 +173,7 @@ try {
   await press("Stop");
   await says("Everything is off");
   await picture("stopped");
-  check((await get("words")).buttons.length === 0, "and to go on takes the app");
+  check((await get("words")).buttons.every((b) => b.label === "Lost your phone?"), "and to go on takes the app");
   await app.locator("#stations").getByRole("button", { name: "It is safe again" }).click();
   await app.locator("#stations .card").first().getByRole("button", { name: /More about/ }).click();
   await lock.click();
