@@ -20,6 +20,9 @@ Set this printer up with your phone
 Say so in the app on your phone.
 It then goes through everything with you.
 Scan the code that came with it, and say in the app which printer it is.
+Lost your phone?
+Scan this with a new one.
+Back
 Give up {1}?
 this job
 Give up
@@ -27,7 +30,6 @@ No
 You can still have it go on after that.
 It cannot go on afterwards.
 It is empty
-Back
 A nozzle that sticks to it has to be warmed up first, in the app.
 Let the bed cool
 The bed is kept at {1} °C.

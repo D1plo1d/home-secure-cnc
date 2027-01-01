@@ -26,8 +26,11 @@ The words are the app's. Files, printers and settings are left to the app.
 **A new printer shows the QR code** that a phone sets it up with, so it needs no printed
 label, and beside it how that goes: that it hears the phone, joins the Wi-Fi, or that the
 password was wrong. It stays lit for that. The code has a secret in it, as a label would.
-So the device hands it out only while it has no owner, and from then on the screen has
-nothing to show to whoever walks by. A printer without a screen still needs the label.
+So the device hands it out only while it has no owner. A printer without a screen still needs the label.
+
+**Whoever has lost their phone** taps the **?** at the top, which is there whenever nothing is on, also if the
+buttons are locked. That shows a code for a new phone, which then asks for the [backup code](../home-safe/docs/protocols/recovery.md).
+There is no secret in this one: it says which printer this is, and sets nothing up.
 
 A button does something when the finger leaves it, so that sliding off it does nothing. What
 has just appeared cannot be pressed for a third of a second. Lists close by themselves after
