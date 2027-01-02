@@ -85,6 +85,17 @@ pub struct Mesh {
     target: f32,
     /// The lowest and the highest of them.
     range: [f32; 2],
+    /// There is no room for all that are in between, so they are worked out when the head gets
+    /// there, from those that were measured; and how high zero is then.
+    sparse: Option<f32>,
+}
+
+/// The four places around the head of a [`Mesh`] that works out what is in between, for as long as
+/// it stays there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Corners {
+    at: [usize; 2],
+    heights: [[f32; 2]; 2],
 }
 
 /// How the places in between come from the others of a row.
@@ -136,6 +147,9 @@ impl Bed {
 
     /// Follows it from what was measured, with room for the places in between. If there is a place that counts as
     /// neither high nor low, that is taken off everywhere, of what was measured too.
+    ///
+    /// With less room than that, but enough for what was measured, `followed` gets only that, and
+    /// what is in between is worked out as it is needed. It comes to the same.
     pub fn mesh(
         &self,
         zero: Option<[f32; 2]>,
@@ -154,24 +168,31 @@ impl Bed {
         // As many in between as there is room for.
         let mut more = self.curve.between.map(|between| usize::from(between) + 1);
         let new = |more: [usize; 2]| [0, 1].map(|i| (had[i] - 1) * more[i] + 1);
-        while new(more).iter().product::<usize>() > followed.len().min(FOLLOWED) {
+        while new(more).iter().product::<usize>() > FOLLOWED {
             if more == [1; 2] {
                 return Err(Crooked::Nonsense);
             }
             more = more.map(|more| (more - 1).max(1));
         }
         let [wide, high] = new(more);
-        let followed = &mut followed[..wide * high];
-        for (k, row) in measured.chunks(had[0]).enumerate() {
-            let to = &mut followed[k * more[1] * wide..][..wide];
-            for (i, height) in row.iter().enumerate() {
-                to[i * more[0]] = *height;
+        let places = wide * high;
+        let is_sparse = followed.len() < places;
+        if is_sparse {
+            let known = followed.get_mut(..measured.len());
+            known.ok_or(Crooked::Nonsense)?.copy_from_slice(measured);
+        } else {
+            let followed = &mut followed[..wide * high];
+            for (k, row) in measured.chunks(had[0]).enumerate() {
+                let to = &mut followed[k * more[1] * wide..][..wide];
+                for (i, height) in row.iter().enumerate() {
+                    to[i * more[0]] = *height;
+                }
+                between(to, [wide, 1], more[0], self.way(had[0]));
             }
-            between(to, [wide, 1], more[0], self.way(had[0]));
-        }
-        if had[1] > 1 {
-            for i in 0..wide {
-                between(&mut followed[i..], [high, wide], more[1], self.way(had[1]));
+            if had[1] > 1 {
+                for i in 0..wide {
+                    between(&mut followed[i..], [high, wide], more[1], self.way(had[1]));
+                }
             }
         }
         let mut mesh = Mesh {
@@ -183,17 +204,24 @@ impl Bed {
             count: [wide, high].map(|count| count as u16),
             target: 0.0,
             range: [0.0; 2],
+            sparse: is_sparse.then_some(0.0),
         };
         if let Some([x, y]) = zero {
             let [dx, dy, _] = self.shift;
             let zero = mesh.at(followed, x - dx, y - dy);
             measured.iter_mut().for_each(|height| *height -= zero);
-            followed.iter_mut().for_each(|height| *height -= zero);
+            match &mut mesh.sparse {
+                Some(sparse) => *sparse = zero,
+                None => followed[..wide * high]
+                    .iter_mut()
+                    .for_each(|height| *height -= zero),
+            }
         }
-        let all = followed.iter();
-        mesh.range = all.fold([f32::MAX, f32::MIN], |[low, high], h| {
-            [low.min(*h), high.max(*h)]
+        let all = (0..wide * high).map(|at| mesh.height(followed, [at % wide, at / wide]));
+        let (range, sum) = all.fold(([f32::MAX, f32::MIN], 0.0_f32), |([low, high], sum), h| {
+            ([low.min(h), high.max(h)], sum + h)
         });
+        mesh.range = range;
         let [low, high] = mesh.range;
         let [whole, none] = self.fade;
         if none > whole {
@@ -202,10 +230,7 @@ impl Bed {
                     return Err(Crooked::Target);
                 }
                 Some(target) => target,
-                None => {
-                    let sum: f32 = followed.iter().sum();
-                    libm::rintf(sum / followed.len() as f32 * 100.0) / 100.0
-                }
+                None => libm::rintf(sum / places as f32 * 100.0) / 100.0,
             };
             if none - whole <= low.abs().max(high.abs()) {
                 return Err(Crooked::Fades);
@@ -220,34 +245,41 @@ fn between(row: &mut [f32], [count, apart]: [usize; 2], more: usize, way: Way) {
     if more == 1 {
         return;
     }
-    let last = (count - 1) / more;
     for k in (0..count).filter(|k| k % more != 0) {
-        let known = |i: usize| row[i * more * apart];
-        row[k * apart] = match way {
-            Way::Through => {
-                let at = k as f32 / more as f32;
-                let part = |i: usize| {
-                    let others = (0..=last).filter(|k| *k != i);
-                    others.fold(1.0, |all, k| all * (at - k as f32) / (i as f32 - k as f32))
-                };
-                (0..=last).map(|i| known(i) * part(i)).sum()
-            }
-            Way::Near(tension) => {
-                let i = k / more;
-                let t = (k % more) as f32 / more as f32;
-                let [a, b, c, d] = [
-                    known(i.saturating_sub(1)),
-                    known(i),
-                    known(i + 1),
-                    known((i + 2).min(last)),
-                ];
-                let (t2, t3) = (t * t, t * t * t);
-                b * (2.0 * t3 - 3.0 * t2 + 1.0)
-                    + c * (3.0 * t2 - 2.0 * t3)
-                    + tension * (c - a) * (t3 - 2.0 * t2 + t)
-                    + tension * (d - b) * (t3 - t2)
-            }
-        };
+        row[k * apart] = one(|i| row[i * more * apart], count, k, more, way);
+    }
+}
+
+/// How high the `k`th of a row of `count` places is, every `more`th of which is known.
+fn one(known: impl Fn(usize) -> f32, count: usize, k: usize, more: usize, way: Way) -> f32 {
+    if k.is_multiple_of(more) {
+        return known(k / more);
+    }
+    let last = (count - 1) / more;
+    match way {
+        Way::Through => {
+            let at = k as f32 / more as f32;
+            let part = |i: usize| {
+                let others = (0..=last).filter(|k| *k != i);
+                others.fold(1.0, |all, k| all * (at - k as f32) / (i as f32 - k as f32))
+            };
+            (0..=last).map(|i| known(i) * part(i)).sum()
+        }
+        Way::Near(tension) => {
+            let i = k / more;
+            let t = (k % more) as f32 / more as f32;
+            let [a, b, c, d] = [
+                known(i.saturating_sub(1)),
+                known(i),
+                known(i + 1),
+                known((i + 2).min(last)),
+            ];
+            let (t2, t3) = (t * t, t * t * t);
+            b * (2.0 * t3 - 3.0 * t2 + 1.0)
+                + c * (3.0 * t2 - 2.0 * t3)
+                + tension * (c - a) * (t3 - 2.0 * t2 + t)
+                + tension * (d - b) * (t3 - t2)
+        }
     }
 }
 
@@ -281,9 +313,51 @@ impl Mesh {
         self.target
     }
 
+    /// How high one of the places is, by X and by Y.
+    fn height(&self, heights: &[f32], [i, k]: [usize; 2]) -> f32 {
+        let [wide, high] = self.count();
+        let Some(zero) = self.sparse else {
+            return heights[k * wide + i];
+        };
+        let [across, along] = self.bed.count.map(usize::from);
+        let more = |all: usize, had: usize| (all - 1) / (had - 1).max(1);
+        let row = |k: usize| {
+            let known = |i: usize| heights[k * across + i];
+            one(known, wide, i, more(wide, across), self.bed.way(across))
+        };
+        match self.is_belt() {
+            true => row(0) - zero,
+            false => one(row, high, k, more(high, along), self.bed.way(along)) - zero,
+        }
+    }
+
+    /// The same of the four places from `at` on, which are known if the head has not gone elsewhere.
+    fn around(
+        &self,
+        heights: &[f32],
+        [i, k]: [usize; 2],
+        known: &mut Option<Corners>,
+    ) -> [[f32; 2]; 2] {
+        if let Some(known) = known.filter(|known| known.at == [i, k] && self.sparse.is_some()) {
+            return known.heights;
+        }
+        // A belt has one row.
+        let rows = if self.is_belt() { [k; 2] } else { [k, k + 1] };
+        let all = rows.map(|k| [i, i + 1].map(|i| self.height(heights, [i, k])));
+        *known = Some(Corners {
+            at: [i, k],
+            heights: all,
+        });
+        all
+    }
+
     /// How high the bed is at a place: worked out from the four around it, and
     /// beyond the edge as at the edge. `heights` are those of [`Bed::mesh`].
     pub fn at(&self, heights: &[f32], x: f32, y: f32) -> f32 {
+        self.at_near(heights, x, y, &mut None)
+    }
+
+    fn at_near(&self, heights: &[f32], x: f32, y: f32, known: &mut Option<Corners>) -> f32 {
         let place = |value: f32, i: usize| {
             let last = usize::from(self.count[i]) - 1;
             let value = value + self.bed.shift[i];
@@ -292,19 +366,28 @@ impl Mesh {
             (cell, along - cell as f32)
         };
         let (i, u) = place(x, 0);
-        let row = |k: usize| {
-            let first = k * usize::from(self.count[0]) + i;
-            heights[first] * (1.0 - u) + heights[first + 1] * u
-        };
+        let row = |[a, b]: [f32; 2]| a * (1.0 - u) + b * u;
         if self.is_belt() {
-            return row(0);
+            return row(self.around(heights, [i, 0], known)[0]);
         }
         let (k, v) = place(y, 1);
-        row(k) * (1.0 - v) + row(k + 1) * v
+        let [near, far] = self.around(heights, [i, k], known);
+        row(near) * (1.0 - v) + row(far) * v
     }
 
     /// How much to add there to the height, which is Z, or Y over a belt.
     pub fn add(&self, heights: &[f32], x: f32, y: f32, z: f32) -> f32 {
+        self.add_near(heights, [x, y, z], &mut None)
+    }
+
+    /// The same, where the four places around the head may be known from the last time. They must not
+    /// be of another mesh.
+    pub(crate) fn add_near(
+        &self,
+        heights: &[f32],
+        [x, y, z]: [f32; 3],
+        known: &mut Option<Corners>,
+    ) -> f32 {
         let [whole, none] = self.bed.fade;
         let z = if self.is_belt() { y } else { z } + self.bed.shift[2];
         let share = if whole == none || z < whole {
@@ -314,7 +397,7 @@ impl Mesh {
         } else {
             (none - z) / (none - whole)
         };
-        share * (self.at(heights, x, y) - self.target) + self.target
+        share * (self.at_near(heights, x, y, known) - self.target) + self.target
     }
 
     /// The lowest and the highest place.
@@ -460,5 +543,51 @@ mod tests {
             .mesh(Some([20.0, 30.0]), &mut measured, &mut all)
             .unwrap();
         assert_eq!((measured[4], mesh.range()), (0.0, [0.0; 2]));
+    }
+
+    /// With room for only what was measured it comes to exactly the same everywhere.
+    #[test]
+    fn without_room_for_what_is_in_between_it_is_the_same() {
+        let mut seed = 5u32;
+        let mut random = |below: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % below
+        };
+        for round in 0..300 {
+            let mut count = [3 + random(20) as u16, 3 + random(20) as u16];
+            if round % 10 == 0 {
+                count[1] = 1;
+            }
+            let area = Bed {
+                curve: Curve {
+                    between: [1 + random(4) as u8, 1 + random(4) as u8],
+                    tension: (random(2) == 0).then_some(0.2),
+                },
+                fade: if random(2) == 0 { [1.0, 10.0] } else { [1.0; 2] },
+                shift: [random(9) as f32, 0.0, 0.1],
+                ..bed([200.0, if count[1] == 1 { 0.0 } else { 180.0 }], count)
+            };
+            let heights: Vec<f32> = (0..area.places())
+                .map(|_| random(2000) as f32 * 2e-4 - 0.2)
+                .collect();
+            let zero = (random(2) == 0).then_some([31.0, 47.0]);
+            let (mut one, mut two) = (heights.clone(), heights);
+            let (mut all, mut few) = (vec![0.0; FOLLOWED], vec![0.0; area.places()]);
+            let whole = area.mesh(zero, &mut one, &mut all).unwrap();
+            let sparse = area.mesh(zero, &mut two, &mut few).unwrap();
+            assert!(whole.sparse.is_none() && sparse.sparse.is_some());
+            assert_eq!(one, two);
+            assert_eq!(whole.range(), sparse.range());
+            assert_eq!(whole.target(), sparse.target());
+            let mut known = None;
+            for _ in 0..200 {
+                let [x, y] = [random(230) as f32 - 10.0, random(200) as f32 - 10.0];
+                let z = random(120) as f32 * 0.1;
+                let is = sparse.add_near(&few, [x, y, z], &mut known);
+                assert_eq!(whole.add(&all, x, y, z), is, "{area:?} at {x}, {y}, {z}");
+            }
+        }
     }
 }

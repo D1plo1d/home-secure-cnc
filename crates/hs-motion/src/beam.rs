@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::out::Pulses;
 use crate::{SAMPLE_HZ, SLOTS_PER_SAMPLE};
 
 /// How a laser's power is told to it: by a pin that is high for a share of the time.
@@ -108,7 +109,7 @@ impl Laser {
     }
 
     /// Adds the pin to a sample's words. `light`: from 0 to 2^24.
-    pub(crate) fn play(&mut self, light: i64, out: &mut [u16; SLOTS_PER_SAMPLE]) {
+    pub(crate) fn play(&mut self, light: i64, out: &mut impl Pulses) {
         let light = (light as f32 * self.share).min(self.most * ONE);
         if self.dark || light < 1.0 {
             (self.at, self.on, self.owed) = (0, 0, 0);
@@ -122,7 +123,7 @@ impl Laser {
             // Not only when the next cycle begins: that may be many samples away.
             self.on = ((whole + self.owed) >> 24) as u32;
         }
-        for word in out {
+        for slot in 0..SLOTS_PER_SAMPLE {
             if self.at == 0 {
                 // What does not come to a whole slot goes on to the next cycle.
                 let all = whole + self.owed;
@@ -130,7 +131,7 @@ impl Laser {
                 self.owed = all & ((1 << 24) - 1);
             }
             if self.at < self.on {
-                *word |= self.pin;
+                out.light(slot, self.pin);
             }
             self.at += 1;
             if self.at == self.cycle {
@@ -152,7 +153,7 @@ mod tests {
         for _ in 0..samples {
             let mut out = [0; SLOTS_PER_SAMPLE];
             let next = laser.next(light);
-            laser.play(next, &mut out);
+            laser.play(next, &mut (&mut out));
             assert!(out.iter().all(|word| word & !(1 << config.bit) == 0));
             count += out.iter().filter(|word| **word != 0).count();
         }

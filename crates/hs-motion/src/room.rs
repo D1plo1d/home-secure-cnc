@@ -7,7 +7,7 @@
 //! borrows it, for good, from a `static` with a [`Space`] in it. Without, it is on the heap, and
 //! nobody has to think about it.
 
-use crate::filter::{HALF_WINDOW, KEPT};
+use crate::filter::ALL;
 use crate::plan::{EMPTY, Queued};
 
 /// So many of something, somewhere else.
@@ -37,35 +37,36 @@ impl Rooms {
     }
 }
 
-/// What the filters of the axes and the extruder need.
+/// What the filters of the axes and the extruder remember, all together.
+///
+/// With [`Self::MOST`] numbers there is room for any filter that is taken. How much one needs goes by how long it
+/// is, so a machine without slow ones does with less. Settings that there is no room for are refused.
 #[derive(Debug, Default)]
 #[cfg_attr(not(feature = "lent"), derive(Clone))]
-pub struct Filters {
-    pub(crate) axes: [Room<i32>; 3],
-    pub(crate) extruder: [Room<i32>; 2],
+pub struct Filters(pub(crate) Room<i32>);
+
+impl Filters {
+    /// As much as all of them can ever need.
+    pub const MOST: usize = ALL;
 }
 
-/// Memory for [`Rooms`], for an engine with room for `N` moves. Nothing but zeros, so it takes
-/// no room in a program's file.
+/// Memory for [`Rooms`], for an engine with room for `N` moves and filters that remember `F` numbers:
+/// [`Filters`]. Nothing but zeros, so it takes no room in a program's file.
 #[cfg(feature = "lent")]
 #[derive(Debug)]
-pub struct Space<const N: usize> {
+pub struct Space<const N: usize, const F: usize = { Filters::MOST }> {
     queue: [Queued; N],
     aside: [Queued; ASIDE],
-    axes: [[i32; KEPT]; 3],
-    past: [i32; KEPT],
-    middle: [i32; HALF_WINDOW],
+    filters: [i32; F],
 }
 
 #[cfg(feature = "lent")]
-impl<const N: usize> Space<N> {
+impl<const N: usize, const F: usize> Space<N, F> {
     /// That.
     pub const NEW: Self = Self {
         queue: [EMPTY; N],
         aside: [EMPTY; ASIDE],
-        axes: [[0; KEPT]; 3],
-        past: [0; KEPT],
-        middle: [0; HALF_WINDOW],
+        filters: [0; F],
     };
 
     /// Lends it all.
@@ -73,10 +74,7 @@ impl<const N: usize> Space<N> {
         Rooms {
             queue: &mut self.queue,
             aside: &mut self.aside,
-            filters: Filters {
-                axes: self.axes.each_mut().map(|axis| &mut axis[..]),
-                extruder: [&mut self.past, &mut self.middle],
-            },
+            filters: Filters(&mut self.filters),
             owns: crate::Owns::default(),
         }
     }
@@ -99,10 +97,6 @@ impl Rooms {
 impl Filters {
     /// Enough.
     pub fn new() -> Self {
-        let zeros = |count: usize| -> Room<i32> { alloc::vec![0; count].into() };
-        Self {
-            axes: [zeros(KEPT), zeros(KEPT), zeros(KEPT)],
-            extruder: [zeros(KEPT), zeros(HALF_WINDOW)],
-        }
+        Self(alloc::vec![0; Self::MOST].into())
     }
 }

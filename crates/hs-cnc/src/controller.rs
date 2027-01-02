@@ -33,7 +33,7 @@ use crate::{
 use core::ops::RangeInclusive;
 use hs_motion::{
     AXES, Beam, Bed, Crooked, Curve, E, Engine, Goes, Kinematics, MEASURED, Mesh, Move, Pace,
-    Refused, Room, SLOT_HZ, SLOTS_PER_SAMPLE, Sweep, millimetres, units,
+    Refused, Room, SAMPLE_HZ, SLOT_HZ, SLOTS_PER_SAMPLE, Sweep, millimetres, units,
 };
 use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 
@@ -1548,11 +1548,12 @@ pub struct Rooms {
     bed: Room<f32>,
 }
 
-/// Memory for [`Rooms`], for a controller with room for `N` moves. Nothing but zeros.
+/// Memory for [`Rooms`], for a controller with room for `N` moves and [filters](hs_motion::Filters)
+/// that remember `F` numbers. Nothing but zeros.
 #[cfg(feature = "lent")]
 #[derive(Debug)]
-pub struct Space<const N: usize> {
-    motion: hs_motion::Space<N>,
+pub struct Space<const N: usize, const F: usize = { hs_motion::Filters::MOST }> {
+    motion: hs_motion::Space<N, F>,
     fed: [u8; FED],
     text: [u8; LINES],
 }
@@ -1589,7 +1590,7 @@ impl Rooms {
 }
 
 #[cfg(feature = "lent")]
-impl<const N: usize> Space<N> {
+impl<const N: usize, const F: usize> Space<N, F> {
     /// That.
     pub const NEW: Self = Self {
         motion: hs_motion::Space::NEW,
@@ -2187,7 +2188,7 @@ impl<const N: usize> Controller<N> {
     /// is what it was then.
     #[inline(never)]
     pub fn become_another(&mut self, profile: &Profile) -> bool {
-        if !Self::is_sound(profile, self.delay) {
+        if !Self::is_sound(profile, self.delay) || !self.engine.has_room(&profile.engine) {
             return false;
         }
         self.renew(profile);
@@ -9760,14 +9761,14 @@ impl<const N: usize> Controller<N> {
     /// multiple of [`hs_motion::SLOTS_PER_SAMPLE`] at a time. While it
     /// [`Self::is_seeking`], no more than a millisecond at once, so that the
     /// switches are read often.
-    pub fn render(&mut self, out: &mut [u16], inputs: Inputs) {
+    pub fn render(&mut self, out: &mut (impl hs_motion::Out + ?Sized), inputs: Inputs) {
         if self.engine.rests() {
             if !self.looks() {
                 self.ahead = self.ahead.max(self.far);
             } else if self.ahead > 0 {
                 // What was rendered before is over first.
                 self.ahead -= 1;
-                out.fill(0);
+                out.clear();
                 return;
             }
         }
@@ -9878,7 +9879,7 @@ impl<const N: usize> Controller<N> {
         if self.limp != 0 {
             self.wake_up(out);
         }
-        let samples = out.len() / SLOTS_PER_SAMPLE;
+        let samples = out.samples();
         self.moments = self.moments.wrapping_add(samples as u32);
         if let Some(weighed) = inputs.weighs {
             self.weighs(&weighed);
@@ -9888,7 +9889,7 @@ impl<const N: usize> Controller<N> {
             self.rise.note(self.moments, at);
         }
         self.connected = match self.engine.lights() {
-            true => (self.connected + out.len() as f32 / SLOT_HZ as f32).min(1.0),
+            true => (self.connected + samples as f32 / SAMPLE_HZ as f32).min(1.0),
             false => 0.0,
         };
     }
@@ -10038,7 +10039,7 @@ impl<const N: usize> Controller<N> {
     }
 
     /// Motors that have to move hold again.
-    fn wake_up(&mut self, words: &[u16]) {
+    fn wake_up(&mut self, made: &(impl hs_motion::Out + ?Sized)) {
         let machine = &self.profile.engine.machine;
         let more = machine.more.map(|line| line.map(|line| line.stepper));
         let all = machine.steppers.into_iter().map(Some).chain(more);
@@ -10046,7 +10047,7 @@ impl<const N: usize> Controller<N> {
             let Some(stepper) = stepper else { continue };
             let step = 1 << stepper.step_bit;
             let all = self.line_mask(line) & self.driven.on & self.limp;
-            if all != 0 && words.iter().any(|word| word & step != 0) {
+            if all != 0 && made.steps(step) {
                 self.limp &= !all;
             }
         }

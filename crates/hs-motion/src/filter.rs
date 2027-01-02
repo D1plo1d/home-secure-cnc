@@ -1,51 +1,69 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::SAMPLE_HZ;
-use crate::room::Room;
 use crate::shaper::{IMPULSES, Shaper};
 use libm::{ceilf, roundf};
 
-/// Samples kept of each axis: 102 ms.
+/// Samples kept of an axis at most: 102 ms.
 pub(crate) const KEPT: usize = 1024;
+/// Room for what all of them keep together, with every filter as long as it may be. Each gets as
+/// much of it as its filter needs, so less is enough for what printers have: [`crate::Filters`].
+pub(crate) const ALL: usize = 4 * KEPT + HALF_WINDOW;
 /// Longest half of the extruder's smoothing window, in samples.
 pub(crate) const HALF_WINDOW: usize = 256;
 
 /// The last positions of an axis, by their low 32 bits. Only differences
 /// between them are used, and no axis goes 2 m in 100 ms.
-#[derive(Debug)]
-#[cfg_attr(not(feature = "lent"), derive(Clone))]
-struct Past<const N: usize> {
-    /// `N` of them.
-    ring: Room<i32>,
+///
+/// They are in the room that all have together, in a part of it that is only this one's.
+#[derive(Clone, Copy, Debug)]
+struct Past {
+    from: usize,
+    len: usize,
     at: usize,
 }
 
-impl<const N: usize> Past<N> {
-    fn new(ring: Room<i32>) -> Self {
-        assert!(ring.len() == N, "as much room as it takes");
-        Self { ring, at: 0 }
+impl Past {
+    /// Nowhere yet.
+    const NONE: Self = Self {
+        from: 0,
+        len: 1,
+        at: 0,
+    };
+
+    /// So many of them, behind what the others have. `false` if there is no room for that.
+    fn take(&mut self, len: usize, used: &mut usize, room: usize) -> bool {
+        (self.from, self.len, self.at) = (*used, len, 0);
+        *used += len;
+        *used <= room
     }
 
-    fn fill(&mut self, position: i64) {
-        self.ring.fill(position as i32);
+    fn fill(&self, room: &mut [i32], position: i64) {
+        room[self.from..][..self.len].fill(position as i32);
     }
 
-    fn push(&mut self, position: i64) {
-        self.at = (self.at + 1) % N;
-        self.ring[self.at] = position as i32;
+    fn push(&mut self, room: &mut [i32], position: i64) {
+        self.at += 1;
+        if self.at == self.len {
+            self.at = 0;
+        }
+        room[self.from + self.at] = position as i32;
     }
 
     /// The position `ago` samples back.
-    fn ago(&self, ago: usize) -> i32 {
-        self.ring[(self.at + N - ago) % N]
+    fn ago(&self, room: &[i32], ago: usize) -> i32 {
+        let at = match self.at.checked_sub(ago) {
+            Some(at) => at,
+            None => self.at + self.len - ago,
+        };
+        room[self.from + at]
     }
 }
 
 /// Input shaping of one axis, with a delay that keeps the axes in step.
-#[derive(Debug)]
-#[cfg_attr(not(feature = "lent"), derive(Clone))]
+#[derive(Clone, Debug)]
 pub(crate) struct Shaped {
-    past: Past<KEPT>,
+    past: Past,
     /// How many samples ago, and what share in 2^-30. An impulse that comes between two
     /// samples is shared between them, so that it comes at its very moment.
     taps: [(usize, i32); 2 * IMPULSES],
@@ -106,18 +124,21 @@ fn taps(shaper: &Shaper, lag: usize) -> Option<([(usize, i32); 2 * IMPULSES], us
 impl Shaped {
     /// `lag` is how late the axis should run on average, in samples. The shaper has to
     /// [fit](Self::fits), or nothing is shaped.
-    pub(crate) fn new(room: Room<i32>, shaper: &Shaper, lag: usize) -> Self {
+    ///
+    /// It needs [room](Self::take) before anything else.
+    pub(crate) fn new(shaper: &Shaper, lag: usize) -> Self {
         let (taps, count) = taps(shaper, lag).unwrap_or(([(0, 1 << 30); 2 * IMPULSES], 1));
         Self {
-            past: Past::new(room),
+            past: Past::NONE,
             taps,
             count,
         }
     }
 
-    /// Lets go of its room. It is of no use after that.
-    pub(crate) fn take_room(&mut self) -> Room<i32> {
-        core::mem::take(&mut self.past.ring)
+    /// Takes as much of the room behind `used` as it needs now.
+    fn take(&mut self, used: &mut usize, room: usize) -> bool {
+        let oldest = self.taps[..self.count].iter().map(|(ago, _)| *ago).max();
+        self.past.take(oldest.unwrap_or(0) + 1, used, room)
     }
 
     /// Whether there is room for a shaper.
@@ -135,20 +156,27 @@ impl Shaped {
         true
     }
 
-    pub(crate) fn reset(&mut self, position: i64) {
-        self.past.fill(position);
+    pub(crate) fn reset(&mut self, room: &mut [i32], position: i64) {
+        self.past.fill(room, position);
     }
 
-    pub(crate) fn next(&mut self, position: i64) -> i64 {
-        self.past.push(position);
+    pub(crate) fn next(&mut self, room: &mut [i32], position: i64) -> i64 {
+        self.past.push(room, position);
         let now = position as i32;
         let mut sum = 0i64;
         for &(ago, share) in &self.taps[..self.count] {
-            let behind = self.past.ago(ago).wrapping_sub(now);
+            let behind = self.past.ago(room, ago).wrapping_sub(now);
             sum = sum.wrapping_add(i64::from(behind) * i64::from(share));
         }
         position.wrapping_add((sum + (1 << 29)) >> 30)
     }
+}
+
+/// Shares `room` out between all filters, so many numbers. `false` if it is not enough: nobody may
+/// go on with them then.
+pub(crate) fn share_out(axes: &mut [Shaped; 3], extruder: &mut Smoothed, room: usize) -> bool {
+    let mut used = 0;
+    axes.iter_mut().all(|axis| axis.take(&mut used, room)) && extruder.take(&mut used, room)
 }
 
 /// The extruder's smoothing: a weighted average over a window, heaviest in the
@@ -157,14 +185,13 @@ impl Shaped {
 /// The triangle is made of two plain running averages one after the other, so
 /// that a sample costs the same however long the window is. The sums are whole
 /// numbers, so they never drift.
-#[derive(Debug)]
-#[cfg_attr(not(feature = "lent"), derive(Clone))]
+#[derive(Clone, Debug)]
 pub(crate) struct Smoothed {
-    past: Past<KEPT>,
+    past: Past,
     delay: usize,
     half: usize,
     first: i64,
-    middle: Past<HALF_WINDOW>,
+    middle: Past,
     second: i64,
 }
 
@@ -180,22 +207,27 @@ impl Smoothed {
 
     /// Nothing is smoothed if the window or the lag is longer than the samples kept: see
     /// [`Self::fits`].
-    pub(crate) fn new([past, middle]: [Room<i32>; 2], seconds: f32, lag: usize) -> Self {
+    ///
+    /// It needs [room](Self::take) before anything else.
+    pub(crate) fn new(seconds: f32, lag: usize) -> Self {
         let mut new = Self {
-            past: Past::new(past),
+            past: Past::NONE,
             delay: 0,
             half: 1,
             first: 0,
-            middle: Past::new(middle),
+            middle: Past::NONE,
             second: 0,
         };
         new.set(seconds, lag);
         new
     }
 
-    /// Lets go of its room. It is of no use after that.
-    pub(crate) fn take_room(&mut self) -> [Room<i32>; 2] {
-        [&mut self.past.ring, &mut self.middle.ring].map(core::mem::take)
+    /// Takes as much of the room behind `used` as it needs with any window that [`Self::set_window`]
+    /// can give it.
+    fn take(&mut self, used: &mut usize, room: usize) -> bool {
+        let all = self.delay + self.half;
+        self.past.take(all + 1, used, room)
+            && self.middle.take(all.min(HALF_WINDOW - 1) + 1, used, room)
     }
 
     /// Whether there is room for that.
@@ -229,27 +261,30 @@ impl Smoothed {
         true
     }
 
-    pub(crate) fn reset(&mut self, position: i64) {
-        self.past.fill(position);
-        self.middle.fill(position);
+    pub(crate) fn reset(&mut self, room: &mut [i32], position: i64) {
+        self.past.fill(room, position);
+        self.middle.fill(room, position);
         self.first = position.wrapping_mul(self.half as i64);
         self.second = self.first;
     }
 
-    pub(crate) fn next(&mut self, position: i64) -> i64 {
+    pub(crate) fn next(&mut self, room: &mut [i32], position: i64) -> i64 {
         let half = self.half as i64;
         let average = |sum: i64| (sum + half / 2).div_euclid(half);
 
-        self.past.push(position);
+        self.past.push(room, position);
         let change = self
             .past
-            .ago(self.delay)
-            .wrapping_sub(self.past.ago(self.delay + self.half));
+            .ago(room, self.delay)
+            .wrapping_sub(self.past.ago(room, self.delay + self.half));
         self.first = self.first.wrapping_add(i64::from(change));
         let middle = average(self.first);
 
-        self.middle.push(middle);
-        let change = self.middle.ago(0).wrapping_sub(self.middle.ago(self.half));
+        self.middle.push(room, middle);
+        let change = self
+            .middle
+            .ago(room, 0)
+            .wrapping_sub(self.middle.ago(room, self.half));
         self.second = self.second.wrapping_add(i64::from(change));
         average(self.second)
     }
@@ -274,10 +309,11 @@ mod tests {
             let shaper = Shaper::named(name, None, hertz, 0.1).unwrap();
             let lag = 220;
             assert!(Shaped::fits(&shaper, lag));
-            let room = alloc::vec![0; KEPT].into();
-            let mut axis = Shaped::new(room, &shaper, lag);
+            let mut axis = Shaped::new(&shaper, lag);
+            let (mut room, mut used) = (alloc::vec![0; KEPT], 0);
+            assert!(axis.take(&mut used, room.len()));
             for i in 0..2000 {
-                let shaped = axis.next(i * speed);
+                let shaped = axis.next(&mut room, i * speed);
                 let off = shaped - (i - lag as i64) * speed;
                 // A nanometre is about a unit.
                 assert!(i < 1000 || off.abs() < 20, "{name}: {off}");
