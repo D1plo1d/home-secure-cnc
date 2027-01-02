@@ -47,6 +47,16 @@ pub struct Steps {
     last: Option<u64>,
 }
 
+/// What is being read: how many microseconds it is of, the board's clock at its beginning and how fast
+/// that is, how far its beginning is from that of the first piece, and what was said.
+struct Piece {
+    slots: usize,
+    clock: u64,
+    speed: u32,
+    from: usize,
+    said: usize,
+}
+
 /// The times that a step may be at, in ticks from the last.
 struct Times<'a> {
     held: &'a [i32],
@@ -190,12 +200,11 @@ impl Steps {
         &mut self,
         words: &[u16],
         [step, dir]: [u16; 2],
-        (clock, speed): (u64, u32),
+        time: (u64, u32),
         together: u8,
         say: &mut impl FnMut(Say),
     ) -> Option<usize> {
-        let mut from = usize::from(self.pieces) * words.len();
-        let mut said = 0;
+        let mut piece = self.piece(words.len(), time);
         // Most have no step in them, and that is quick to see for several at once.
         for (n, some) in words.chunks(SOME).enumerate() {
             if some.iter().fold(0, |all, word| all | word) & step == 0 {
@@ -205,39 +214,79 @@ impl Steps {
             for (i, word) in (SOME * n..).zip(some) {
                 let high = word & step != 0;
                 if high && !self.step {
-                    if self.len == 0 && self.pieces == 0 {
-                        (self.clock, from) = (clock, 0);
-                    }
-                    let way = word & dir != 0;
-                    if self.dir != Some(way) {
-                        if self.len > 0 {
-                            said = said.max(from + words.len() - self.began);
-                        }
-                        self.flush(speed, say);
-                        say(Say::Dir(way));
-                        self.dir = Some(way);
-                    }
-                    if self.len == 0 {
-                        self.began = from + i;
-                    }
-                    let ticks = ((from + i) as u64 * u64::from(speed)) >> 16;
-                    *self.held.get_mut(self.len)? = ticks as i32;
-                    self.len += 1;
+                    self.add(&mut piece, (i, word & dir != 0), say)?;
                 }
                 self.step = high;
             }
         }
+        Some(self.close(piece, together, say))
+    }
+
+    /// The same with only the steps of one piece of so many microseconds: when each is, and whether
+    /// the direction's pin is high.
+    pub fn read_made(
+        &mut self,
+        steps: impl Iterator<Item = (usize, bool)>,
+        slots: usize,
+        time: (u64, u32),
+        together: u8,
+        say: &mut impl FnMut(Say),
+    ) -> Option<usize> {
+        let mut piece = self.piece(slots, time);
+        for step in steps {
+            self.add(&mut piece, step, say)?;
+        }
+        Some(self.close(piece, together, say))
+    }
+
+    fn piece(&self, slots: usize, (clock, speed): (u64, u32)) -> Piece {
+        Piece {
+            slots,
+            clock,
+            speed,
+            from: usize::from(self.pieces) * slots,
+            said: 0,
+        }
+    }
+
+    fn add(
+        &mut self,
+        piece: &mut Piece,
+        (i, way): (usize, bool),
+        say: &mut impl FnMut(Say),
+    ) -> Option<()> {
+        if self.len == 0 && self.pieces == 0 {
+            (self.clock, piece.from) = (piece.clock, 0);
+        }
+        if self.dir != Some(way) {
+            if self.len > 0 {
+                piece.said = piece.said.max(piece.from + piece.slots - self.began);
+            }
+            self.flush(piece.speed, say);
+            say(Say::Dir(way));
+            self.dir = Some(way);
+        }
+        if self.len == 0 {
+            self.began = piece.from + i;
+        }
+        let ticks = ((piece.from + i) as u64 * u64::from(piece.speed)) >> 16;
+        *self.held.get_mut(self.len)? = ticks as i32;
+        self.len += 1;
+        Some(())
+    }
+
+    fn close(&mut self, mut piece: Piece, together: u8, say: &mut impl FnMut(Say)) -> usize {
         if self.len > 0 || self.pieces > 0 {
             self.pieces += 1;
         }
         if self.pieces >= together {
             if self.len > 0 {
-                said = said.max(from + words.len() - self.began);
+                piece.said = piece.said.max(piece.from + piece.slots - self.began);
             }
-            self.flush(speed, say);
+            self.flush(piece.speed, say);
             self.pieces = 0;
         }
-        Some(said)
+        piece.said
     }
 
     fn flush(&mut self, speed: u32, say: &mut impl FnMut(Say)) {
@@ -343,13 +392,16 @@ mod tests {
                 }
             };
             let together = 1 + (piece / 5000) as u8;
-            let read = steps.read(
-                &words,
-                [1 << 6, 1 << 7],
-                (clock, speed),
-                together,
-                &mut hear,
-            );
+            let time = (clock, speed);
+            let read = match piece / 100 % 2 {
+                0 => steps.read(&words, [1 << 6, 1 << 7], time, together, &mut hear),
+                _ => {
+                    let all = words.iter().enumerate();
+                    let made = all.filter(|(_, word)| **word & 1 << 6 != 0);
+                    let made = made.map(|(at, word)| (at, word & 1 << 7 != 0));
+                    steps.read_made(made, words.len(), time, together, &mut hear)
+                }
+            };
             assert!(read.is_some());
             clock += (1000 * u64::from(speed)) >> 16;
         }

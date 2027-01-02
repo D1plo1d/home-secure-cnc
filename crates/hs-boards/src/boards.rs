@@ -3,7 +3,7 @@
 //! All boards that a printer has of its own, and the ways to them.
 
 use crate::behind::{Print, Salt};
-use crate::board::{Board, Felt, Moves, Step, Way};
+use crate::board::{Board, Felt, Moves, Pulled, Step, Way};
 use crate::front::{Front, Stroke};
 use crate::program::Program;
 use crate::tag::Tag;
@@ -16,6 +16,7 @@ use hs_cnc::{
     MORE_SWITCHES, Outputs, Pass, Phased, SWITCHES, Shaken, Shaking, Taped, Want, Weather, Weighed,
     Weight,
 };
+use hs_motion::Made;
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
 pub const RATES: [u32; 3] = [1_000_000, 500_000, 250_000];
@@ -260,7 +261,14 @@ impl Boards {
     /// step and its direction, those of X lowest.
     pub fn play(&mut self, now: u64, at: u64, words: &[u16], moves: Moves) {
         for board in &mut self.boards {
-            board.play(now, at, words, moves);
+            board.play(now, at, Pulled::Words(words), moves);
+        }
+    }
+
+    /// The same with only the steps, for a machine that has no pulses of its own.
+    pub fn play_made(&mut self, now: u64, at: u64, made: Made<'_>, moves: Moves) {
+        for board in &mut self.boards {
+            board.play(now, at, Pulled::Made(made), moves);
         }
     }
 

@@ -79,15 +79,17 @@ somewhat more cycles than instructions; that needs a board to measure.
 
 | Worst case | S31 (with FPU) | C5 (without) |
 |---|---|---|
-| Render 100 µs, at up to 2 m/s | 8,791 | 9,559 |
-| Plan and render 100 µs, a delta over an uneven bed, on average | 10,951 | 37,804 |
+| Render 100 µs, at up to 2 m/s | 5,463 | 6,579 |
+| Plan and render 100 µs, a delta over an uneven bed, on average | 6,112 | 33,637 |
 | Cycles there are in 100 µs | 32,000 | 24,000 |
-| Queue a move | 2,684 | 8,897 |
-| Next segment, 128 moves queued | 6,031 | 120,020 |
+| Queue a move | 2,802 | 9,293 |
+| Next segment, 128 moves queued | 6,194 | 118,839 |
 
-An idle machine takes 7,720 on the S31, so rendering hardly depends on what is
-printed, or how fast. The renderer needs about 18 kB of RAM, a queue of 128 moves about
-12 kB. On the C5, planning fine curves in software floating point would take
+An idle machine takes 3,728 on the S31. Steps are found one after the other and not by looking at every
+microsecond, so more of them take a little longer, and a motor that rests takes next to nothing. The filters have
+17 kB of RAM, of which each takes as much as it is long: a printer whose head does not ring slower than 40 Hz is fine with
+half of that (`Filters`). A queue of 128 moves takes about 12 kB. Where nothing plays words, as on a chip that
+only tells others when to step, only the steps come out (`Sparse`), which saves looking for them again. On the C5, planning fine curves in software floating point would take
 most of the only core.
 
 ### In cycles, beside a core that streams video
@@ -99,13 +101,13 @@ the cache that both have for data, and to be in the way at the external RAM.
 
 | A millisecond of all that the motors' core does | On average | Worst |
 |---|---|---|
-| The other core does nothing | 227,000 | 344,000 |
-| It has emptied the shared cache each time, and external RAM takes three times as long | 278,000 | 493,000 |
-| The same on a delta over an uneven bed, without reading the file | 317,000 | 454,000 |
+| The other core does nothing | 117,000 | 315,000 |
+| It has emptied the shared cache each time, and external RAM takes three times as long | 175,000 | 539,000 |
+| The same on a delta over an uneven bed, without reading the file | 118,000 | 232,000 |
 
 The job is worse than any real one: curves in pieces of 0.02 mm at 300 mm/s. A millisecond that
-takes longer than one is made up for by the twelve that are ready. So most of a third is left if
-the other core does little, and next to nothing if it is as bad as can be all the time.
+takes longer than one is made up for by the twelve that are ready. So nearly two thirds are left if
+the other core does little, and nearly half if it is as bad as can be all the time.
 **These are estimates.** Only a board can say what is so, and it
 does: see [below](camera.md#what-to-look-at-on-a-real-board).
 

@@ -27,7 +27,7 @@ use hs_cnc::{
     HEAD_LOST, Heeds, MORE_MOTORS, Outputs, Pass, Phased, SIDES, SWITCHES, TAPS, TOUCHES, WAVES,
     Want, Weather, Weighed, Weight,
 };
-use hs_motion::Fine;
+use hs_motion::{Fine, Made};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +58,15 @@ pub struct Moves {
     pub fine: Fine,
     /// See `fine`.
     pub steps: [i64; 2],
+}
+
+/// The pulses that it is to make.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Pulled<'a> {
+    /// A word a microsecond.
+    Words(&'a [u16]),
+    /// Only the steps.
+    Made(Made<'a>),
 }
 
 /// A switch on a board.
@@ -2678,7 +2687,7 @@ impl Board {
 
     /// Pulses, a word a microsecond, whose first leaves this chip `at`: what is for its motors
     /// goes to the board. The bits of each are its step and its direction, those of X lowest.
-    pub(crate) fn play(&mut self, now: u64, at: u64, words: &[u16], moves: Moves) {
+    pub(crate) fn play(&mut self, now: u64, at: u64, pulses: Pulled<'_>, moves: Moves) {
         let Moves {
             driven,
             counts,
@@ -2696,6 +2705,10 @@ impl Board {
         let (clock, speed) = (self.at(at), self.clock.speed());
         let speed = (speed * 65536e-6) as u32;
         let together = self.way.together();
+        let slots = match pulses {
+            Pulled::Words(words) => words.len(),
+            Pulled::Made(made) => made.slots,
+        };
         // If much waits, as few words as Klipper has.
         let close = match self.line.room() < MUCH {
             true => 25,
@@ -2703,9 +2716,13 @@ impl Board {
         };
         let before = core::mem::replace(&mut self.driven, driven);
         // How long there is until the first of them.
-        let end = at + words.len() as u64;
+        let end = at + slots as u64;
         let jumps = core::mem::replace(&mut self.goes_on, end) != at;
-        if words.iter().any(|word| word & STEPS != 0) {
+        let any = match pulses {
+            Pulled::Words(words) => words.iter().any(|word| word & STEPS != 0),
+            Pulled::Made(made) => !made.is_empty(),
+        };
+        if any {
             self.moves_until = end;
         }
         self.steps = steps;
@@ -2717,7 +2734,10 @@ impl Board {
             }
         }
         if !lights && let Some(head) = self.program.as_mut().and_then(|p| p.head.as_mut()) {
-            head.feeds(words, [1 << 6, 2 << 6]);
+            match pulses {
+                Pulled::Words(words) => head.feeds(words, [1 << 6, 2 << 6]),
+                Pulled::Made(made) => head.feeds_made(made.of(3).map(|(_, way)| way)),
+            }
         }
         let pulls = self.arms.map_or(0, |arms| self.pulled(arms));
         for i in 0..self.groups.len() {
@@ -2779,11 +2799,18 @@ impl Board {
                 // go on where it was.
                 group.steps.end(speed, &mut |text| say(before, text));
             }
-            let read = group
-                .steps
-                .read(words, bits, (clock, speed), together, &mut |text| {
-                    say(driven, text);
-                });
+            let time = (clock, speed);
+            let mut tell = |text| say(driven, text);
+            let read = match pulses {
+                Pulled::Words(words) => group.steps.read(words, bits, time, together, &mut tell),
+                Pulled::Made(made) => {
+                    let steps = made.of(group.axis);
+                    let read = group
+                        .steps
+                        .read_made(steps, slots, time, together, &mut tell);
+                    read.filter(|_| made.is_whole)
+                }
+            };
             if full {
                 self.fault = Some(BoardFault::Late);
             }

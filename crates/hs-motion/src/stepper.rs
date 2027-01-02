@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::SLOTS_PER_SAMPLE;
+use crate::out::Pulses;
 
 /// How a stepper motor is wired and geared.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,12 +104,15 @@ impl Stepper {
         [self.step, self.dir]
     }
 
+    fn forwards_is_high(&self, forwards: bool) -> bool {
+        forwards != self.reversed
+    }
+
     /// The direction pin as it stands, for when nothing is to happen.
     pub(crate) fn level(&self) -> u16 {
-        if self.forwards != self.reversed {
-            self.dir
-        } else {
-            0
+        match self.forwards_is_high(self.forwards) {
+            true => self.dir,
+            false => 0,
         }
     }
 
@@ -149,7 +153,7 @@ impl Stepper {
     /// Returns whether the motor has been left behind by more than two steps:
     /// it was asked for more than a step every two slots. It catches up when it
     /// can; no step is lost.
-    pub(crate) fn follow(&mut self, position: i64, out: &mut [u16; SLOTS_PER_SAMPLE]) -> bool {
+    pub(crate) fn follow(&mut self, position: i64, out: &mut impl Pulses) -> bool {
         // The start is where the last sample ended; the way there is straight.
         let error = |reached: i64| -> i32 {
             let steps = position.wrapping_mul(self.scale).wrapping_sub(reached) >> 16;
@@ -157,11 +161,76 @@ impl Stepper {
         };
         let change = (error(self.reached) - self.error) / SLOTS_PER_SAMPLE as i32;
 
+        out.rests(self.dir, self.forwards_is_high(self.forwards));
+        // From one thing that happens to the next, and not slot by slot: in most there is nothing.
+        // `behind` is as it was at the end of the slot before `at`.
         let mut behind = self.error;
         let mut forwards = self.forwards;
         let mut wait = self.wait;
         let mut steps = 0i32;
-        let mut level = self.level();
+        let mut at = 0;
+        loop {
+            // Measured the way the motor is turning.
+            let sign = if forwards { 1 } else { -1 };
+            let (ahead, gains) = (sign * behind, sign * change);
+            // So many slots on is the first in which something may happen, and then the one in
+            // which it does.
+            let first = wait + 1;
+            let then = ahead + gains * first.min(SLOTS_PER_SAMPLE as u32) as i32;
+            let on = if then >= AHEAD || then <= -TURN {
+                first
+            } else if gains > 0 {
+                ((AHEAD - ahead + gains - 1) / gains) as u32
+            } else if gains < 0 {
+                ((ahead + TURN - gains - 1) / -gains) as u32
+            } else {
+                u32::MAX
+            };
+            let left = (SLOTS_PER_SAMPLE - at) as u32;
+            if on > left {
+                wait = wait.saturating_sub(left);
+                break;
+            }
+            at += on as usize;
+            behind += change * on as i32;
+            if sign * behind >= AHEAD {
+                out.step(at - 1, self.step, self.forwards_is_high(forwards));
+                steps += sign;
+                behind -= sign * STEP;
+                wait = GAP;
+            } else {
+                out.turn(at - 1, self.dir, self.forwards_is_high(!forwards));
+                forwards = !forwards;
+                wait = SETTLE;
+            }
+        }
+        self.forwards = forwards;
+        self.wait = wait;
+        self.count += i64::from(steps);
+        self.reached = self.reached.wrapping_add(i64::from(steps) << 40);
+        self.error = error(self.reached);
+        self.error.abs() > 2 * STEP
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same, looking at every slot: what this has to come to.
+    fn slot_by_slot(this: &mut Stepper, position: i64, out: &mut [u16; SLOTS_PER_SAMPLE]) -> bool {
+        // The start is where the last sample ended; the way there is straight.
+        let error = |reached: i64| -> i32 {
+            let steps = position.wrapping_mul(this.scale).wrapping_sub(reached) >> 16;
+            steps.clamp(-100 * i64::from(STEP), 100 * i64::from(STEP)) as i32
+        };
+        let change = (error(this.reached) - this.error) / SLOTS_PER_SAMPLE as i32;
+
+        let mut behind = this.error;
+        let mut forwards = this.forwards;
+        let mut wait = this.wait;
+        let mut steps = 0i32;
+        let mut level = this.level();
         for word in out {
             behind += change;
             let mut pins = 0;
@@ -170,23 +239,72 @@ impl Stepper {
             if wait > 0 {
                 wait -= 1;
             } else if ahead >= AHEAD {
-                pins = self.step;
+                pins = this.step;
                 let one = if forwards { 1 } else { -1 };
                 steps += one;
                 behind -= one * STEP;
                 wait = GAP;
             } else if ahead <= -TURN {
                 forwards = !forwards;
-                level ^= self.dir;
+                level ^= this.dir;
                 wait = SETTLE;
             }
             *word |= pins | level;
         }
-        self.forwards = forwards;
-        self.wait = wait;
-        self.count += i64::from(steps);
-        self.reached = self.reached.wrapping_add(i64::from(steps) << 40);
-        self.error = error(self.reached);
-        self.error.abs() > 2 * STEP
+        this.forwards = forwards;
+        this.wait = wait;
+        this.count += i64::from(steps);
+        this.reached = this.reached.wrapping_add(i64::from(steps) << 40);
+        this.error = error(this.reached);
+        this.error.abs() > 2 * STEP
+    }
+
+    #[test]
+    fn from_step_to_step_is_the_same_as_slot_by_slot() {
+        let mut seed = 3u32;
+        let mut random = |below: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % below
+        };
+        let mut steps = 0;
+        for round in 0..400 {
+            let config = StepperConfig {
+                steps_per_mm: [0.02, 80.0, 100.0, 160.0, 415.3, 3200.0, 39_000.0, NONE][round % 8],
+                step_bit: 4,
+                dir_bit: 5,
+                reversed: round % 3 == 0,
+            };
+            let mut one = Stepper::new(&config).unwrap();
+            let mut two = one.clone();
+            let (mut at, mut speed) = (0i64, 0i64);
+            // From next to nothing to more than it can do.
+            let most = 1u32 << (4 + random(22));
+            for k in 0..3000 {
+                if random(20) == 0 {
+                    speed = i64::from(random(2 * most)) - i64::from(most);
+                }
+                if random(50) == 0 {
+                    speed = 0;
+                }
+                at += speed + i64::from(random(3)) - 1;
+                let (mut a, mut b) = ([0u16; SLOTS_PER_SAMPLE], [0u16; SLOTS_PER_SAMPLE]);
+                let behind = slot_by_slot(&mut one, at, &mut a);
+                let mut out = &mut b;
+                assert_eq!(behind, two.follow(at, &mut out));
+                assert_eq!(a, b, "round {round}, sample {k}");
+                assert_eq!(
+                    (one.error, one.wait, one.forwards, one.count, one.reached),
+                    (two.error, two.wait, two.forwards, two.count, two.reached)
+                );
+                if k == 1500 {
+                    one.reset(at);
+                    two.reset(at);
+                }
+            }
+            steps += two.count.abs();
+        }
+        assert!(steps > 100_000, "{steps}");
     }
 }

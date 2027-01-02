@@ -265,6 +265,14 @@ impl Head {
         }
     }
 
+    /// The same with only the steps of the filament's motor, and whether its direction's pin is high for each.
+    pub fn feeds_made(&mut self, steps: impl Iterator<Item = bool>) {
+        for way in steps {
+            let forwards = way != self.each.1;
+            self.nozzle.fed += if forwards { self.each.0 } else { -self.each.0 };
+        }
+    }
+
     /// The board is the only one to speak on the wire.
     pub fn is_polled(&self) -> bool {
         matches!(self.step, Step::Polls | Step::Ready)

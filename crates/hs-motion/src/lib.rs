@@ -31,6 +31,7 @@ mod filter;
 mod glide;
 mod kinds;
 mod mesh;
+mod out;
 mod own;
 mod plan;
 mod render;
@@ -46,6 +47,7 @@ pub use engine::{Engine, EngineConfig};
 pub use glide::Glide;
 pub use kinds::{Elbows, Pair, Share, Swing};
 pub use mesh::{Bed, Crooked, Curve, FOLLOWED, MEASURED, Mesh, WIDEST};
+pub use out::{Made, Out, Pulses, Sparse};
 pub use own::{Along, AxisLimits, Motors, Owns, Plans};
 pub use plan::{Beam, FASTEST, Limits, Move, Pace, Planner, Refused};
 pub use render::{

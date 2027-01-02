@@ -783,7 +783,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         reach: None,
         places: Vec::new(),
         heads: false,
-        settings: String::new(),
+        settings: "".into(),
     };
     let mut machine = Machine::new(profile, left.unwrap_or(start));
     // As with settings that have no macros.

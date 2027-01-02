@@ -42,7 +42,7 @@ pub(crate) fn check(sections: &[Section]) -> Result<(), Error> {
         let wrong = |why: &str| Error(format!("[{}]: {why}", section.name));
         let text = section.get("text").ok_or_else(|| wrong("it has no text"))?;
         parse::template(text).map_err(|why| wrong(&why.0))?;
-        for (key, value) in &section.all {
+        for (key, value) in section.all() {
             if key.starts_with("param_") {
                 parse::literal(value).map_err(|_| wrong(&format!("{key} is no value")))?;
             }
@@ -196,10 +196,10 @@ impl Printer<'_> {
             return fail(format!("Unknown display_template '{name}'"));
         };
         let mut takes = Vec::new();
-        for (key, value) in &section.all {
+        for (key, value) in section.all() {
             if key.starts_with("param_") {
                 let value = parse::literal(value)?;
-                put(&mut takes, Value::text(&**key), value);
+                put(&mut takes, Value::text(key), value);
             }
         }
         for (key, value) in told {

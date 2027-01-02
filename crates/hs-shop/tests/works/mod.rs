@@ -267,7 +267,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         reach: None,
         places: Vec::new(),
         heads: false,
-        settings: String::new(),
+        settings: "".into(),
     }
 }
 

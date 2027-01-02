@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use core::cell::Cell;
+
 use crate::beam::{BeamConfig, Laser};
-use crate::filter::{Shaped, Smoothed, lateness};
+use crate::filter::{Shaped, Smoothed, lateness, share_out};
 use crate::kinds::{Elbows, Pair, Share, cable, holds};
+use crate::mesh::Corners;
+use crate::out::{Out, Pulses};
 use crate::own::{Along, Motors};
 use crate::plan::MOST_ADVANCE;
 use crate::room::{Filters, Room};
 use crate::stepper::Stepper;
 use crate::{
-    AXES, E, SAMPLE_HZ, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE,
-    UNITS_PER_MM, units,
+    AXES, E, SAMPLE_HZ, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE, UNITS_PER_MM, units,
 };
 use crate::{Delta, Mesh, millimetres};
 
@@ -360,11 +363,14 @@ pub struct Renderer {
     /// The bed, if it is known not to be flat.
     mesh: Option<Mesh>,
     heights: Room<f32>,
+    /// How high it is around the head, if that has to be worked out.
+    corners: Cell<Option<Corners>>,
     /// Where a bed that turns is, in units.
     turned: i64,
     segment: Option<Segment>,
     ticks: u32,
     position: [i64; AXES],
+    filters: Filters,
     axes: [Shaped; 3],
     extruder: Smoothed,
     /// The window that the extruder is smoothed over while there is pressure advance.
@@ -458,6 +464,20 @@ impl Renderer {
             && Smoothed::fits(config.pressure_smooth, lag)
     }
 
+    /// Whether its filters have enough with room for so many numbers: [`Filters`].
+    pub(crate) fn has_room(config: &MachineConfig, room: usize) -> bool {
+        let (lag, _) = lateness(&config.shapers, config.pressure_smooth);
+        let mut axes = config
+            .shapers
+            .each_ref()
+            .map(|shaper| Shaped::new(shaper, lag));
+        share_out(
+            &mut axes,
+            &mut Smoothed::new(config.pressure_smooth, lag),
+            room,
+        )
+    }
+
     /// The same with this room. The settings have to be sound, as `new` finds out.
     pub fn with(room: Filters, config: &MachineConfig, position: [f32; 3]) -> Self {
         Self::with_own(room, Room::default(), Room::default(), config, position)
@@ -474,22 +494,22 @@ impl Renderer {
         let [x, y, z] = position.map(units);
         let position = [x, y, z, 0];
         let (lag, longest) = lateness(&config.shapers, config.pressure_smooth);
-        let [a, b, c] = room.axes;
         let mut renderer = Self {
             kinematics: config.kinematics,
             apart: false,
             mesh: None,
             heights,
+            corners: Cell::new(None),
             turned: 0,
             segment: None,
             ticks: 0,
             position,
-            axes: [
-                Shaped::new(a, &config.shapers[0], lag),
-                Shaped::new(b, &config.shapers[1], lag),
-                Shaped::new(c, &config.shapers[2], lag),
-            ],
-            extruder: Smoothed::new(room.extruder, config.pressure_smooth, lag),
+            filters: room,
+            axes: config
+                .shapers
+                .each_ref()
+                .map(|shaper| Shaped::new(shaper, lag)),
+            extruder: Smoothed::new(config.pressure_smooth, lag),
             pressure_smooth: match config.pressure_advance {
                 // Klipper smooths nothing without it, so nor is there anything to smooth.
                 0.0 => 0.0,
@@ -514,32 +534,35 @@ impl Renderer {
             mark: 0,
             fine: [[0; 2]; 2],
         };
+        let room = renderer.filters.0.len();
+        let has_room = share_out(&mut renderer.axes, &mut renderer.extruder, room);
+        assert!(has_room, "`has_room` was asked first");
         renderer.extruder.set_window(renderer.pressure_smooth);
         renderer.reset(position);
         renderer
     }
 
+    /// How many numbers there is room for in its filters.
+    pub(crate) fn remembers(&self) -> usize {
+        self.filters.0.len()
+    }
+
     /// Lets go of its room. It is of no use after that.
     pub(crate) fn take_room(&mut self) -> Filters {
-        Filters {
-            axes: self.axes.each_mut().map(Shaped::take_room),
-            extruder: self.extruder.take_room(),
-        }
+        core::mem::take(&mut self.filters)
     }
 
     /// Calls the place where the machine rests `position`, in units.
     pub(crate) fn reset(&mut self, position: [i64; AXES]) {
         self.position = position;
         for (axis, position) in self.axes.iter_mut().zip(position) {
-            axis.reset(position);
+            axis.reset(&mut self.filters.0, position);
         }
         if let Some(laser) = &mut self.laser {
             laser.reset();
         }
-        self.extruder.reset(match self.lights {
-            true => 0,
-            false => position[E],
-        });
+        let filament = if self.lights { 0 } else { position[E] };
+        self.extruder.reset(&mut self.filters.0, filament);
         let bent = self.bent(position);
         let motors = self.motors_at(bent);
         for (stepper, position) in self.steppers.iter_mut().zip(motors) {
@@ -559,12 +582,10 @@ impl Renderer {
     fn bent(&self, position: [i64; AXES]) -> [i64; AXES] {
         let [x, mut y, mut z, e] = position;
         if let Some(mesh) = self.mesh.as_ref().filter(|_| !self.apart) {
-            let by = units(mesh.add(
-                &self.heights,
-                millimetres(x),
-                millimetres(y),
-                millimetres(z),
-            ));
+            let at = [x, y, z].map(millimetres);
+            let mut corners = self.corners.get();
+            let by = units(mesh.add_near(&self.heights, at, &mut corners));
+            self.corners.set(corners);
             match mesh.is_belt() {
                 true => y += by,
                 false => z += by,
@@ -634,20 +655,21 @@ impl Renderer {
             true => 0.0,
             false => self.pressure_smooth,
         };
-        if !shapers.iter().all(|shaper| Shaped::fits(shaper, lag))
-            || !self.extruder.set(window, lag)
-        {
+        let (mut axes, mut extruder) = (self.axes.clone(), self.extruder.clone());
+        let all = axes.iter_mut().zip(shapers);
+        let fits = all.fold(true, |fits, (axis, shaper)| axis.set(shaper, lag) && fits)
+            && extruder.set(window, lag)
+            && share_out(&mut axes, &mut extruder, self.filters.0.len());
+        if !fits {
             return false;
         }
-        for (i, axis) in self.axes.iter_mut().enumerate() {
-            axis.set(&shapers[i], lag);
+        (self.axes, self.extruder) = (axes, extruder);
+        for (axis, position) in self.axes.iter_mut().zip(self.position) {
             // The motors stay where they are.
-            axis.reset(self.position[i]);
+            axis.reset(&mut self.filters.0, position);
         }
-        self.extruder.reset(match self.lights {
-            true => 0,
-            false => self.position[E],
-        });
+        let filament = if self.lights { 0 } else { self.position[E] };
+        self.extruder.reset(&mut self.filters.0, filament);
         (self.lag, self.tail) = (lag as u32, tail(lag, longest));
         (self.shapers, self.longest_smooth) = (*shapers, smooth);
         true
@@ -671,7 +693,7 @@ impl Renderer {
         if !self.lights {
             self.extruder.set_window(seconds);
             // The motor stays where it is.
-            self.extruder.reset(self.position[E]);
+            self.extruder.reset(&mut self.filters.0, self.position[E]);
         }
     }
 
@@ -685,6 +707,7 @@ impl Renderer {
     /// say where it is afterwards.
     pub(crate) fn set_mesh(&mut self, mesh: Option<Mesh>) {
         self.mesh = mesh;
+        self.corners.set(None);
     }
 
     /// Room for how high it is, which may only be changed while none is followed.
@@ -867,20 +890,23 @@ impl Renderer {
     ///
     /// Only whole samples are rendered: `out` should be a multiple of
     /// [`SLOTS_PER_SAMPLE`] long, and what is over is held still too.
-    pub fn render(&mut self, out: &mut [u16], mut next: impl FnMut() -> Option<Segment>) {
+    pub fn render(
+        &mut self,
+        out: &mut (impl Out + ?Sized),
+        mut next: impl FnMut() -> Option<Segment>,
+    ) {
         self.render_all(out, || (next(), None));
     }
 
     /// The same, where a segment comes with what it has for motors that go by themselves.
     pub(crate) fn render_all(
         &mut self,
-        out: &mut [u16],
+        out: &mut (impl Out + ?Sized),
         mut next: impl FnMut() -> (Option<Segment>, Option<Along>),
     ) {
-        let (samples, rest) = out.as_chunks_mut::<SLOTS_PER_SAMPLE>();
-        let half = samples.len() / 2;
-        for (i, out) in samples.iter_mut().enumerate() {
-            self.sample(out, &mut next);
+        let half = out.samples() / 2;
+        for i in 0..out.samples() {
+            self.sample(&mut out.sample(i), &mut next);
             if i + 1 == half {
                 self.fine = [0, 1].map(|motor| [self.steppers[motor].fine(); 2]);
             }
@@ -891,29 +917,29 @@ impl Renderer {
         let count = if self.lights { E } else { AXES };
         let more = self.more.iter().flatten().map(|(stepper, _)| stepper);
         let all = self.steppers[..count].iter().chain(more);
-        rest.fill(all.fold(0, |word, s| word | s.level()));
+        out.still(all.fold(0, |word, s| word | s.level()));
     }
 
     fn sample(
         &mut self,
-        out: &mut [u16; SLOTS_PER_SAMPLE],
+        out: &mut impl Pulses,
         next: &mut impl FnMut() -> (Option<Segment>, Option<Along>),
     ) {
         let (ahead, light) = self.advance(next);
 
         let mut position = self.position;
         for (axis, position) in self.axes.iter_mut().zip(&mut position) {
-            *position = axis.next(*position);
+            *position = axis.next(&mut self.filters.0, *position);
         }
-        out.fill(0);
         if let Some(laser) = self.laser.as_mut().filter(|_| self.lights) {
             let light = laser.next(light);
-            laser.play(self.extruder.next(light), out);
+            laser.play(self.extruder.next(&mut self.filters.0, light), out);
         } else {
             let ahead = (ahead * UNITS_PER_MM) as i32;
-            position[E] = self
-                .extruder
-                .next(self.position[E].wrapping_add(i64::from(ahead)));
+            position[E] = self.extruder.next(
+                &mut self.filters.0,
+                self.position[E].wrapping_add(i64::from(ahead)),
+            );
         }
 
         let mut overrun = false;
@@ -932,7 +958,7 @@ impl Renderer {
 
     /// The same for the motors that are none of the first four. Few machines have any.
     #[inline(never)]
-    fn further(&mut self, bent: [i64; AXES], out: &mut [u16; SLOTS_PER_SAMPLE]) -> bool {
+    fn further(&mut self, bent: [i64; AXES], out: &mut impl Pulses) -> bool {
         let mut overrun = false;
         let mut own = self.own.first_mut();
         if let Some(own) = &mut own {

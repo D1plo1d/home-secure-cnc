@@ -16,6 +16,7 @@ use crate::{
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_boards::Wiring;
 use hs_cnc::{
@@ -359,8 +360,8 @@ pub struct StationConfig {
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
     /// What the machine is, as [`Settings`] reads it. Nothing for one that was
-    /// built in.
-    pub settings: String,
+    /// built in. Its macros are read from there when they are called.
+    pub settings: Arc<str>,
 }
 
 /// How much of finding out what suits a machine's head is done at once: a few milliseconds.
@@ -458,7 +459,7 @@ impl StationConfig {
             },
             heads: heads > 1 && !is_changer,
             slicing,
-            settings,
+            settings: settings.into(),
         })
     }
 }
@@ -532,7 +533,7 @@ fn things(settings: &str, profile: &Profile) -> Vec<Thing> {
 
 /// The macros in a machine's settings, which were looked at when it was set up.
 fn macros(config: &StationConfig) -> Macros {
-    Macros::read(&config.settings).unwrap_or_default()
+    Macros::of(&config.settings).unwrap_or_default()
 }
 
 /// Why a machine was not added or changed.

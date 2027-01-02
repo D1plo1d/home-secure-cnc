@@ -155,7 +155,7 @@ fn stage(name: &str) -> Stage {
         reach: None,
         places: Vec::new(),
         heads: false,
-        settings: String::new(),
+        settings: "".into(),
     };
     let mut shop = Shop::new([config].into(), Memory::new(1 << 20));
     let file = shop.begin_file(name, GCODE.len() as u32, None).unwrap();

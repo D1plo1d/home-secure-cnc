@@ -7,7 +7,7 @@ use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, Fine, LINES, MachineConfig, Renderer};
 use crate::room::{ASIDE, Room, Rooms};
 use crate::sweep::{Sweep, Sweeping};
-use crate::{AXES, Bed, Crooked, Mesh, SLOTS_PER_SAMPLE, Shaper, Share, millimetres, units};
+use crate::{AXES, Bed, Crooked, Mesh, Out, Shaper, Share, millimetres, units};
 
 /// Settings of an [`Engine`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,12 +85,9 @@ impl<const N: usize> Engine<N> {
 
     /// The same with this room, which has to be for `N` moves. Without sense in the settings
     /// it comes back.
-    #[expect(
-        clippy::result_large_err,
-        reason = "whoever gave the room wants it back"
-    )]
     pub fn with(rooms: Rooms, config: &EngineConfig, position: [f32; 3]) -> Result<Self, Rooms> {
-        match config.is_sound(position) {
+        let has_room = Renderer::has_room(&config.machine, rooms.filters.0.len());
+        match has_room && config.is_sound(position) {
             true => Ok(Self::sound(rooms, config, position)),
             false => Err(rooms),
         }
@@ -122,6 +119,11 @@ impl<const N: usize> Engine<N> {
             sweeping: None,
             alone: 0,
         }
+    }
+
+    /// Whether what it remembers of the way is enough for another machine's filters.
+    pub fn has_room(&self, config: &EngineConfig) -> bool {
+        Renderer::has_room(&config.machine, self.renderer.remembers())
     }
 
     /// Forgets every move and starts again from rest there, in units.
@@ -699,13 +701,13 @@ impl<const N: usize> Engine<N> {
 
     /// Fills `out` with pulses, one word for each microsecond, a multiple of
     /// [`SLOTS_PER_SAMPLE`] at a time.
-    pub fn render(&mut self, out: &mut [u16]) {
+    pub fn render(&mut self, out: &mut (impl Out + ?Sized)) {
         if self.planner.is_empty() {
             // At rest, or about to be: gather moves again before setting off.
             self.running = false;
             self.waited = 0;
         } else if !self.running {
-            self.waited += (out.len() / SLOTS_PER_SAMPLE) as u32;
+            self.waited += out.samples() as u32;
             self.running = self.planner.is_full()
                 || self.waited >= self.patience
                 || self.planner.queued_seconds() >= self.start;
@@ -714,7 +716,7 @@ impl<const N: usize> Engine<N> {
             && self.renderer.is_settled()
             && self.renderer.own().is_some_and(|own| own.wait())
         {
-            self.alone += (out.len() / SLOTS_PER_SAMPLE) as u32;
+            self.alone += out.samples() as u32;
             if self.alone >= self.patience {
                 self.set_off();
             }
