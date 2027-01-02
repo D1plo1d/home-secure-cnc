@@ -85,10 +85,6 @@ impl<const N: usize> Engine<N> {
 
     /// The same with this room, which has to be for `N` moves. Without sense in the settings
     /// it comes back.
-    #[expect(
-        clippy::result_large_err,
-        reason = "whoever gave the room wants it back"
-    )]
     pub fn with(rooms: Rooms, config: &EngineConfig, position: [f32; 3]) -> Result<Self, Rooms> {
         let has_room = Renderer::has_room(&config.machine, rooms.filters.0.len());
         match has_room && config.is_sound(position) {

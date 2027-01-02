@@ -101,12 +101,12 @@ impl Printer<'_> {
 
     fn settings(&self, typed_too: bool) -> Value {
         let section = |section: &crate::config::Section| {
-            let all = section.all.iter().map(|(key, value)| {
+            let all = section.all().map(|(key, value)| {
                 let value = match typed_too {
-                    true => typed(key, value),
-                    false => Value::text(&**value),
+                    true => typed(&key, value),
+                    false => Value::text(value),
                 };
-                (Value::text(&**key), value)
+                (Value::text(&*key), value)
             });
             (Value::text(&*section.name), Value::dict(all.collect()))
         };

@@ -174,7 +174,10 @@ impl<const N: usize> Out for Sparse<N> {
     }
 
     fn steps(&self, pin: u16) -> bool {
-        self.made().of(pin.trailing_zeros() as u8 / 2).next().is_some()
+        self.made()
+            .of(pin.trailing_zeros() as u8 / 2)
+            .next()
+            .is_some()
     }
 }
 

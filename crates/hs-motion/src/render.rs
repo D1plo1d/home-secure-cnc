@@ -12,8 +12,7 @@ use crate::plan::MOST_ADVANCE;
 use crate::room::{Filters, Room};
 use crate::stepper::Stepper;
 use crate::{
-    AXES, E, SAMPLE_HZ, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE,
-    UNITS_PER_MM, units,
+    AXES, E, SAMPLE_HZ, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE, UNITS_PER_MM, units,
 };
 use crate::{Delta, Mesh, millimetres};
 
@@ -468,8 +467,15 @@ impl Renderer {
     /// Whether its filters have enough with room for so many numbers: [`Filters`].
     pub(crate) fn has_room(config: &MachineConfig, room: usize) -> bool {
         let (lag, _) = lateness(&config.shapers, config.pressure_smooth);
-        let mut axes = config.shapers.each_ref().map(|shaper| Shaped::new(shaper, lag));
-        share_out(&mut axes, &mut Smoothed::new(config.pressure_smooth, lag), room)
+        let mut axes = config
+            .shapers
+            .each_ref()
+            .map(|shaper| Shaped::new(shaper, lag));
+        share_out(
+            &mut axes,
+            &mut Smoothed::new(config.pressure_smooth, lag),
+            room,
+        )
     }
 
     /// The same with this room. The settings have to be sound, as `new` finds out.
@@ -499,7 +505,10 @@ impl Renderer {
             ticks: 0,
             position,
             filters: room,
-            axes: config.shapers.each_ref().map(|shaper| Shaped::new(shaper, lag)),
+            axes: config
+                .shapers
+                .each_ref()
+                .map(|shaper| Shaped::new(shaper, lag)),
             extruder: Smoothed::new(config.pressure_smooth, lag),
             pressure_smooth: match config.pressure_advance {
                 // Klipper smooths nothing without it, so nor is there anything to smooth.
@@ -881,7 +890,11 @@ impl Renderer {
     ///
     /// Only whole samples are rendered: `out` should be a multiple of
     /// [`SLOTS_PER_SAMPLE`] long, and what is over is held still too.
-    pub fn render(&mut self, out: &mut (impl Out + ?Sized), mut next: impl FnMut() -> Option<Segment>) {
+    pub fn render(
+        &mut self,
+        out: &mut (impl Out + ?Sized),
+        mut next: impl FnMut() -> Option<Segment>,
+    ) {
         self.render_all(out, || (next(), None));
     }
 
@@ -923,9 +936,10 @@ impl Renderer {
             laser.play(self.extruder.next(&mut self.filters.0, light), out);
         } else {
             let ahead = (ahead * UNITS_PER_MM) as i32;
-            position[E] = self
-                .extruder
-                .next(&mut self.filters.0, self.position[E].wrapping_add(i64::from(ahead)));
+            position[E] = self.extruder.next(
+                &mut self.filters.0,
+                self.position[E].wrapping_add(i64::from(ahead)),
+            );
         }
 
         let mut overrun = false;

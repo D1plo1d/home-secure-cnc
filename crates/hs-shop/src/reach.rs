@@ -241,7 +241,7 @@ pub(crate) fn read(
         reach: Some(reach),
         places: Vec::new(),
         heads: false,
-        settings,
+        settings: settings.into(),
     })
 }
 

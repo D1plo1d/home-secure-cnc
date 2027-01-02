@@ -40,16 +40,18 @@ mod show;
 mod tape;
 mod value;
 
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{Command, LINES, Pulled, Stands, Status, Words, command};
 
 pub use angle::settle;
 use bed::Parts;
-use config::Section;
+use config::{Lines, Section};
 pub use errand::{Button, Prompt, Says};
 use errand::{Errand, Later};
 pub use feel::While;
@@ -71,10 +73,11 @@ struct Macro {
     name: String,
     /// What it is called by: the same in capitals.
     command: String,
-    gcode: String,
-    /// Its variables as Python writes them: as they are, and as they were set up.
-    variables: Vec<(String, String)>,
-    before: Vec<(String, String)>,
+    /// Where what it does is in [`Macros::text`].
+    gcode: Lines,
+    /// Its variables as Python writes them: as they are, and as they were set up. Most never change.
+    variables: Arc<[(String, String)]>,
+    before: Arc<[(String, String)]>,
 }
 
 impl Macro {
@@ -98,6 +101,8 @@ struct Level {
 /// All the macros of a machine, and how far a job is in them.
 #[derive(Clone, Debug, Default)]
 pub struct Macros {
+    /// All of the settings, which have the macros in them.
+    text: Arc<str>,
     sections: Vec<Section>,
     /// The sections with the switches of X, Y and Z, and of all motors after the first of each
     /// line that and the one with its switch: `hs_cnc::motors_of`.
@@ -150,7 +155,7 @@ pub struct Macros {
     /// Z has been taken to be known for that.
     lent: bool,
     /// Works out how a delta's settings have to be, and what somebody has measured for that.
-    solves: Option<alloc::boxed::Box<delta::Solve>>,
+    solves: Option<Box<delta::Solve>>,
     object: delta::Object,
     /// What was found out about the machine, and whether that is to be written down.
     found: Vec<Finding>,
@@ -297,8 +302,19 @@ const KEPT: usize = 1000;
 impl Macros {
     /// Those of a `printer.cfg`. If something is wrong with one, that says what.
     pub fn read(text: &str) -> Result<Self, Error> {
-        let sections = config::read(text);
-        let mut new = Self::default();
+        Self::of(&text.into())
+    }
+
+    /// The same of a text that somebody else has as well: what macros do stays in that, and is not there
+    /// twice.
+    pub fn of(text: &Arc<str>) -> Result<Self, Error> {
+        let whole = text;
+        let text = &**whole;
+        let sections = config::read(whole);
+        let mut new = Self {
+            text: whole.clone(),
+            ..Self::default()
+        };
         let settings = hs_cnc::Config::new(text);
         new.ends = hs_cnc::ends_of(&settings).map(String::from);
         let motors = hs_cnc::motors_of(&settings).into_iter().flatten();
@@ -311,18 +327,18 @@ impl Macros {
                 None => continue,
             };
             let wrong = |why: Error| Error(format!("[gcode_macro {name}]: {}", why.0));
-            let Some(gcode) = section.get("gcode") else {
+            let Some(gcode) = section.gcode else {
                 return Err(wrong(Error("it has no gcode".into())));
             };
-            parse::template(gcode).map_err(wrong)?;
+            parse::template(&gcode.of(text)).map_err(wrong)?;
             let mut variables = Vec::new();
-            for (key, value) in &section.all {
+            for (key, value) in section.all() {
                 if let Some(key) = key.strip_prefix("variable_") {
                     let literal = parse::literal(value);
                     let literal = literal.map_err(|why| {
                         wrong(Error(format!("variable_{key} is no value: {}", why.0)))
                     })?;
-                    variables.push((key.to_string(), literal.repr()));
+                    variables.push((key.into(), literal.repr()));
                 }
             }
             let command = match name {
@@ -332,10 +348,11 @@ impl Macros {
             if let Some(old) = section.get("rename_existing") {
                 new.renamed.push((old.to_uppercase(), command.clone()));
             }
+            let variables: Arc<[_]> = variables.into();
             new.all.push(Macro {
                 name: name.into(),
                 command,
-                gcode: gcode.into(),
+                gcode,
                 before: variables.clone(),
                 variables,
             });
@@ -351,12 +368,7 @@ impl Macros {
         new.palette = palette::Palette::of(&sections)?;
         new.sections = sections;
         new.reads_precise();
-        // What they look like themselves is in `all`.
-        for section in &mut new.sections {
-            if section.name.starts_with("gcode_macro ") {
-                section.all.retain(|(key, _)| key != "gcode");
-            }
-        }
+        new.all.shrink_to_fit();
         Ok(new)
     }
 
@@ -879,11 +891,11 @@ impl Macros {
                 let Some(one) = one else {
                     return fail(format!("SET_GCODE_VARIABLE: there is no macro {of}"));
                 };
-                let place = one.variables.iter_mut().find(|(n, _)| *n == variable);
-                let Some((_, old)) = place else {
+                let Some(at) = one.variables.iter().position(|(n, _)| *n == variable) else {
                     return fail(format!("{of} has no variable '{variable}'"));
                 };
-                *old = parse::literal(&value)?.repr();
+                // They were those that it was set up with until now.
+                Arc::make_mut(&mut one.variables)[at].1 = parse::literal(&value)?.repr();
             }
             "SAVE_VARIABLE" => {
                 if !self.sections.iter().any(|s| s.name == "save_variables") {
@@ -992,7 +1004,7 @@ impl Macros {
                 names.push((name.into(), value));
             }
         }
-        let nodes = parse::template(&one.gcode).map_err(wrong)?;
+        let nodes = parse::template(&one.gcode.of(&self.text)).map_err(wrong)?;
         let command = one.command.clone();
         let wrong = |why: Error| Error(format!("{command}: {}", why.0));
         let (lines, stops) = self.render(&nodes, names, stands).map_err(wrong)?;

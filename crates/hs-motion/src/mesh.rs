@@ -565,7 +565,11 @@ mod tests {
                     between: [1 + random(4) as u8, 1 + random(4) as u8],
                     tension: (random(2) == 0).then_some(0.2),
                 },
-                fade: if random(2) == 0 { [1.0, 10.0] } else { [1.0; 2] },
+                fade: if random(2) == 0 {
+                    [1.0, 10.0]
+                } else {
+                    [1.0; 2]
+                },
                 shift: [random(9) as f32, 0.0, 0.1],
                 ..bed([200.0, if count[1] == 1 { 0.0 } else { 180.0 }], count)
             };

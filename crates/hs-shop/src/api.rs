@@ -393,7 +393,7 @@ impl<F: Files> Shop<F> {
             }
             What::Settings(of) => {
                 let station = self.stations.get(of.machine as usize)?;
-                Some(Ok(Said::Text(station.config.settings.clone())))
+                Some(Ok(Said::Text((&*station.config.settings).into())))
             }
             What::Barcode(barcode) => match barcode.material {
                 None => Some(match self.code(barcode.code) {

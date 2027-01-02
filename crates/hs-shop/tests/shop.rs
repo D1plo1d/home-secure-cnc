@@ -1176,7 +1176,7 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
         String::new(),
         String::new(),
         String::new(),
-        settings,
+        (&*settings).into(),
     );
     let new = works.with(|shop, drives| shop.set_up_machine(None, read.unwrap(), drives));
     let new = new.unwrap();

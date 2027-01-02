@@ -435,7 +435,7 @@ fn from_station(station: &Station) -> w::KeptMachine {
             model: wire::cut(&config.can.model),
             cura: wire::cut(&config.cura),
             slicing: config.slicing.clone(),
-            settings: config.settings.clone(),
+            settings: (&*config.settings).into(),
             ..w::SetUp::default()
         }),
         loaded: station.loaded().map(wire::from_material),
